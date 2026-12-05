@@ -9,11 +9,13 @@ version: 0.1.0+1
 environment:
   sdk: ^3.9.0
 
-# No third-party dependencies: everything is built with the Flutter SDK only,
-# so the same code builds for Web (PWA), Android and iOS with no rewrite.
+# One third-party package: `http`, used only to fetch the live street
+# rates file (rates.json) at startup. Everything else is Flutter SDK
+# only, so the same code builds for Web (PWA), Android and iOS.
 dependencies:
   flutter:
     sdk: flutter
+  http: ^1.4.0
 
 dev_dependencies:
   flutter_test:

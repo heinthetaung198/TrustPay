@@ -2,11 +2,13 @@ import 'package:flutter/material.dart';
 
 import '../data.dart';
 import '../l10n.dart';
+import '../rates.dart';
 import '../widgets.dart';
 
 /// Home tab: Ads card (business ad only, NO rate inside),
-/// separate Rate card, 3 category cards, 3 boosted merchants.
-class HomeScreen extends StatelessWidget {
+/// live Rate card (5 currencies, hourly street rates),
+/// 3 category cards, 3 boosted merchants.
+class HomeScreen extends StatefulWidget {
   final L10n l10n;
   final void Function(Merchant merchant) onOpenEscrow;
   const HomeScreen({
@@ -14,6 +16,21 @@ class HomeScreen extends StatelessWidget {
     required this.onOpenEscrow,
     super.key,
   });
+
+  @override
+  State<HomeScreen> createState() => _HomeScreenState();
+}
+
+class _HomeScreenState extends State<HomeScreen> {
+  late final Future<LiveRates> _ratesFuture;
+
+  L10n get l10n => widget.l10n;
+
+  @override
+  void initState() {
+    super.initState();
+    _ratesFuture = fetchLiveRates();
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -28,8 +45,8 @@ class HomeScreen extends StatelessWidget {
           (m) => MerchantCard(
             merchant: m,
             l10n: l10n,
-            onBuy: () => onOpenEscrow(m),
-            onSell: () => onOpenEscrow(m),
+            onBuy: () => widget.onOpenEscrow(m),
+            onSell: () => widget.onOpenEscrow(m),
           ),
         ),
         _trustStrip(context),
@@ -141,80 +158,119 @@ class HomeScreen extends StatelessWidget {
     );
   }
 
-  /// Separate rate card — Buy 4500 / Sell 4480.
+  /// Live rate card — USD / THB / KRW / MYR / SGD street rates,
+  /// refreshed hourly by the GitHub Action (rates.json).
+  /// Shows demo rates until the live file loads or if it fails.
   Widget _rateCard(BuildContext context) {
-    return Card(
-      margin: const EdgeInsets.fromLTRB(16, 8, 16, 4),
-      elevation: 0,
-      color: TpColors.card,
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(12),
-        side: const BorderSide(color: TpColors.border),
+    return FutureBuilder<LiveRates>(
+      future: _ratesFuture,
+      initialData: LiveRates(
+        updatedAt: DateTime.now(),
+        rates: demoRates,
+        isLive: false,
       ),
-      child: Padding(
-        padding: const EdgeInsets.all(12),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Row(
+      builder: (context, snapshot) {
+        final rates = snapshot.data ??
+            LiveRates(
+              updatedAt: DateTime.now(),
+              rates: demoRates,
+              isLive: false,
+            );
+        final t = rates.updatedAt.toLocal();
+        final hhmm =
+            '${t.hour.toString().padLeft(2, '0')}:${t.minute.toString().padLeft(2, '0')}';
+        return Card(
+          margin: const EdgeInsets.fromLTRB(16, 8, 16, 4),
+          elevation: 0,
+          color: TpColors.card,
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(12),
+            side: const BorderSide(color: TpColors.border),
+          ),
+          child: Padding(
+            padding: const EdgeInsets.all(12),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text(l10n('rateTitle'),
-                    style: Theme.of(context).textTheme.titleSmall),
-                const SizedBox(width: 8),
-                Expanded(
-                  child: Text(
-                    l10n('rateUpdated'),
-                    textAlign: TextAlign.end,
-                    overflow: TextOverflow.ellipsis,
-                    style:
-                        const TextStyle(fontSize: 11, color: TpColors.muted),
-                  ),
+                Row(
+                  children: [
+                    Text(l10n('rateTitle'),
+                        style: Theme.of(context).textTheme.titleSmall),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Text(
+                        rates.isLive
+                            ? '${l10n('rateUpdatedAt')} $hhmm'
+                            : l10n('rateDemoNote'),
+                        textAlign: TextAlign.end,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
+                            fontSize: 11, color: TpColors.muted),
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 4),
+                ...rates.rates.map(_rateRow),
+                const SizedBox(height: 6),
+                Text(
+                  rates.isLive
+                      ? l10n('rateLiveNote')
+                      : l10n('rateDemoNote'),
+                  style:
+                      const TextStyle(fontSize: 11, color: TpColors.muted),
                 ),
               ],
             ),
-            const SizedBox(height: 8),
-            Row(
-              children: [
-                Expanded(
-                  child: _rateBox(
-                    l10n('buy'),
-                    '4500',
-                    TpColors.green,
-                  ),
-                ),
-                const SizedBox(width: 8),
-                Expanded(
-                  child: _rateBox(
-                    l10n('sell'),
-                    '4480',
-                    TpColors.red,
-                  ),
-                ),
-              ],
-            ),
-          ],
-        ),
-      ),
+          ),
+        );
+      },
     );
   }
 
-  Widget _rateBox(String label, String value, Color color) {
-    return Container(
-      padding: const EdgeInsets.symmetric(vertical: 8, horizontal: 10),
-      decoration: BoxDecoration(
-        color: color.withValues(alpha: 0.08),
-        borderRadius: BorderRadius.circular(8),
-      ),
+  /// One compact row: CODE — Buy value (green) / Sell value (red).
+  Widget _rateRow(CurrencyRate r) {
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 5),
       child: Row(
-        mainAxisAlignment: MainAxisAlignment.spaceBetween,
         children: [
-          Text(label,
-              style: TextStyle(
-                  fontSize: 12, fontWeight: FontWeight.w600, color: color)),
-          Text(
-            value,
-            style: TextStyle(
-                fontSize: 16, fontWeight: FontWeight.w800, color: color),
+          SizedBox(
+            width: 46,
+            child: Text(
+              r.code,
+              style: const TextStyle(
+                  fontSize: 13, fontWeight: FontWeight.w700),
+            ),
+          ),
+          Expanded(
+            child: Row(
+              mainAxisAlignment: MainAxisAlignment.end,
+              children: [
+                Text(l10n('buy'),
+                    style: const TextStyle(
+                        fontSize: 11, color: TpColors.muted)),
+                const SizedBox(width: 4),
+                Text(
+                  r.buyText,
+                  style: const TextStyle(
+                      fontSize: 13.5,
+                      fontWeight: FontWeight.w800,
+                      color: TpColors.green),
+                ),
+                const SizedBox(width: 16),
+                Text(l10n('sell'),
+                    style: const TextStyle(
+                        fontSize: 11, color: TpColors.muted)),
+                const SizedBox(width: 4),
+                Text(
+                  r.sellText,
+                  style: const TextStyle(
+                      fontSize: 13.5,
+                      fontWeight: FontWeight.w800,
+                      color: TpColors.red),
+                ),
+              ],
+            ),
           ),
         ],
       ),
