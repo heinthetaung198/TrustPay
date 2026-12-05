@@ -16,22 +16,24 @@ const String kRatesUrl =
 /// Currency order on the rate card.
 const List<String> kRateOrder = ['USD', 'THB', 'KRW', 'MYR', 'SGD'];
 
-/// How each currency is DISPLAYED on the rate card — in the round
-/// amount people actually trade in that corridor, not "per 1 unit":
+/// How each currency is DISPLAYED on the rate card.
+/// Only THB uses the round "lakh" amount people actually trade in
+/// ("650 = တစ်သိန်း" style) — every other currency is shown per 1 unit,
+/// like USD:
 ///   USD: per $1            (1 USD = 5,301 MMK)
-///   THB: per 100,000 MMK   (100,000 MMK = ฿641 — "650 = တစ်သိန်း" style)
-///   KRW: per ₩100,000      (₩100,000 = 402,100 MMK)
-///   MYR: per RM 100        (RM 100 = 126,690 MMK)
-///   SGD: per S$ 100        (S$ 100 = 409,400 MMK)
+///   THB: per 100,000 MMK   (100,000 MMK = ฿641)
+///   KRW: per 1 KRW         (1 KRW = 4.020 MMK)
+///   MYR: per 1 MYR         (1 MYR = 1,266.4 MMK)
+///   SGD: per 1 SGD         (1 SGD = 4,092.4 MMK)
 /// `factor` converts the per-unit rate: multiply, except THB where the
 /// rate is inverted (MMK per THB -> THB per 100,000 MMK).
 const Map<String, ({String base, String quote, double factor, bool invert})>
     kRateDisplay = {
   'USD': (base: '1 USD', quote: 'MMK', factor: 1, invert: false),
   'THB': (base: '100,000 MMK', quote: '฿', factor: 100000, invert: true),
-  'KRW': (base: '₩100,000', quote: 'MMK', factor: 100000, invert: false),
-  'MYR': (base: 'RM 100', quote: 'MMK', factor: 100, invert: false),
-  'SGD': (base: 'S\$ 100', quote: 'MMK', factor: 100, invert: false),
+  'KRW': (base: '1 KRW', quote: 'MMK', factor: 1, invert: false),
+  'MYR': (base: '1 MYR', quote: 'MMK', factor: 1, invert: false),
+  'SGD': (base: '1 SGD', quote: 'MMK', factor: 1, invert: false),
 };
 
 class CurrencyRate {
@@ -47,8 +49,10 @@ class CurrencyRate {
     required this.decimals,
   });
 
-  String format(double value) {
-    final fixed = value.toStringAsFixed(decimals);
+  String format(double value) => _formatWith(value, decimals);
+
+  String _formatWith(double value, int dec) {
+    final fixed = value.toStringAsFixed(dec);
     final parts = fixed.split('.');
     final intPart = parts[0].replaceAllMapped(
       RegExp(r'(\d)(?=(\d{3})+(?!\d))'),
@@ -60,9 +64,9 @@ class CurrencyRate {
   String get buyText => format(buy);
   String get sellText => format(sell);
 
-  /// Display form, e.g. USD "5,301", THB "฿641", KRW "402,100".
-  /// Whole numbers only — the familiar amounts are big enough that
-  /// decimals add noise, not clarity.
+  /// Display form, e.g. USD "5,301", THB "฿641", KRW "4.020".
+  /// Per-unit rows keep their own decimals; the THB lakh figure is a
+  /// whole number — decimals there add noise, not clarity.
   String get displayBuy => _displayValue(buy);
   String get displaySell => _displayValue(sell);
 
@@ -70,10 +74,7 @@ class CurrencyRate {
     final d = kRateDisplay[code];
     if (d == null) return buyText;
     final v = d.invert ? d.factor / perUnit : perUnit * d.factor;
-    final text = v.toStringAsFixed(0).replaceAllMapped(
-      RegExp(r'(\d)(?=(\d{3})+(?!\d))'),
-      (m) => '${m[1]},',
-    );
+    final text = _formatWith(v, d.invert ? 0 : decimals);
     // THB quotes in baht (prefix); the rest quote in MMK (no suffix —
     // the row's base label already says what the number is in).
     return d.quote == '฿' ? '฿$text' : text;

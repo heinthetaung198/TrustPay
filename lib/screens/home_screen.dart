@@ -179,24 +179,60 @@ class _HomeScreenState extends State<HomeScreen> {
         final t = rates.updatedAt.toLocal();
         final hhmm =
             '${t.hour.toString().padLeft(2, '0')}:${t.minute.toString().padLeft(2, '0')}';
-        return Card(
+        return Container(
           margin: const EdgeInsets.fromLTRB(16, 8, 16, 4),
-          elevation: 0,
-          color: TpColors.card,
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(12),
-            side: const BorderSide(color: TpColors.border),
+          decoration: BoxDecoration(
+            color: TpColors.card,
+            borderRadius: BorderRadius.circular(16),
+            border: Border.all(color: TpColors.blue.withValues(alpha: 0.14)),
+            boxShadow: [
+              BoxShadow(
+                color: TpColors.blue.withValues(alpha: 0.07),
+                blurRadius: 16,
+                offset: const Offset(0, 4),
+              ),
+            ],
           ),
           child: Padding(
-            padding: const EdgeInsets.all(12),
+            padding: const EdgeInsets.fromLTRB(14, 12, 14, 12),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
+                // Header: icon + title + Live dot + updated time.
                 Row(
                   children: [
+                    Container(
+                      width: 28,
+                      height: 28,
+                      decoration: BoxDecoration(
+                        color: TpColors.blueLight,
+                        borderRadius: BorderRadius.circular(8),
+                      ),
+                      child: const Icon(Icons.currency_exchange,
+                          size: 16, color: TpColors.blue),
+                    ),
+                    const SizedBox(width: 8),
                     Text(l10n('rateTitle'),
                         style: Theme.of(context).textTheme.titleSmall),
-                    const SizedBox(width: 8),
+                    if (rates.isLive) ...[
+                      const SizedBox(width: 8),
+                      Container(
+                        width: 8,
+                        height: 8,
+                        decoration: const BoxDecoration(
+                          color: TpColors.green,
+                          shape: BoxShape.circle,
+                        ),
+                      ),
+                      const SizedBox(width: 4),
+                      const Text(
+                        'Live',
+                        style: TextStyle(
+                            fontSize: 11,
+                            fontWeight: FontWeight.w800,
+                            color: TpColors.green),
+                      ),
+                    ],
                     Expanded(
                       child: Text(
                         rates.isLive
@@ -210,14 +246,16 @@ class _HomeScreenState extends State<HomeScreen> {
                     ),
                   ],
                 ),
+                const SizedBox(height: 10),
+                Container(height: 1, color: TpColors.border),
                 const SizedBox(height: 4),
                 // Buy / Sell column headers, aligned with the values.
                 Row(
                   children: [
-                    const SizedBox(width: 46),
+                    const SizedBox(width: 76),
                     const Expanded(child: SizedBox()),
                     SizedBox(
-                      width: 78,
+                      width: 72,
                       child: Text(
                         l10n('buy'),
                         textAlign: TextAlign.end,
@@ -228,7 +266,7 @@ class _HomeScreenState extends State<HomeScreen> {
                       ),
                     ),
                     SizedBox(
-                      width: 78,
+                      width: 72,
                       child: Text(
                         l10n('sell'),
                         textAlign: TextAlign.end,
@@ -240,14 +278,24 @@ class _HomeScreenState extends State<HomeScreen> {
                     ),
                   ],
                 ),
-                ...rates.rates.map(_rateRow),
-                const SizedBox(height: 6),
-                Text(
-                  rates.isLive
-                      ? l10n('rateLiveNote')
-                      : l10n('rateDemoNote'),
-                  style:
-                      const TextStyle(fontSize: 11, color: TpColors.muted),
+                for (var i = 0; i < rates.rates.length; i++)
+                  _rateRow(rates.rates[i], i == rates.rates.length - 1),
+                const SizedBox(height: 8),
+                Row(
+                  children: [
+                    const Icon(Icons.info_outline,
+                        size: 13, color: TpColors.muted),
+                    const SizedBox(width: 4),
+                    Expanded(
+                      child: Text(
+                        rates.isLive
+                            ? l10n('rateLiveNote')
+                            : l10n('rateDemoNote'),
+                        style: const TextStyle(
+                            fontSize: 11, color: TpColors.muted),
+                      ),
+                    ),
+                  ],
                 ),
               ],
             ),
@@ -257,16 +305,53 @@ class _HomeScreenState extends State<HomeScreen> {
     );
   }
 
-  /// One compact row: CODE — base amount = Buy value (green) / Sell value
-  /// (red). The base is the familiar round amount for that corridor
-  /// (see kRateDisplay in rates.dart), e.g. THB "100,000 MMK = ฿641".
-  Widget _rateRow(CurrencyRate r) {
-    return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 5),
+  /// Currency chips: symbol + soft tint per currency.
+  static const Map<String, ({String symbol, Color bg, Color fg})>
+      _currencyChips = {
+    'USD': (symbol: '\$', bg: Color(0xFFE8F0FE), fg: TpColors.blue),
+    'THB': (symbol: '฿', bg: Color(0xFFD1FAE5), fg: Color(0xFF047857)),
+    'KRW': (symbol: '₩', bg: Color(0xFFEDE9FE), fg: Color(0xFF6D28D9)),
+    'MYR': (symbol: 'RM', bg: Color(0xFFFFEDD5), fg: Color(0xFFC2410C)),
+    'SGD': (symbol: 'S\$', bg: Color(0xFFFFE4E6), fg: Color(0xFFBE123C)),
+  };
+
+  /// One row: currency chip + CODE + base amount = Buy (green) / Sell
+  /// (red). The THB row is highlighted gold — it is the only corridor
+  /// quoted per 100,000 MMK (တစ်သိန်း), see kRateDisplay in rates.dart.
+  Widget _rateRow(CurrencyRate r, bool isLast) {
+    final chip = _currencyChips[r.code] ??
+        (symbol: r.code, bg: TpColors.blueLight, fg: TpColors.blue);
+    final isThb = r.code == 'THB';
+    return Container(
+      padding: const EdgeInsets.symmetric(vertical: 7, horizontal: 8),
+      decoration: BoxDecoration(
+        color: isThb ? TpColors.goldLight : Colors.transparent,
+        borderRadius: BorderRadius.circular(10),
+        border: isLast
+            ? null
+            : const Border(
+                bottom: BorderSide(color: TpColors.border, width: 0.5)),
+      ),
       child: Row(
         children: [
+          Container(
+            width: 28,
+            height: 28,
+            alignment: Alignment.center,
+            decoration:
+                BoxDecoration(color: chip.bg, shape: BoxShape.circle),
+            child: Text(
+              chip.symbol,
+              style: TextStyle(
+                fontSize: chip.symbol.length > 1 ? 10 : 14,
+                fontWeight: FontWeight.w800,
+                color: chip.fg,
+              ),
+            ),
+          ),
+          const SizedBox(width: 8),
           SizedBox(
-            width: 46,
+            width: 40,
             child: Text(
               r.code,
               style: const TextStyle(
@@ -277,11 +362,16 @@ class _HomeScreenState extends State<HomeScreen> {
             child: Text(
               r.baseLabel,
               overflow: TextOverflow.ellipsis,
-              style: const TextStyle(fontSize: 11.5, color: TpColors.muted),
+              style: TextStyle(
+                fontSize: 11.5,
+                fontWeight:
+                    isThb ? FontWeight.w700 : FontWeight.w400,
+                color: isThb ? TpColors.gold : TpColors.muted,
+              ),
             ),
           ),
           SizedBox(
-            width: 78,
+            width: 72,
             child: Text(
               r.displayBuy,
               textAlign: TextAlign.end,
@@ -292,7 +382,7 @@ class _HomeScreenState extends State<HomeScreen> {
             ),
           ),
           SizedBox(
-            width: 78,
+            width: 72,
             child: Text(
               r.displaySell,
               textAlign: TextAlign.end,
