@@ -35,6 +35,10 @@ jobs:
 
       - name: Push rates.json to the rates branch
         run: |
+          # Move the fresh file aside first: the rates branch already
+          # tracks rates.json, so `git checkout rates` would refuse to
+          # overwrite the untracked copy.
+          mv rates.json /tmp/rates.json
           git fetch origin rates || true
           if git show-ref --verify --quiet refs/remotes/origin/rates; then
             git checkout rates
@@ -42,8 +46,7 @@ jobs:
             git checkout --orphan rates
             git rm -rf . || true
           fi
-          # rates.json was generated on main above; it is untracked,
-          # so it survives the branch switch.
+          cp /tmp/rates.json rates.json
           if git status --porcelain | grep -q rates.json; then
             git config user.name "TrustPay Rates Bot"
             git config user.email "rates@trustpay.local"
