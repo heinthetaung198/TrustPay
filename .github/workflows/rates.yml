@@ -1,3 +1,5 @@
+# Schedule re-registered 2026-12-05: the hourly cron did not fire at 13:00/14:00 after creation.
+
 # Update TrustPay street rates once an hour — free, no API key.
 #
 # How it works:
