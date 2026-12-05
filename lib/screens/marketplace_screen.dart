@@ -1,14 +1,21 @@
 import 'package:flutter/material.dart';
+import 'package:provider/provider.dart';
 
 import '../data.dart';
 import '../l10n.dart';
+import '../listings_store.dart';
+import '../rates.dart';
+import '../rates_store.dart';
 import '../widgets.dart';
+import 'post_listing_screen.dart';
 
-/// Marketplace tab: 3 market tabs, filter chips, boosted card on top,
-/// listing small cards with Trust Verified badge and Order button.
-class MarketplaceScreen extends StatefulWidget {
+/// Marketplace tab: merchant money-transfer listings, priced by a
+/// margin ("shave") off TrustPay's live reference rate — so a
+/// listing's rate moves automatically when our rate moves.
+/// Starts empty; merchants post listings with the button on top.
+class MarketplaceScreen extends StatelessWidget {
   final L10n l10n;
-  final void Function(Merchant merchant) onOpenEscrow;
+  final void Function(Listing listing) onOpenEscrow;
   const MarketplaceScreen({
     required this.l10n,
     required this.onOpenEscrow,
@@ -16,119 +23,106 @@ class MarketplaceScreen extends StatefulWidget {
   });
 
   @override
-  State<MarketplaceScreen> createState() => _MarketplaceScreenState();
-}
-
-class _MarketplaceScreenState extends State<MarketplaceScreen> {
-  Market _market = Market.money;
-  String _filter = 'all';
-
-  @override
   Widget build(BuildContext context) {
-    final l10n = widget.l10n;
-    final listings = demoListings.where((l) {
-      if (l.market != _market) return false;
-      if (_filter == 'verified' && !l.merchant.verified) return false;
-      if (_filter == 'online' && !l.merchant.online) return false;
-      return true;
-    }).toList();
-    if (_filter == 'lowest') {
-      listings.sort((a, b) => a.merchant.rate.compareTo(b.merchant.rate));
-    }
-    final boosted =
-        listings.where((l) => l.boosted).toList(growable: false);
-
+    final listings = context.watch<ListingsStore>().listings;
+    final rates = context.watch<RatesStore>().rates;
     return Column(
       children: [
-        _marketTabs(l10n),
-        _filterChips(l10n),
-        Expanded(
-          child: ListView(
-            children: [
-              if (boosted.isNotEmpty) ...[
-                SectionTitle(l10n('boostedMerchants')),
-                ...boosted.map((l) => _listingCard(l)),
-              ],
-              SectionTitle(l10n('marketplace')),
-              ...listings.map((l) => _listingCard(l)),
-              const SizedBox(height: 24),
-            ],
+        Padding(
+          padding: const EdgeInsets.fromLTRB(16, 12, 16, 4),
+          child: SizedBox(
+            width: double.infinity,
+            height: 44,
+            child: ElevatedButton.icon(
+              key: const ValueKey('postListingButton'),
+              onPressed: () => _openPostListing(context),
+              icon: const Icon(Icons.add, size: 18),
+              label: Text(l10n('postListing'),
+                  style: const TextStyle(
+                      fontSize: 14, fontWeight: FontWeight.w700)),
+              style: ElevatedButton.styleFrom(
+                backgroundColor: TpColors.blue,
+                foregroundColor: Colors.white,
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(10),
+                ),
+              ),
+            ),
           ),
+        ),
+        Expanded(
+          child: listings.isEmpty
+              ? _emptyState(context)
+              : ListView(
+                  children: [
+                    const SizedBox(height: 8),
+                    ...listings.map((l) {
+                      final rate = rateForCode(rates.rates, l.currency);
+                      if (rate == null) return const SizedBox.shrink();
+                      return _listingCard(context, l, rate);
+                    }),
+                    const SizedBox(height: 24),
+                  ],
+                ),
         ),
       ],
     );
   }
 
-  Widget _marketTabs(L10n l10n) {
-    final tabs = [
-      (Market.money, l10n('moneyTransfer')),
-      (Market.game, l10n('gameAccounts')),
-      (Market.monetized, l10n('monetizedAccounts')),
-    ];
-    return Container(
-      color: Colors.white,
-      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-      child: Row(
-        children: tabs.map((t) {
-          final selected = _market == t.$1;
-          return Expanded(
-            child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 3),
-              child: ChoiceChip(
-                label: Text(t.$2, style: const TextStyle(fontSize: 11.5)),
-                selected: selected,
-                onSelected: (_) => setState(() => _market = t.$1),
-                selectedColor: TpColors.blue,
-                labelStyle: TextStyle(
-                    color: selected ? Colors.white : TpColors.text),
-                backgroundColor: TpColors.bg,
-                side: BorderSide.none,
-                padding: EdgeInsets.zero,
-              ),
-            ),
-          );
-        }).toList(),
+  Future<void> _openPostListing(BuildContext context) async {
+    final posted = await Navigator.of(context).push<bool>(
+      MaterialPageRoute(
+        builder: (_) => PostListingScreen(l10n: l10n),
       ),
     );
+    if (posted == true && context.mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(l10n('listingPosted'))),
+      );
+    }
   }
 
-  Widget _filterChips(L10n l10n) {
-    final chips = [
-      ('all', l10n('all')),
-      ('verified', l10n('verifiedOnly')),
-      ('online', l10n('onlineOnly')),
-      ('lowest', l10n('lowestRate')),
-    ];
-    return Container(
-      color: Colors.white,
-      padding: const EdgeInsets.fromLTRB(12, 0, 12, 10),
-      child: SingleChildScrollView(
-        scrollDirection: Axis.horizontal,
-        child: Row(
-          children: chips.map((c) {
-            final selected = _filter == c.$1;
-            return Padding(
-              padding: const EdgeInsets.only(right: 6),
-              child: FilterChip(
-                label: Text(c.$2, style: const TextStyle(fontSize: 12)),
-                selected: selected,
-                onSelected: (_) => setState(() => _filter = c.$1),
-                selectedColor: TpColors.blueLight,
-                checkmarkColor: TpColors.blue,
-                side: const BorderSide(color: TpColors.border),
-                backgroundColor: Colors.white,
-                padding: const EdgeInsets.symmetric(horizontal: 4),
+  Widget _emptyState(BuildContext context) {
+    return Center(
+      child: Padding(
+        padding: const EdgeInsets.all(24),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Container(
+              width: 64,
+              height: 64,
+              decoration: BoxDecoration(
+                color: TpColors.blueLight,
+                borderRadius: BorderRadius.circular(32),
               ),
-            );
-          }).toList(),
+              child: const Icon(Icons.storefront_outlined,
+                  size: 32, color: TpColors.blue),
+            ),
+            const SizedBox(height: 12),
+            Text(
+              l10n('noListings'),
+              style: const TextStyle(
+                  fontSize: 15, fontWeight: FontWeight.w700),
+            ),
+            const SizedBox(height: 4),
+            Text(
+              l10n('noListingsSub'),
+              textAlign: TextAlign.center,
+              style: const TextStyle(fontSize: 13, color: TpColors.muted),
+            ),
+          ],
         ),
       ),
     );
   }
 
-  Widget _listingCard(Listing listing) {
-    final l10n = widget.l10n;
-    final m = listing.merchant;
+  Widget _listingCard(BuildContext context, Listing listing, CurrencyRate rate) {
+    final l10n = this.l10n;
+    // Effective rate = live reference minus the merchant's margin.
+    // Recomputed on every build, so it follows our rate automatically.
+    final effectiveText = effectiveRateText(rate, listing.side, listing.margin);
+    final merchantSells = listing.side == 'sell';
     return Card(
       margin: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
       elevation: 0,
@@ -144,41 +138,20 @@ class _MarketplaceScreenState extends State<MarketplaceScreen> {
           children: [
             Row(
               children: [
+                CurrencyChip(listing.currency),
+                const SizedBox(width: 8),
                 Expanded(
                   child: Text(
-                    listing.title,
+                    listing.merchantName,
                     style: const TextStyle(
-                        fontSize: 13.5, fontWeight: FontWeight.w700),
-                  ),
-                ),
-                if (listing.boosted) BoostBadge(l10n),
-              ],
-            ),
-            const SizedBox(height: 6),
-            Row(
-              children: [
-                CircleAvatar(
-                  radius: 13,
-                  backgroundColor: TpColors.blueLight,
-                  child: Text(m.name[0],
-                      style: const TextStyle(
-                          fontSize: 12,
-                          color: TpColors.blue,
-                          fontWeight: FontWeight.w700)),
-                ),
-                const SizedBox(width: 6),
-                Flexible(
-                  child: Text(
-                    m.name,
+                        fontSize: 14, fontWeight: FontWeight.w700),
                     overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(fontSize: 12.5),
                   ),
                 ),
-                const SizedBox(width: 6),
-                RatingStars(m.rating),
+                NewBadge(l10n),
                 const SizedBox(width: 6),
                 Text(
-                  '${m.completion}% ${l10n('completed')}',
+                  '0 ${l10n('trades')}',
                   style:
                       const TextStyle(fontSize: 11, color: TpColors.muted),
                 ),
@@ -187,36 +160,92 @@ class _MarketplaceScreenState extends State<MarketplaceScreen> {
             const SizedBox(height: 8),
             Row(
               children: [
-                VerifiedBadge(l10n),
-                const SizedBox(width: 8),
-                OnlineDot(online: m.online, l10n: l10n),
-                const Spacer(),
-                Text(
-                  listing.price,
-                  style: const TextStyle(
-                    fontSize: 14,
-                    fontWeight: FontWeight.w800,
-                    color: TpColors.blueDark,
+                Container(
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                  decoration: BoxDecoration(
+                    color: merchantSells
+                        ? TpColors.green.withValues(alpha: 0.12)
+                        : TpColors.red.withValues(alpha: 0.10),
+                    borderRadius: BorderRadius.circular(4),
                   ),
+                  child: Text(
+                    merchantSells
+                        ? l10n('merchantSells')
+                        : l10n('merchantBuys'),
+                    style: TextStyle(
+                      fontSize: 11,
+                      fontWeight: FontWeight.w700,
+                      color:
+                          merchantSells ? TpColors.green : TpColors.red,
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 8),
+                Flexible(
+                  child: Text(
+                    '${formatForeign(listing.minAmount)} – '
+                    '${formatForeign(listing.maxAmount)} ${listing.currency}',
+                    overflow: TextOverflow.ellipsis,
+                    style:
+                        const TextStyle(fontSize: 12, color: TpColors.muted),
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 8),
+            Row(
+              children: [
+                Flexible(
+                  child: Text(
+                    effectiveText,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(
+                      fontSize: 15,
+                      fontWeight: FontWeight.w800,
+                      color: TpColors.blueDark,
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 8),
+                Text(
+                  // Keep the margin visible so the merchant's shave
+                  // is transparent to the customer.
+                  '-${rate.formatDisplay(listing.margin)}',
+                  style:
+                      const TextStyle(fontSize: 12, color: TpColors.muted),
                 ),
               ],
             ),
             const SizedBox(height: 10),
             SizedBox(
               width: double.infinity,
-              height: 32,
-              child: ElevatedButton(
-                onPressed: () => widget.onOpenEscrow(m),
-                style: ElevatedButton.styleFrom(
-                  backgroundColor: TpColors.blue,
-                  foregroundColor: Colors.white,
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(8),
-                  ),
-                ),
-                child: Text(l10n('order'),
-                    style: const TextStyle(fontSize: 13)),
-              ),
+              height: 36,
+              child: merchantSells
+                  ? ElevatedButton(
+                      onPressed: () => onOpenEscrow(listing),
+                      style: ElevatedButton.styleFrom(
+                        backgroundColor: TpColors.green,
+                        foregroundColor: Colors.white,
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(8),
+                        ),
+                      ),
+                      child: Text(l10n('buy'),
+                          style: const TextStyle(fontSize: 13)),
+                    )
+                  : OutlinedButton(
+                      onPressed: () => onOpenEscrow(listing),
+                      style: OutlinedButton.styleFrom(
+                        foregroundColor: TpColors.red,
+                        side: const BorderSide(color: TpColors.red),
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(8),
+                        ),
+                      ),
+                      child: Text(l10n('sell'),
+                          style: const TextStyle(fontSize: 13)),
+                    ),
             ),
           ],
         ),

@@ -1,39 +1,24 @@
 import 'package:flutter/material.dart';
 
-import '../data.dart';
 import '../l10n.dart';
 import '../widgets.dart';
 
-/// Profile tab: stats, menu, order history with tabs + status badges.
-class ProfileScreen extends StatefulWidget {
+/// Profile tab: account header, menu, and order history.
+/// No orders exist yet — the history shows an empty state, and there
+/// are no fake trade stats until real trades happen.
+class ProfileScreen extends StatelessWidget {
   final L10n l10n;
   const ProfileScreen({required this.l10n, super.key});
 
   @override
-  State<ProfileScreen> createState() => _ProfileScreenState();
-}
-
-class _ProfileScreenState extends State<ProfileScreen> {
-  String _tab = 'all';
-
-  @override
   Widget build(BuildContext context) {
-    final l10n = widget.l10n;
-    final orders = demoOrders.where((o) {
-      if (_tab == 'all') return true;
-      if (_tab == 'active') return o.status == 'active';
-      return o.status == 'completed';
-    }).toList();
-
     return ListView(
       children: [
         _header(l10n),
-        _stats(l10n),
         SectionTitle(l10n('profile')),
         _menu(l10n),
         SectionTitle(l10n('orderHistory')),
-        _historyTabs(l10n),
-        ...orders.map((o) => _orderCard(o, l10n)),
+        _emptyOrders(l10n),
         const SizedBox(height: 24),
       ],
     );
@@ -76,42 +61,6 @@ class _ProfileScreenState extends State<ProfileScreen> {
     );
   }
 
-  Widget _stats(L10n l10n) {
-    final stats = [
-      ('128', l10n('trades')),
-      ('4.9', l10n('rating')),
-      ('98%', l10n('completed')),
-    ];
-    return Container(
-      color: Colors.white,
-      padding: const EdgeInsets.fromLTRB(16, 0, 16, 14),
-      child: Row(
-        children: stats.map((s) {
-          return Expanded(
-            child: Container(
-              padding: const EdgeInsets.symmetric(vertical: 10),
-              decoration: BoxDecoration(
-                color: TpColors.bg,
-                borderRadius: BorderRadius.circular(10),
-              ),
-              margin: const EdgeInsets.only(right: 8),
-              child: Column(
-                children: [
-                  Text(s.$1,
-                      style: const TextStyle(
-                          fontSize: 16, fontWeight: FontWeight.w800)),
-                  Text(s.$2,
-                      style: const TextStyle(
-                          fontSize: 11, color: TpColors.muted)),
-                ],
-              ),
-            ),
-          );
-        }).toList(),
-      ),
-    );
-  }
-
   Widget _menu(L10n l10n) {
     final items = [
       (Icons.receipt_long, l10n('myOrders')),
@@ -143,36 +92,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
     );
   }
 
-  Widget _historyTabs(L10n l10n) {
-    final tabs = [
-      ('all', l10n('all')),
-      ('active', l10n('active')),
-      ('completed', l10n('done')),
-    ];
-    return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
-      child: Row(
-        children: tabs.map((t) {
-          final selected = _tab == t.$1;
-          return Padding(
-            padding: const EdgeInsets.only(right: 6),
-            child: ChoiceChip(
-              label: Text(t.$2, style: const TextStyle(fontSize: 12)),
-              selected: selected,
-              onSelected: (_) => setState(() => _tab = t.$1),
-              selectedColor: TpColors.blue,
-              labelStyle:
-                  TextStyle(color: selected ? Colors.white : TpColors.text),
-              backgroundColor: Colors.white,
-              side: const BorderSide(color: TpColors.border),
-            ),
-          );
-        }).toList(),
-      ),
-    );
-  }
-
-  Widget _orderCard(OrderItem order, L10n l10n) {
+  Widget _emptyOrders(L10n l10n) {
     return Card(
       margin: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
       elevation: 0,
@@ -182,30 +102,22 @@ class _ProfileScreenState extends State<ProfileScreen> {
         side: const BorderSide(color: TpColors.border),
       ),
       child: Padding(
-        padding: const EdgeInsets.all(12),
-        child: Row(
+        padding: const EdgeInsets.symmetric(vertical: 24, horizontal: 16),
+        child: Column(
           children: [
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(order.title,
-                      style: const TextStyle(
-                          fontSize: 13.5, fontWeight: FontWeight.w700)),
-                  const SizedBox(height: 2),
-                  Text('${order.id} • ${order.date}',
-                      style: const TextStyle(
-                          fontSize: 11, color: TpColors.muted)),
-                  const SizedBox(height: 4),
-                  Text(order.amount,
-                      style: const TextStyle(
-                          fontSize: 13,
-                          fontWeight: FontWeight.w700,
-                          color: TpColors.blueDark)),
-                ],
-              ),
+            const Icon(Icons.receipt_long_outlined,
+                size: 32, color: TpColors.muted),
+            const SizedBox(height: 8),
+            Text(
+              l10n('noOrders'),
+              style: const TextStyle(
+                  fontSize: 14, fontWeight: FontWeight.w700),
             ),
-            StatusBadge(status: order.status, l10n: l10n),
+            const SizedBox(height: 4),
+            Text(
+              l10n('noOrdersSub'),
+              style: const TextStyle(fontSize: 12.5, color: TpColors.muted),
+            ),
           ],
         ),
       ),

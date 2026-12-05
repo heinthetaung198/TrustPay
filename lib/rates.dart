@@ -74,7 +74,15 @@ class CurrencyRate {
     final d = kRateDisplay[code];
     if (d == null) return buyText;
     final v = d.invert ? d.factor / perUnit : perUnit * d.factor;
-    final text = _formatWith(v, d.invert ? 0 : decimals);
+    return formatDisplay(v);
+  }
+
+  /// Formats an already-converted display number the same way the
+  /// rate card does (THB: whole baht with ฿ prefix, others: decimals).
+  String formatDisplay(double displayValue) {
+    final d = kRateDisplay[code];
+    if (d == null) return format(displayValue);
+    final text = _formatWith(displayValue, d.invert ? 0 : decimals);
     // THB quotes in baht (prefix); the rest quote in MMK (no suffix —
     // the row's base label already says what the number is in).
     return d.quote == '฿' ? '฿$text' : text;
@@ -82,6 +90,46 @@ class CurrencyRate {
 
   /// Left-hand label of the row, e.g. "1 USD =", "100,000 MMK =".
   String get baseLabel => '${kRateDisplay[code]?.base ?? code} =';
+}
+
+/// The rate-card display number for [rate] and [side]:
+/// 'sell' -> the Sell column, 'buy' -> the Buy column.
+/// (USD: MMK per $1; THB: baht per 100,000 MMK; KRW/MYR/SGD: MMK
+/// per 1 unit.)
+double displayRefValue(CurrencyRate rate, String side) {
+  final perUnit = side == 'sell' ? rate.sell : rate.buy;
+  final d = kRateDisplay[rate.code];
+  if (d == null) return perUnit;
+  return d.invert ? d.factor / perUnit : perUnit * d.factor;
+}
+
+/// A listing's effective display number: reference minus the
+/// merchant's margin (shave). Computed live, never stored.
+double effectiveDisplayValue(CurrencyRate rate, String side, double margin) =>
+    displayRefValue(rate, side) - margin;
+
+/// MMK per 1 unit of foreign currency for an effective display value.
+/// (THB inverts back: baht per 100,000 MMK -> MMK per ฿1.)
+double mmkPerUnit(String code, double effectiveDisplay) {
+  final d = kRateDisplay[code];
+  if (d != null && d.invert) return d.factor / effectiveDisplay;
+  return effectiveDisplay;
+}
+
+/// "1 USD = 4,470 MMK" style text for a listing's effective rate.
+String effectiveRateText(CurrencyRate rate, String side, double margin) {
+  final value =
+      rate.formatDisplay(effectiveDisplayValue(rate, side, margin));
+  final suffix = rate.code == 'THB' ? '' : ' MMK';
+  return '${rate.baseLabel} $value$suffix';
+}
+
+/// Finds the rate for [code] in [rates], or null if absent.
+CurrencyRate? rateForCode(List<CurrencyRate> rates, String code) {
+  for (final r in rates) {
+    if (r.code == code) return r;
+  }
+  return null;
 }
 
 class LiveRates {

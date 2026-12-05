@@ -1,7 +1,10 @@
 import 'package:flutter/material.dart';
+import 'package:provider/provider.dart';
 
 import 'data.dart';
 import 'l10n.dart';
+import 'listings_store.dart';
+import 'rates_store.dart';
 import 'screens/escrow_screen.dart';
 import 'screens/home_screen.dart';
 import 'screens/marketplace_screen.dart';
@@ -12,10 +15,12 @@ void main() {
   runApp(const TrustPayApp());
 }
 
-/// TrustPay — P2P escrow marketplace (demo build, mock data only).
+/// TrustPay — P2P escrow marketplace.
 ///
 /// One Flutter codebase: Web PWA now, Android / iOS later with no rewrite.
 /// Language: English / Myanmar toggle in the header.
+/// No demo data: the Marketplace starts empty until a merchant posts
+/// a listing; rates are the live street rates (see RatesStore).
 class TrustPayApp extends StatefulWidget {
   const TrustPayApp({super.key});
 
@@ -26,13 +31,13 @@ class TrustPayApp extends StatefulWidget {
 class _TrustPayAppState extends State<TrustPayApp> {
   int _index = 0;
   bool _myanmar = false;
-  Merchant _merchant = koAung;
+  Listing? _activeListing;
 
   L10n get l10n => L10n(_myanmar);
 
-  void _openEscrow(Merchant merchant) {
+  void _openEscrow(Listing listing) {
     setState(() {
-      _merchant = merchant;
+      _activeListing = listing;
       _index = 2; // Orders tab = Chat & Escrow.
     });
   }
@@ -40,16 +45,21 @@ class _TrustPayAppState extends State<TrustPayApp> {
   @override
   Widget build(BuildContext context) {
     final screens = [
-      HomeScreen(l10n: l10n, onOpenEscrow: _openEscrow),
+      HomeScreen(l10n: l10n),
       MarketplaceScreen(l10n: l10n, onOpenEscrow: _openEscrow),
-      EscrowScreen(l10n: l10n, merchant: _merchant),
+      EscrowScreen(l10n: l10n, listing: _activeListing),
       ProfileScreen(l10n: l10n),
     ];
-    return MaterialApp(
-      title: 'TrustPay',
-      debugShowCheckedModeBanner: false,
-      theme: TpTheme.light(),
-      home: Scaffold(
+    return MultiProvider(
+      providers: [
+        ChangeNotifierProvider(create: (_) => ListingsStore()),
+        ChangeNotifierProvider(create: (_) => RatesStore()),
+      ],
+      child: MaterialApp(
+        title: 'TrustPay',
+        debugShowCheckedModeBanner: false,
+        theme: TpTheme.light(),
+        home: Scaffold(
         appBar: AppBar(
           title: Row(
             mainAxisSize: MainAxisSize.min,
@@ -132,6 +142,7 @@ class _TrustPayAppState extends State<TrustPayApp> {
                 activeIcon: const Icon(Icons.person),
                 label: l10n('profile')),
           ],
+        ),
         ),
       ),
     );

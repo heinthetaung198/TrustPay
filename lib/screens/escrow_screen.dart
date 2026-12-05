@@ -1,19 +1,23 @@
 import 'package:flutter/material.dart';
+import 'package:provider/provider.dart';
 
 import '../data.dart';
 import '../l10n.dart';
+import '../rates.dart';
+import '../rates_store.dart';
 import '../widgets.dart';
 
-/// Orders tab: Chat + Escrow for the active order.
-/// Merchant Ko Aung, chat bubbles, escrow order card
-/// (USD 100, 450,000 + 1% fee 4,500 = 454,500 MMK to KPay),
-/// Pay to Escrow button, 5-step timeline.
+/// Orders tab: Chat + Escrow for the listing the user tapped.
+/// No demo data: without a listing it shows an empty state; with one,
+/// the amount defaults to the listing's min, the total is
+/// amount x effective rate + 1% fee, and the chat starts empty with
+/// only an order-summary system line.
 class EscrowScreen extends StatefulWidget {
   final L10n l10n;
-  final Merchant merchant;
+  final Listing? listing;
   const EscrowScreen({
     required this.l10n,
-    required this.merchant,
+    required this.listing,
     super.key,
   });
 
@@ -23,27 +27,144 @@ class EscrowScreen extends StatefulWidget {
 
 class _EscrowScreenState extends State<EscrowScreen> {
   bool _paid = false;
+  final _amountController = TextEditingController();
+  final _chatController = TextEditingController();
+  final List<ChatMessage> _userMessages = [];
 
   /// Timeline step reached: 0 = order created, 1 = buyer paid,
   /// 2 = escrow confirmed, 3 = merchant sent, 4 = completed.
   int get _step => _paid ? 2 : 0;
 
+  Listing? get _listing => widget.listing;
+
+  @override
+  void initState() {
+    super.initState();
+    _resetForListing();
+  }
+
+  @override
+  void didUpdateWidget(covariant EscrowScreen oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.listing?.id != widget.listing?.id) {
+      _resetForListing();
+    }
+  }
+
+  void _resetForListing() {
+    _paid = false;
+    _userMessages.clear();
+    final listing = _listing;
+    _amountController.text =
+        listing == null ? '' : formatForeign(listing.minAmount);
+  }
+
+  @override
+  void dispose() {
+    _amountController.dispose();
+    _chatController.dispose();
+    super.dispose();
+  }
+
+  /// Amount clamped to the listing's [min, max] range.
+  double get _amount {
+    final listing = _listing;
+    if (listing == null) return 0;
+    final parsed = double.tryParse(_amountController.text.trim());
+    if (parsed == null) return listing.minAmount;
+    return parsed.clamp(listing.minAmount, listing.maxAmount);
+  }
+
+  /// MMK per 1 unit of foreign currency at the listing's live rate.
+  double _mmkPerUnit(CurrencyRate rate) {
+    final listing = _listing!;
+    final effective =
+        effectiveDisplayValue(rate, listing.side, listing.margin);
+    return mmkPerUnit(listing.currency, effective);
+  }
+
+  int _baseMmk(CurrencyRate rate) =>
+      (_amount * _mmkPerUnit(rate)).round();
+  int _feeMmk(CurrencyRate rate) => (_baseMmk(rate) * 0.01).round();
+  int _totalMmk(CurrencyRate rate) => _baseMmk(rate) + _feeMmk(rate);
+
+  String _summaryLine(CurrencyRate rate) {
+    final listing = _listing!;
+    final l10n = widget.l10n;
+    return '${l10n('orderSummary')}: ${formatForeign(_amount)} '
+        '${listing.currency} • '
+        '${effectiveRateText(rate, listing.side, listing.margin)} • '
+        '${l10n('total')} ${formatMmk(_totalMmk(rate))} MMK';
+  }
+
+  void _sendMessage() {
+    final text = _chatController.text.trim();
+    if (text.isEmpty) return;
+    final now = DateTime.now();
+    final time =
+        '${now.hour.toString().padLeft(2, '0')}:${now.minute.toString().padLeft(2, '0')}';
+    setState(() {
+      _userMessages.add(ChatMessage(text, true, time));
+      _chatController.clear();
+    });
+  }
+
   @override
   Widget build(BuildContext context) {
+    final listing = _listing;
+    if (listing == null) return _emptyState();
+    final rate = context.watch<RatesStore>().rateFor(listing.currency);
+    if (rate == null) return _emptyState();
     final l10n = widget.l10n;
-    final m = widget.merchant;
     return ListView(
       children: [
-        _merchantHeader(m, l10n),
-        _chatSection(l10n),
-        _escrowCard(l10n),
+        _listingHeader(listing, rate, l10n),
+        _chatSection(rate, l10n),
+        _escrowCard(rate, l10n),
         _timeline(l10n),
         const SizedBox(height: 24),
       ],
     );
   }
 
-  Widget _merchantHeader(Merchant m, L10n l10n) {
+  Widget _emptyState() {
+    final l10n = widget.l10n;
+    return Center(
+      child: Padding(
+        padding: const EdgeInsets.all(24),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Container(
+              width: 64,
+              height: 64,
+              decoration: BoxDecoration(
+                color: TpColors.blueLight,
+                borderRadius: BorderRadius.circular(32),
+              ),
+              child: const Icon(Icons.receipt_long_outlined,
+                  size: 32, color: TpColors.blue),
+            ),
+            const SizedBox(height: 12),
+            Text(
+              l10n('selectListing'),
+              style: const TextStyle(
+                  fontSize: 15, fontWeight: FontWeight.w700),
+            ),
+            const SizedBox(height: 4),
+            Text(
+              l10n('selectListingSub'),
+              textAlign: TextAlign.center,
+              style: const TextStyle(fontSize: 13, color: TpColors.muted),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _listingHeader(
+      Listing listing, CurrencyRate rate, L10n l10n) {
     return Card(
       margin: const EdgeInsets.fromLTRB(16, 12, 16, 4),
       elevation: 0,
@@ -56,15 +177,7 @@ class _EscrowScreenState extends State<EscrowScreen> {
         padding: const EdgeInsets.all(12),
         child: Row(
           children: [
-            CircleAvatar(
-              radius: 20,
-              backgroundColor: TpColors.blueLight,
-              child: Text(
-                m.name[0],
-                style: const TextStyle(
-                    color: TpColors.blue, fontWeight: FontWeight.w700),
-              ),
-            ),
+            CurrencyChip(listing.currency),
             const SizedBox(width: 10),
             Expanded(
               child: Column(
@@ -72,39 +185,46 @@ class _EscrowScreenState extends State<EscrowScreen> {
                 children: [
                   Row(
                     children: [
-                      Text(m.name,
+                      Flexible(
+                        child: Text(
+                          listing.merchantName,
+                          overflow: TextOverflow.ellipsis,
                           style: const TextStyle(
-                              fontSize: 14, fontWeight: FontWeight.w700)),
-                      const SizedBox(width: 4),
-                      const Icon(Icons.verified,
-                          size: 14, color: TpColors.blue),
+                              fontSize: 14, fontWeight: FontWeight.w700),
+                        ),
+                      ),
+                      const SizedBox(width: 6),
+                      NewBadge(l10n),
                     ],
                   ),
-                  Wrap(
-                    spacing: 8,
-                    runSpacing: 2,
-                    crossAxisAlignment: WrapCrossAlignment.center,
-                    children: [
-                      RatingStars(m.rating),
-                      Text(
-                        '${m.trades} ${l10n('trades')}',
-                        style: const TextStyle(
-                            fontSize: 11, color: TpColors.muted),
-                      ),
-                      OnlineDot(online: m.online, l10n: l10n),
-                    ],
+                  const SizedBox(height: 2),
+                  Text(
+                    listing.side == 'sell'
+                        ? l10n('merchantSells')
+                        : l10n('merchantBuys'),
+                    style: const TextStyle(
+                        fontSize: 11, color: TpColors.muted),
                   ),
                 ],
               ),
             ),
-            VerifiedBadge(l10n),
+            Text(
+              '0 ${l10n('trades')}',
+              style: const TextStyle(fontSize: 11, color: TpColors.muted),
+            ),
           ],
         ),
       ),
     );
   }
 
-  Widget _chatSection(L10n l10n) {
+  Widget _chatSection(CurrencyRate rate, L10n l10n) {
+    // Chat starts empty: only the order-summary system line,
+    // then whatever the user actually types.
+    final messages = [
+      ChatMessage(_summaryLine(rate), false, ''),
+      ..._userMessages,
+    ];
     return Card(
       margin: const EdgeInsets.fromLTRB(16, 8, 16, 4),
       elevation: 0,
@@ -118,12 +238,13 @@ class _EscrowScreenState extends State<EscrowScreen> {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            ...demoChat.map((msg) => _bubble(msg)),
+            ...messages.map((msg) => _bubble(msg)),
             const SizedBox(height: 8),
             Row(
               children: [
                 Expanded(
                   child: TextField(
+                    controller: _chatController,
                     decoration: InputDecoration(
                       hintText: l10n('typeMessage'),
                       hintStyle: const TextStyle(fontSize: 13),
@@ -138,13 +259,18 @@ class _EscrowScreenState extends State<EscrowScreen> {
                         borderSide: const BorderSide(color: TpColors.border),
                       ),
                     ),
+                    onSubmitted: (_) => _sendMessage(),
                   ),
                 ),
                 const SizedBox(width: 8),
-                const CircleAvatar(
-                  radius: 18,
-                  backgroundColor: TpColors.blue,
-                  child: Icon(Icons.send, size: 16, color: Colors.white),
+                InkWell(
+                  onTap: _sendMessage,
+                  borderRadius: BorderRadius.circular(18),
+                  child: const CircleAvatar(
+                    radius: 18,
+                    backgroundColor: TpColors.blue,
+                    child: Icon(Icons.send, size: 16, color: Colors.white),
+                  ),
                 ),
               ],
             ),
@@ -156,6 +282,23 @@ class _EscrowScreenState extends State<EscrowScreen> {
 
   Widget _bubble(ChatMessage msg) {
     final isMe = msg.fromMe;
+    final isSystem = !isMe && msg.time.isEmpty;
+    if (isSystem) {
+      return Container(
+        width: double.infinity,
+        margin: const EdgeInsets.symmetric(vertical: 3),
+        padding:
+            const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+        decoration: BoxDecoration(
+          color: TpColors.blueLight,
+          borderRadius: BorderRadius.circular(8),
+        ),
+        child: Text(
+          msg.text,
+          style: const TextStyle(fontSize: 12.5, color: TpColors.blueDark),
+        ),
+      );
+    }
     return Align(
       alignment: isMe ? Alignment.centerRight : Alignment.centerLeft,
       child: Container(
@@ -195,7 +338,8 @@ class _EscrowScreenState extends State<EscrowScreen> {
     );
   }
 
-  Widget _escrowCard(L10n l10n) {
+  Widget _escrowCard(CurrencyRate rate, L10n l10n) {
+    final listing = _listing!;
     return Card(
       margin: const EdgeInsets.fromLTRB(16, 8, 16, 4),
       elevation: 0,
@@ -216,22 +360,60 @@ class _EscrowScreenState extends State<EscrowScreen> {
                 const SizedBox(width: 6),
                 Text(l10n('escrowOrder'),
                     style: Theme.of(context).textTheme.titleSmall),
-                const Spacer(),
-                const Text(
-                  '#TP-1042',
-                  style: TextStyle(fontSize: 11, color: TpColors.muted),
-                ),
               ],
             ),
             const SizedBox(height: 10),
-            _moneyRow(l10n('amount'), 'USD $escrowUsd',
-                '${formatMmk(escrowBase)} MMK'),
-            _moneyRow(l10n('fee'), '1%', '${formatMmk(escrowFee)} MMK'),
+            _moneyRow(l10n('rate'), listing.side == 'sell'
+                    ? l10n('merchantSells')
+                    : l10n('merchantBuys'),
+                effectiveRateText(rate, listing.side, listing.margin)),
+            Row(
+              children: [
+                Text(l10n('amount'),
+                    style: const TextStyle(
+                        fontSize: 13, color: TpColors.muted)),
+                const Spacer(),
+                SizedBox(
+                  width: 140,
+                  child: TextField(
+                    key: const ValueKey('escrowAmountField'),
+                    controller: _amountController,
+                    keyboardType: const TextInputType.numberWithOptions(
+                        decimal: true),
+                    textAlign: TextAlign.end,
+                    style: const TextStyle(
+                        fontSize: 13.5, fontWeight: FontWeight.w700),
+                    decoration: InputDecoration(
+                      isDense: true,
+                      contentPadding: const EdgeInsets.symmetric(
+                          horizontal: 8, vertical: 6),
+                      suffixText: listing.currency,
+                      border: const OutlineInputBorder(),
+                    ),
+                    onChanged: (_) => setState(() {}),
+                    onEditingComplete: () {
+                      // Rewrite the field to the clamped amount.
+                      setState(() {
+                        _amountController.text = formatForeign(_amount);
+                      });
+                    },
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 6),
+            Text(
+              '${formatForeign(listing.minAmount)} – '
+              '${formatForeign(listing.maxAmount)} ${listing.currency}',
+              style: const TextStyle(fontSize: 11, color: TpColors.muted),
+            ),
+            const SizedBox(height: 6),
+            _moneyRow(l10n('fee'), '1%', '${formatMmk(_feeMmk(rate))} MMK'),
             const Divider(height: 16),
             _moneyRow(
               l10n('total'),
               l10n('payTo'),
-              '${formatMmk(escrowTotal)} MMK',
+              '${formatMmk(_totalMmk(rate))} MMK',
               bold: true,
             ),
             const SizedBox(height: 12),

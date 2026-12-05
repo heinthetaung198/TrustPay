@@ -1,5 +1,5 @@
 name: trustpay
-description: "TrustPay — P2P escrow marketplace for money transfer, game accounts and monetized accounts. Demo build with mock data."
+description: "TrustPay — P2P escrow marketplace for money transfer, game accounts and monetized accounts. No backend yet: listings are posted in-app and stored locally; rates are live."
 # The following line prevents the package from being accidentally published to
 # pub.dev using `flutter pub publish`. This is preferred for private packages.
 publish_to: 'none' # Remove this line if you wish to publish to pub.dev
@@ -9,13 +9,16 @@ version: 0.1.0+1
 environment:
   sdk: ^3.9.0
 
-# One third-party package: `http`, used only to fetch the live street
-# rates file (rates.json) at startup. Everything else is Flutter SDK
-# only, so the same code builds for Web (PWA), Android and iOS.
+# Third-party packages:
+# - `http`: fetch the live street rates file (rates.json) at startup.
+# - `provider`: app state — merchant listings + live rates stores.
+# Everything else is Flutter SDK only, so the same code builds for
+# Web (PWA), Android and iOS.
 dependencies:
   flutter:
     sdk: flutter
   http: ^1.4.0
+  provider: ^6.1.5
 
 dev_dependencies:
   flutter_test:

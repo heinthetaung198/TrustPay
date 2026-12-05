@@ -1,6 +1,5 @@
 import 'package:flutter/material.dart';
 
-import 'data.dart';
 import 'l10n.dart';
 
 /// Design tokens — approved palette:
@@ -197,6 +196,67 @@ class RatingStars extends StatelessWidget {
   }
 }
 
+/// Currency chips: symbol + soft tint per currency.
+/// Shared by the Home rate card and the Marketplace listing cards.
+const Map<String, ({String symbol, Color bg, Color fg})> kCurrencyChips = {
+  'USD': (symbol: '\$', bg: Color(0xFFE8F0FE), fg: TpColors.blue),
+  'THB': (symbol: '฿', bg: Color(0xFFD1FAE5), fg: Color(0xFF047857)),
+  'KRW': (symbol: '₩', bg: Color(0xFFEDE9FE), fg: Color(0xFF6D28D9)),
+  'MYR': (symbol: 'RM', bg: Color(0xFFFFEDD5), fg: Color(0xFFC2410C)),
+  'SGD': (symbol: 'S\$', bg: Color(0xFFFFE4E6), fg: Color(0xFFBE123C)),
+};
+
+/// Round currency symbol chip, e.g. "$" in a blue circle.
+class CurrencyChip extends StatelessWidget {
+  final String code;
+  const CurrencyChip(this.code, {super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    final chip = kCurrencyChips[code] ??
+        (symbol: code, bg: TpColors.blueLight, fg: TpColors.blue);
+    return Container(
+      width: 28,
+      height: 28,
+      alignment: Alignment.center,
+      decoration: BoxDecoration(color: chip.bg, shape: BoxShape.circle),
+      child: Text(
+        chip.symbol,
+        style: TextStyle(
+          fontSize: chip.symbol.length > 1 ? 10 : 14,
+          fontWeight: FontWeight.w800,
+          color: chip.fg,
+        ),
+      ),
+    );
+  }
+}
+
+/// Small "New" badge for merchants with no trades yet.
+class NewBadge extends StatelessWidget {
+  final L10n l10n;
+  const NewBadge(this.l10n, {super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+      decoration: BoxDecoration(
+        color: TpColors.blueLight,
+        borderRadius: BorderRadius.circular(4),
+      ),
+      child: Text(
+        l10n('newBadge'),
+        style: const TextStyle(
+          fontSize: 10,
+          fontWeight: FontWeight.w800,
+          color: TpColors.blue,
+        ),
+      ),
+    );
+  }
+}
+
 /// Small Buy (green) / Sell (red) buttons used on merchant cards.
 class BuySellButtons extends StatelessWidget {
   final L10n l10n;
@@ -253,122 +313,6 @@ class BuySellButtons extends StatelessWidget {
   }
 }
 
-/// Merchant small card (home + marketplace). Compact, Claude-style.
-class MerchantCard extends StatelessWidget {
-  final Merchant merchant;
-  final L10n l10n;
-  final VoidCallback onBuy;
-  final VoidCallback onSell;
-  const MerchantCard({
-    required this.merchant,
-    required this.l10n,
-    required this.onBuy,
-    required this.onSell,
-    super.key,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    return Card(
-      margin: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
-      elevation: 0,
-      color: TpColors.card,
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(12),
-        side: const BorderSide(color: TpColors.border),
-      ),
-      child: Padding(
-        padding: const EdgeInsets.all(12),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Row(
-              children: [
-                CircleAvatar(
-                  radius: 18,
-                  backgroundColor: TpColors.blueLight,
-                  child: Text(
-                    merchant.name[0],
-                    style: const TextStyle(
-                      color: TpColors.blue,
-                      fontWeight: FontWeight.w700,
-                    ),
-                  ),
-                ),
-                const SizedBox(width: 10),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Row(
-                        children: [
-                          Flexible(
-                            child: Text(
-                              merchant.name,
-                              style: const TextStyle(
-                                fontSize: 14,
-                                fontWeight: FontWeight.w700,
-                              ),
-                              overflow: TextOverflow.ellipsis,
-                            ),
-                          ),
-                          if (merchant.verified) ...[
-                            const SizedBox(width: 4),
-                            const Icon(Icons.verified,
-                                size: 14, color: TpColors.blue),
-                          ],
-                        ],
-                      ),
-                      const SizedBox(height: 2),
-                      Wrap(
-                        spacing: 8,
-                        runSpacing: 2,
-                        crossAxisAlignment: WrapCrossAlignment.center,
-                        children: [
-                          RatingStars(merchant.rating),
-                          Text(
-                            '${merchant.trades} ${l10n('trades')}',
-                            style: const TextStyle(
-                                fontSize: 11, color: TpColors.muted),
-                          ),
-                          OnlineDot(
-                              online: merchant.online, l10n: l10n),
-                        ],
-                      ),
-                    ],
-                  ),
-                ),
-                if (merchant.boosted) BoostBadge(l10n),
-              ],
-            ),
-            const SizedBox(height: 10),
-            Row(
-              children: [
-                Text(
-                  '${merchant.rate} MMK/USD',
-                  style: const TextStyle(
-                    fontSize: 13,
-                    fontWeight: FontWeight.w700,
-                    color: TpColors.blueDark,
-                  ),
-                ),
-                const SizedBox(width: 6),
-                Text(
-                  '${merchant.completion}% ${l10n('completed')}',
-                  style:
-                      const TextStyle(fontSize: 11, color: TpColors.muted),
-                ),
-              ],
-            ),
-            const SizedBox(height: 10),
-            BuySellButtons(l10n: l10n, onBuy: onBuy, onSell: onSell),
-          ],
-        ),
-      ),
-    );
-  }
-}
-
 /// Status badge for order history.
 class StatusBadge extends StatelessWidget {
   final String status;
@@ -417,4 +361,19 @@ String formatMmk(int value) {
     buf.write(s[i]);
   }
   return buf.toString();
+}
+
+/// Formats a foreign-currency amount, e.g. 10 -> "10", 1000 -> "1,000",
+/// 12.5 -> "12.5". Whole numbers never show ".00".
+String formatForeign(double value) {
+  final fixed = value.toStringAsFixed(2);
+  final trimmed = fixed
+      .replaceAll(RegExp(r'0+$'), '')
+      .replaceAll(RegExp(r'\.$'), '');
+  final parts = trimmed.split('.');
+  final intPart = parts[0].replaceAllMapped(
+    RegExp(r'(\d)(?=(\d{3})+(?!\d))'),
+    (m) => '${m[1]},',
+  );
+  return parts.length > 1 ? '$intPart.${parts[1]}' : intPart;
 }
