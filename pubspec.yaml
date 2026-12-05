@@ -1,0 +1,24 @@
+name: trustpay
+description: "TrustPay — P2P escrow marketplace for money transfer, game accounts and monetized accounts. Demo build with mock data."
+# The following line prevents the package from being accidentally published to
+# pub.dev using `flutter pub publish`. This is preferred for private packages.
+publish_to: 'none' # Remove this line if you wish to publish to pub.dev
+
+version: 0.1.0+1
+
+environment:
+  sdk: ^3.9.0
+
+# No third-party dependencies: everything is built with the Flutter SDK only,
+# so the same code builds for Web (PWA), Android and iOS with no rewrite.
+dependencies:
+  flutter:
+    sdk: flutter
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+  flutter_lints: ^5.0.0
+
+flutter:
+  uses-material-design: true
