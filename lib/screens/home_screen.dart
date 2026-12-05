@@ -211,6 +211,35 @@ class _HomeScreenState extends State<HomeScreen> {
                   ],
                 ),
                 const SizedBox(height: 4),
+                // Buy / Sell column headers, aligned with the values.
+                Row(
+                  children: [
+                    const SizedBox(width: 46),
+                    const Expanded(child: SizedBox()),
+                    SizedBox(
+                      width: 78,
+                      child: Text(
+                        l10n('buy'),
+                        textAlign: TextAlign.end,
+                        style: const TextStyle(
+                            fontSize: 11,
+                            fontWeight: FontWeight.w700,
+                            color: TpColors.green),
+                      ),
+                    ),
+                    SizedBox(
+                      width: 78,
+                      child: Text(
+                        l10n('sell'),
+                        textAlign: TextAlign.end,
+                        style: const TextStyle(
+                            fontSize: 11,
+                            fontWeight: FontWeight.w700,
+                            color: TpColors.red),
+                      ),
+                    ),
+                  ],
+                ),
                 ...rates.rates.map(_rateRow),
                 const SizedBox(height: 6),
                 Text(
@@ -228,7 +257,9 @@ class _HomeScreenState extends State<HomeScreen> {
     );
   }
 
-  /// One compact row: CODE — Buy value (green) / Sell value (red).
+  /// One compact row: CODE — base amount = Buy value (green) / Sell value
+  /// (red). The base is the familiar round amount for that corridor
+  /// (see kRateDisplay in rates.dart), e.g. THB "100,000 MMK = ฿641".
   Widget _rateRow(CurrencyRate r) {
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: 5),
@@ -243,33 +274,32 @@ class _HomeScreenState extends State<HomeScreen> {
             ),
           ),
           Expanded(
-            child: Row(
-              mainAxisAlignment: MainAxisAlignment.end,
-              children: [
-                Text(l10n('buy'),
-                    style: const TextStyle(
-                        fontSize: 11, color: TpColors.muted)),
-                const SizedBox(width: 4),
-                Text(
-                  r.buyText,
-                  style: const TextStyle(
-                      fontSize: 13.5,
-                      fontWeight: FontWeight.w800,
-                      color: TpColors.green),
-                ),
-                const SizedBox(width: 16),
-                Text(l10n('sell'),
-                    style: const TextStyle(
-                        fontSize: 11, color: TpColors.muted)),
-                const SizedBox(width: 4),
-                Text(
-                  r.sellText,
-                  style: const TextStyle(
-                      fontSize: 13.5,
-                      fontWeight: FontWeight.w800,
-                      color: TpColors.red),
-                ),
-              ],
+            child: Text(
+              r.baseLabel,
+              overflow: TextOverflow.ellipsis,
+              style: const TextStyle(fontSize: 11.5, color: TpColors.muted),
+            ),
+          ),
+          SizedBox(
+            width: 78,
+            child: Text(
+              r.displayBuy,
+              textAlign: TextAlign.end,
+              style: const TextStyle(
+                  fontSize: 13.5,
+                  fontWeight: FontWeight.w800,
+                  color: TpColors.green),
+            ),
+          ),
+          SizedBox(
+            width: 78,
+            child: Text(
+              r.displaySell,
+              textAlign: TextAlign.end,
+              style: const TextStyle(
+                  fontSize: 13.5,
+                  fontWeight: FontWeight.w800,
+                  color: TpColors.red),
             ),
           ),
         ],
