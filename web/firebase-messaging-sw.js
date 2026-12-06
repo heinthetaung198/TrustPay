@@ -21,7 +21,8 @@
 //
 // !!! REAL CONFIG — from the Firebase console !!!
 // -------------------------------------------------
-// Project trustpay-7a6e2 ("TrustPay", Spark plan). These are PUBLIC
+// Project monaddailynews ("MonadDailyNews", Blaze plan). Moved from
+// trustpay-7a6e2 on 2026-12-06. These are PUBLIC
 // client config values, safe to ship. The VAPID key lives in the Dart
 // code (see fcm.md), NOT in this file. Do NOT put any server key,
 // service-account key, or secret in this file — it is shipped to
@@ -35,12 +36,12 @@ importScripts(
 );
 
 firebase.initializeApp({
-  apiKey: 'AIzaSyBQXP5aH-ohsIzSghaEj09E6V_J6Ypjfzk',
-  authDomain: 'trustpay-7a6e2.firebaseapp.com',
-  projectId: 'trustpay-7a6e2',
-  storageBucket: 'trustpay-7a6e2.firebasestorage.app',
-  messagingSenderId: '907712441744',
-  appId: '1:907712441744:web:48304e28c7fb6d82ce9715',
+  apiKey: 'AIzaSyCxDwhWMguSKA8OOWhaWyiHB8wEJ0uXM-k',
+  authDomain: 'monaddailynews.firebaseapp.com',
+  projectId: 'monaddailynews',
+  storageBucket: 'monaddailynews.firebasestorage.app',
+  messagingSenderId: '676610039861',
+  appId: '1:676610039861:web:e410325f2aa89bb3ac917c',
 });
 
 const messaging = firebase.messaging();

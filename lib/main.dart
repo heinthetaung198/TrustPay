@@ -22,7 +22,7 @@ import 'widgets.dart';
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   // Firebase initialisation (real config in firebase_options.dart,
-  // project trustpay-7a6e2). If init fails (offline / wrong
+  // project monaddailynews). If init fails (offline / wrong
   // config), every Firestore/Auth call fails at runtime
   // afterwards. The services catch those failures and degrade
   // (empty listings, sign-in error state) instead of crashing —

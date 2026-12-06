@@ -3,12 +3,14 @@
 Prepared 2026-12-06. Companion to `firestore.rules` (same folder) and
 to `backend-plan.md` (the brief) and `notifications-plan.md` (push).
 
-Firebase project: **free Spark plan, $0, no card** (Firestore 50,000
-reads/day, 20,000 writes/day, 1 GiB stored; FCM free, no cap). Spark
-can never bill — if a quota is hit the service just pauses until
-reset. The Firebase project itself is being created in a separate
-browser task; this document covers the schema, the rules, and the
-exact console steps to deploy them.
+Firebase project: **monaddailynews (Blaze plan, pay-as-you-go)** —
+Gary's existing "MonadDailyNews" project, repurposed for TrustPay
+on 2026-12-06 (old project trustpay-7a6e2, Spark, kept as backup).
+Same free quotas as Spark (Firestore 50,000 reads/day, 20,000
+writes/day, 1 GiB stored; FCM free, no cap; Cloud Functions 2M
+invocations/month free) — Blaze bills only above them, and at launch
+volume the expected bill is $0. This document covers the schema,
+the rules, and the exact console steps to deploy them.
 
 **What the backend does:** shared listings, shared escrow chat,
 push tokens for FCM. **What it does NOT do:** move real money.
@@ -353,8 +355,9 @@ Index builds take a few minutes; status shows **Building** then
 
 ## 5. What only Gary can do (he owns the Google account)
 
-- **Create the Firebase project** on his Google account (free
-  Spark plan, no card) and enable Firestore + Google sign-in.
+- **Use the Firebase project** on his Google account
+  (monaddailynews, Blaze plan — moved from trustpay-7a6e2 on
+  2026-12-06) with Firestore + Google sign-in enabled.
   Nobody else can do this for him — the project lives under his
   account.
 - **Sign in as the admin**: the admin gate is his email

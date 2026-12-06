@@ -1,6 +1,7 @@
 // TrustPay Firebase config — REAL values from the Firebase console.
-// Project: trustpay-7a6e2 ("TrustPay", Spark plan, no billing), web app
-// "TrustPay Web". These are PUBLIC client config values (safe to commit
+// Project: monaddailynews ("MonadDailyNews", Blaze plan), web app
+// "TrustPay Web". Moved from trustpay-7a6e2 (Spark) on 2026-12-06;
+// old project kept as backup. These are PUBLIC client config values (safe to commit
 // — this is what `flutterfire configure` generates). Admin account is
 // arn0ld190487@gmail.com (project owner); see backend-schema.md.
 
@@ -38,12 +39,14 @@ class DefaultFirebaseOptions {
   }
 
   static const FirebaseOptions web = FirebaseOptions(
-    apiKey: 'AIzaSyBQXP5aH-ohsIzSghaEj09E6V_J6Ypjfzk',
-    appId: '1:907712441744:web:48304e28c7fb6d82ce9715',
-    messagingSenderId: '907712441744',
-    projectId: 'trustpay-7a6e2',
-    authDomain: 'trustpay-7a6e2.firebaseapp.com',
-    storageBucket: 'trustpay-7a6e2.firebasestorage.app',
-    measurementId: 'G-7QSBQ7RG4R',
+    apiKey: 'AIzaSyCxDwhWMguSKA8OOWhaWyiHB8wEJ0uXM-k',
+    appId: '1:676610039861:web:e410325f2aa89bb3ac917c',
+    messagingSenderId: '676610039861',
+    projectId: 'monaddailynews',
+    authDomain: 'monaddailynews.firebaseapp.com',
+    databaseURL:
+        'https://monaddailynews-default-rtdb.asia-southeast1.firebasedatabase.app',
+    storageBucket: 'monaddailynews.firebasestorage.app',
+    measurementId: 'G-D7YWSQKF60',
   );
 }

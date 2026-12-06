@@ -166,7 +166,9 @@ alerts — **buyer paid → notify agent; merchant sent → notify buyer;
 escrow released / money returned → notify both; dispute opened** — all
 require a trusted server to notice the event and send the message.
 That server is **Cloud Functions (Firebase)**. It is not built in this
-round and cannot run on the free Spark plan.
+round. The project moved to the Blaze plan (monaddailynews) on
+2026-12-06, so Cloud Functions can now be deployed — the remaining
+step is building them, not the plan.
 
 **The Functions path (precise, for the later build):**
 - Triggers (Firestore):
@@ -185,12 +187,13 @@ round and cannot run on the free Spark plan.
   look up `fcmTokens/{recipientUid}`, and send with the **Admin SDK**
   (`admin.messaging().send({ token, notification: { title, body },
   data: { url: '/#/escrow' } })`).
-- **Blaze (pay-as-you-go) is required for Cloud Functions.** Functions
-  do not deploy on the free Spark plan. Blaze keeps the same free
-  quotas (2M function invocations/month free, FCM itself free with no
-  cap) and only bills above them — at TrustPay's launch volume the
-  expected bill is $0, but a card must be on file. Gary's call, later;
-  Spark can never bill, Blaze can (only above the free tier).
+- **The project is already on Blaze (pay-as-you-go)** —
+  monaddailynews, since 2026-12-06, so Cloud Functions can be
+  deployed. Blaze keeps the same free quotas (2M function
+  invocations/month free, FCM itself free with no cap) and only
+  bills above them — at TrustPay's launch volume the expected
+  bill is $0. Building the Functions is the remaining step, not
+  the plan.
 - **NEVER embed any FCM server key in client code.** The legacy FCM
   server key and the service-account key are server-side secrets. They
   live only in the Cloud Function environment (or, for the §5
@@ -236,10 +239,11 @@ Why:
   (§2) already does exactly that with no code at all.
 
 **Bottom line:** do not build the GitHub-Action sender as the alert
-path. Automated trade alerts need Cloud Functions (Blaze). If Gary
-does not want Blaze yet, the honest interim state is: manual test
-pushes from the Firebase console only, and the bell button stays
-local-only until Functions exist.
+path. Automated trade alerts need Cloud Functions. The project is
+already on Blaze (monaddailynews), so the plan blocker is gone —
+the honest interim state is: manual test pushes from the Firebase
+console only, and the bell button stays local-only until Functions
+are built.
 
 ## 6. iPhone caveats (from notifications-plan.md — restated briefly)
 
@@ -273,5 +277,7 @@ local-only until Functions exist.
    `fcmTokens/{uid}`; send a test message from the console (§2, step 4)
    with the tab closed (background → service worker notification) and
    with the tab open (foreground → `onMessage`).
-5. Later, separate decision: Cloud Functions on Blaze for automated
-   trade alerts (§4). Do not start it without Gary approving Blaze.
+5. Later, separate step: Cloud Functions for automated trade
+   alerts (§4). The project is already on Blaze (monaddailynews),
+   so no plan approval is needed — building the Functions is
+   still a separate decision for Gary.

@@ -1,8 +1,8 @@
 // TrustPay push — Firebase Cloud Messaging, web push first
 // (see fcm.md). The service worker (web/firebase-messaging-sw.js)
 // and the real firebaseConfig + VAPID key are wired (Phase 2,
-// project trustpay-7a6e2). Automated sending still needs Cloud
-// Functions (Blaze) — see fcm.md §3; until then, test pushes come
+// project monaddailynews, Blaze plan). Automated sending still needs Cloud
+// Functions — see fcm.md §3; until then, test pushes come
 // from the Firebase console.
 //
 // API NOTE — firebase_messaging 17.x (the pinned version) changed
@@ -51,7 +51,7 @@ import 'auth_service.dart';
 /// Messaging > Web Push certificates). It is a PUBLIC key, safe to
 /// ship in client code.
 const String kFcmVapidKey =
-    'BK8XT_qPMSQ-j5xENqXrDW8A_A82041uWzV9Z_jyTCB6WaFnptDUmC2MGjDdlJwe-n7GPEw5fyAENhd6n6oJJGw';
+    'BDxO0595CpIMc2Bt2GM006d9GwxkKWj92m3rm9oEDU86xHiyCrSx8eE24q_PRTNYuCKVyHVVUbOy3o2_PfyPxbQ';
 
 class FcmService extends ChangeNotifier {
   final FirebaseMessaging? _messagingOverride;
