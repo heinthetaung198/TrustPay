@@ -51,7 +51,7 @@ class TpTheme {
           fontWeight: FontWeight.w700,
           color: TpColors.text,
           height: kMyLineHeight,
-          fontFamilyFallback: const ['Noto Sans Myanmar'],
+          fontFamilyFallback: ['Noto Sans Myanmar'],
         ),
       ),
       textTheme: const TextTheme(

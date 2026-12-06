@@ -86,8 +86,14 @@ class _TrustPayAppState extends State<TrustPayApp> {
                 onPressed: () => setState(() => _myanmar = !_myanmar),
                 style: TextButton.styleFrom(
                   padding:
-                      const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-                  minimumSize: const Size(0, 0),
+                      const EdgeInsets.symmetric(horizontal: 10, vertical: 10),
+                  // Genuinely tall box for Myanmar stacked glyphs:
+                  // at 12px the "မြန်မာ" ink spans ~19px in Noto and
+                  // more in system fonts, and the pill's rounded
+                  // corners leave almost no flat edge at the ends, so
+                  // the previous 28px pill let the marks poke out
+                  // above/below. 40px keeps them inside with room.
+                  minimumSize: const Size(0, 40),
                   tapTargetSize: MaterialTapTargetSize.shrinkWrap,
                   backgroundColor: TpColors.blueLight,
                   shape: RoundedRectangleBorder(

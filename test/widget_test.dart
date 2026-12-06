@@ -361,6 +361,30 @@ void main() {
   });
 
   testWidgets(
+      'Myanmar Marketplace at 390px: post button glyphs in full (golden)',
+      (tester) async {
+    tester.view.physicalSize = const Size(390, 844);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.resetPhysicalSize);
+    await tester.pumpWidget(const TrustPayApp());
+    await tester.pumpAndSettle();
+    await switchToMyanmar(tester);
+
+    await tester.tap(find.text('ဈေးကွက်'));
+    await tester.pumpAndSettle();
+
+    // No layout overflow, and the post-listing button label is
+    // present in full.
+    expect(tester.takeException(), isNull);
+    expect(find.text('Listing တင်ရန်'), findsOneWidget);
+
+    await expectLater(
+      find.byType(MaterialApp),
+      matchesGoldenFile('goldens/marketplace_my_390.png'),
+    );
+  });
+
+  testWidgets(
       'Myanmar post form (THB) at 390px: preview values in full, no overflow (golden)',
       (tester) async {
     tester.view.physicalSize = const Size(390, 844);

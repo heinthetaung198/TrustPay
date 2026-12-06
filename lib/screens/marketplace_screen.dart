@@ -50,7 +50,12 @@ class _MarketplaceScreenState extends State<MarketplaceScreen> {
           padding: const EdgeInsets.fromLTRB(16, 12, 16, 4),
           child: SizedBox(
             width: double.infinity,
-            height: 44,
+            // Tall enough for Myanmar stacked glyphs: at 14px the
+            // "တင်ရန်" subscript tail hangs ~10px below the line
+            // box, so the old 44px button left only ~3px under it
+            // (and system fonts with taller stacks overflowed).
+            // 56px keeps the full glyphs inside with room.
+            height: 56,
             child: ElevatedButton.icon(
               key: const ValueKey('postListingButton'),
               onPressed: () => _openPostListing(context),
