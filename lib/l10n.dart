@@ -31,6 +31,12 @@ class L10n {
       ? 'ပမာဏက $min မှ $max MMK အတွင်း ဖြစ်ရမယ်'
       : 'Amount must be between $min and $max MMK';
 
+  /// Sell amount range error (foreign currency) — mirrors
+  /// [payRangeError] for the Sell side of the order card.
+  String amountRangeError(String min, String max, String currency) => my
+      ? 'ပမာဏက $min မှ $max $currency အတွင်း ဖြစ်ရမယ်'
+      : 'Amount must be between $min and $max $currency';
+
   /// Buy pay-amount range line under the input (MMK).
   String mmkRange(String min, String max) => my
       ? 'အနည်းဆုံး $min MMK – အများဆုံး $max MMK'

@@ -5,6 +5,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:provider/provider.dart';
 import 'package:trustpay/data.dart';
+import 'package:trustpay/language_storage.dart';
 import 'package:trustpay/listings_store.dart';
 import 'package:trustpay/main.dart';
 
@@ -28,6 +29,21 @@ Future<void> _loadGoldenFonts() async {
   await load('Noto Sans Myanmar',
       '/usr/share/fonts/truetype/noto/NotoSansMyanmar-Bold.ttf');
   await load('MaterialIcons', '$m/MaterialIcons-Regular.otf');
+}
+
+/// In-memory language storage for tests: stands in for the
+/// browser's localStorage so the save/restore round-trip can be
+/// tested without a browser.
+class _FakeLanguageStorage implements LanguageStorage {
+  bool? stored;
+
+  @override
+  bool? loadMyanmar() => stored;
+
+  @override
+  void saveMyanmar(bool myanmar) {
+    stored = myanmar;
+  }
 }
 
 void main() {
@@ -265,6 +281,62 @@ void main() {
         find.byKey(const ValueKey('orderPayMmkField')), '100000');
     await tester.pumpAndSettle();
     expect(find.textContaining('between 54,015'), findsNothing);
+    expect(
+        tester
+            .widget<ElevatedButton>(
+                find.byKey(const ValueKey('orderConfirmButton')))
+            .onPressed,
+        isNotNull);
+  });
+
+  testWidgets(
+      'Sell amount outside the range shows an error and disables confirm',
+      (tester) async {
+    await pumpApp(tester);
+    await seedTestListing(tester);
+
+    // Switch to the Sell tab and open the card.
+    await tester.tap(find.text('Sell'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Test Agent'));
+    await tester.pumpAndSettle();
+
+    // Above the maximum (1,000 USD): the error shows, the
+    // summary uses the TYPED amount (not the clamped 1,000),
+    // and confirm is disabled.
+    await tester.enterText(
+        find.byKey(const ValueKey('orderAmountField')), '100000');
+    await tester.pumpAndSettle();
+    expect(find.textContaining('between 10 and 1,000 USD'),
+        findsOneWidget);
+    // 100,000 USD x 5,253 = 525,300,000 exchanged — the summary
+    // must NOT quietly compute the clamped 1,000 (5,253,000).
+    expect(find.text('525,300,000 MMK'), findsOneWidget);
+    expect(
+        tester
+            .widget<ElevatedButton>(
+                find.byKey(const ValueKey('orderConfirmButton')))
+            .onPressed,
+        isNull);
+
+    // Below the minimum (10 USD): same error, confirm disabled.
+    await tester.enterText(
+        find.byKey(const ValueKey('orderAmountField')), '1');
+    await tester.pumpAndSettle();
+    expect(find.textContaining('between 10 and 1,000 USD'),
+        findsOneWidget);
+    expect(
+        tester
+            .widget<ElevatedButton>(
+                find.byKey(const ValueKey('orderConfirmButton')))
+            .onPressed,
+        isNull);
+
+    // Back inside the range: the error clears and confirm works.
+    await tester.enterText(
+        find.byKey(const ValueKey('orderAmountField')), '100');
+    await tester.pumpAndSettle();
+    expect(find.textContaining('between 10 and 1,000 USD'), findsNothing);
     expect(
         tester
             .widget<ElevatedButton>(
@@ -617,5 +689,44 @@ void main() {
       find.byType(MaterialApp),
       matchesGoldenFile('goldens/sellcard_thb_my_390.png'),
     );
+  });
+
+  testWidgets('Language choice is saved and restored across a restart',
+      (tester) async {
+    final storage = _FakeLanguageStorage();
+    tester.view.physicalSize = const Size(400, 2000);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.resetPhysicalSize);
+
+    // Start in English, switch to Myanmar with the header toggle.
+    await tester.pumpWidget(TrustPayApp(languageStorage: storage));
+    await tester.pumpAndSettle();
+    expect(find.text('EN'), findsOneWidget);
+    await tester.tap(find.text('EN'));
+    await tester.pumpAndSettle();
+    expect(find.text('မြန်မာ'), findsOneWidget);
+    expect(find.text('ပင်မ'), findsOneWidget);
+    expect(storage.stored, isTrue);
+
+    // Simulated restart: a fresh app reading the same storage
+    // restores Myanmar instead of resetting to English.
+    await tester.pumpWidget(TrustPayApp(
+      initialMyanmar: storage.loadMyanmar() ?? false,
+      languageStorage: storage,
+    ));
+    await tester.pumpAndSettle();
+    expect(find.text('မြန်မာ'), findsOneWidget);
+    expect(find.text('ပင်မ'), findsOneWidget);
+
+    // Switch back to English: the stored choice follows.
+    await tester.tap(find.text('မြန်မာ'));
+    await tester.pumpAndSettle();
+    expect(find.text('EN'), findsOneWidget);
+    expect(storage.stored, isFalse);
+  });
+
+  test('Language storage starts with nothing stored', () {
+    final storage = createLanguageStorage();
+    expect(storage.loadMyanmar(), isNull);
   });
 }

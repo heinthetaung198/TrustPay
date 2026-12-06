@@ -499,15 +499,40 @@ class _OrderSheetState extends State<_OrderSheet> {
     return null;
   }
 
-  /// Amount clamped to the listing's [min, max] range (Sell only).
-  /// Commas from the live thousands-separator formatter are
-  /// stripped first, so "1,000" still parses to 1000.
-  double get _amount {
-    final parsed = double.tryParse(
+  /// The typed foreign amount, or null when the field is not a
+  /// number. Commas from the live thousands-separator formatter
+  /// are stripped first, so "1,000" still parses to 1000.
+  /// Sell only. This does NOT clamp: the summary must show what
+  /// the user actually typed — the old code silently clamped to
+  /// [min, max], so typing 100,000 on a max-10,000 listing
+  /// computed the summary as 10,000 while the field still showed
+  /// 100,000. An out-of-range amount is an error instead
+  /// (see [_amountError]).
+  double? get _amountParsed {
+    return double.tryParse(
         _amountController.text.replaceAll(',', '').trim());
-    if (parsed == null) return _listing.minAmount;
-    return parsed.clamp(_listing.minAmount, _listing.maxAmount);
   }
+
+  /// Sell amount validation: a number inside [min, max].
+  /// Mirrors the Buy side's [_payError].
+  String? get _amountError {
+    final amount = _amountParsed;
+    if (amount == null) return l10n('enterNumber');
+    if (amount < _listing.minAmount || amount > _listing.maxAmount) {
+      return l10n.amountRangeError(
+        formatForeign(_listing.minAmount),
+        formatForeign(_listing.maxAmount),
+        _listing.currency,
+      );
+    }
+    return null;
+  }
+
+  /// The typed Sell amount for the summary: the raw typed value,
+  /// or the minimum for display when the field is not a number.
+  /// The confirm button stays disabled until [_amountError] is
+  /// null, so an out-of-range amount can never create an order.
+  double get _amount => _amountParsed ?? _listing.minAmount;
 
   /// The order for the typed values. Buy carries the MMK pay
   /// (the foreign amount is derived from it: pay / 1.01 / rate),
@@ -659,9 +684,11 @@ class _OrderSheetState extends State<_OrderSheet> {
             height: 44,
             child: ElevatedButton(
               key: const ValueKey('orderConfirmButton'),
-              // Buy: disabled while the MMK pay is out of range
-              // (or not a number) — the error is shown above.
-              onPressed: _isBuy && _payError != null
+              // Disabled while the amount is out of range (or not a
+              // number) — Buy checks the MMK pay, Sell checks the
+              // foreign amount; the error is shown above.
+              onPressed: (_isBuy && _payError != null) ||
+                      (!_isBuy && _amountError != null)
                   ? null
                   : () => Navigator.of(context).pop(order),
               style: ElevatedButton.styleFrom(
@@ -759,7 +786,10 @@ class _OrderSheetState extends State<_OrderSheet> {
   }
 
   /// Sell input: the foreign amount the user wants to sell
-  /// (the seller already holds the foreign currency).
+  /// (the seller already holds the foreign currency). An
+  /// out-of-range value shows an error and disables the confirm
+  /// button — mirroring the Buy side — instead of being quietly
+  /// computed as the clamped amount.
   List<Widget> _sellInput() {
     return [
       Row(
@@ -807,6 +837,14 @@ class _OrderSheetState extends State<_OrderSheet> {
             color: TpColors.muted,
             height: kMyLineHeight),
       ),
+      if (_amountError != null) ...[
+        const SizedBox(height: 4),
+        Text(
+          _amountError!,
+          style: const TextStyle(
+              fontSize: 12, color: TpColors.red, height: kMyLineHeight),
+        ),
+      ],
     ];
   }
 

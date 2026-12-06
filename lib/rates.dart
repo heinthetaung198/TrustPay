@@ -158,9 +158,17 @@ const List<CurrencyRate> demoRates = [
   CurrencyRate(code: 'SGD', buy: 3474.1, sell: 3458.6, decimals: 1),
 ];
 
-Future<LiveRates> fetchLiveRates() async {
+/// Fetches the live street rates ONCE. [client] is injectable
+/// for tests. On any failure (offline, bad file, timeout) the
+/// demo rates are returned and [LiveRates.isLive] is false.
+/// Callers that want another try retry this — see [RatesStore],
+/// which retries a few times before settling on the fallback
+/// (a cold first load sometimes fails the first attempt).
+Future<LiveRates> fetchLiveRates({http.Client? client}) async {
+  final ownedClient = client == null;
+  final httpClient = client ?? http.Client();
   try {
-    final res = await http
+    final res = await httpClient
         .get(Uri.parse(kRatesUrl))
         .timeout(const Duration(seconds: 8));
     if (res.statusCode != 200) throw StateError('HTTP ${res.statusCode}');
@@ -189,5 +197,7 @@ Future<LiveRates> fetchLiveRates() async {
       rates: demoRates,
       isLive: false,
     );
+  } finally {
+    if (ownedClient) httpClient.close();
   }
 }

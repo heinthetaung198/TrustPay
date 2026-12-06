@@ -5,6 +5,7 @@ import 'package:provider/provider.dart';
 import 'data.dart';
 import 'firebase_options.dart';
 import 'l10n.dart';
+import 'language_storage.dart';
 import 'rates_store.dart';
 import 'screens/dashboard_screen.dart';
 import 'screens/escrow_screen.dart';
@@ -34,7 +35,16 @@ Future<void> main() async {
   } catch (e) {
     debugPrint('TrustPay: Firebase.initializeApp failed (degraded mode): $e');
   }
-  runApp(const TrustPayApp());
+  // Restore the saved language (English / Myanmar) BEFORE the
+  // first frame, so a reload restores Myanmar instead of
+  // resetting to English. localStorage reads synchronously on
+  // web, so the first frame already has the right language.
+  final languageStorage = createLanguageStorage();
+  final savedMyanmar = languageStorage.loadMyanmar() ?? false;
+  runApp(TrustPayApp(
+    initialMyanmar: savedMyanmar,
+    languageStorage: languageStorage,
+  ));
 }
 
 /// TrustPay — P2P escrow marketplace.
@@ -51,7 +61,19 @@ Future<void> main() async {
 /// screens. The UI worker's screens look the services up with
 /// nullable watches, which resolve against these registrations.
 class TrustPayApp extends StatefulWidget {
-  const TrustPayApp({super.key});
+  /// Language the app starts in (restored from storage by main()).
+  final bool initialMyanmar;
+
+  /// Storage for the language choice; main() passes the real
+  /// one, tests may pass a fake. Defaults to the platform
+  /// storage when omitted.
+  final LanguageStorage? languageStorage;
+
+  const TrustPayApp({
+    super.key,
+    this.initialMyanmar = false,
+    this.languageStorage,
+  });
 
   @override
   State<TrustPayApp> createState() => _TrustPayAppState();
@@ -69,7 +91,9 @@ class _TrustPayAppState extends State<TrustPayApp> {
   late final FcmService _fcmService = FcmService(auth: _authService);
 
   int _index = 0;
-  bool _myanmar = false;
+  late bool _myanmar = widget.initialMyanmar;
+  late final LanguageStorage _languageStorage =
+      widget.languageStorage ?? createLanguageStorage();
   Order? _activeOrder;
   String? _activeOrderId;
 
@@ -157,10 +181,15 @@ class _TrustPayAppState extends State<TrustPayApp> {
           ),
           actions: [
             // English / Myanmar toggle — compact single button.
+            // The choice is saved, so a reload restores it.
             Padding(
               padding: const EdgeInsets.only(right: 4),
               child: TextButton(
-                onPressed: () => setState(() => _myanmar = !_myanmar),
+                onPressed: () {
+                  final next = !_myanmar;
+                  _languageStorage.saveMyanmar(next);
+                  setState(() => _myanmar = next);
+                },
                 style: TextButton.styleFrom(
                   padding:
                       const EdgeInsets.symmetric(horizontal: 10, vertical: 10),
