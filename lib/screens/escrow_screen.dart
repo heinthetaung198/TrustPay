@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
@@ -7,17 +9,20 @@ import '../rates.dart';
 import '../rates_store.dart';
 import '../widgets.dart';
 
-/// Orders tab: Chat + Escrow for the listing the user tapped.
-/// No demo data: without a listing it shows an empty state; with one,
-/// the amount defaults to the listing's min, the total is
-/// amount x effective rate + 1% fee, and the chat starts empty with
-/// only an order-summary system line.
+/// Orders tab: Chat + Escrow for the order confirmed on the
+/// Marketplace order card. No demo data: without an order it shows an
+/// empty state; with one, the amount defaults to the order's amount,
+/// the totals are amount x live effective rate +/- 1% fee, and the
+/// chat starts with an order-summary line plus an admin line.
+/// Three people are in the chat: You, the Agent, and Admin (Gary).
+/// The bell button notifies Admin & Agent (local-only hook for now —
+/// no backend exists yet, so nothing actually leaves the device).
 class EscrowScreen extends StatefulWidget {
   final L10n l10n;
-  final Listing? listing;
+  final Order? order;
   const EscrowScreen({
     required this.l10n,
-    required this.listing,
+    required this.order,
     super.key,
   });
 
@@ -27,40 +32,47 @@ class EscrowScreen extends StatefulWidget {
 
 class _EscrowScreenState extends State<EscrowScreen> {
   bool _paid = false;
+  bool _notified = false;
+  Timer? _notifyTimer;
   final _amountController = TextEditingController();
   final _chatController = TextEditingController();
   final List<ChatMessage> _userMessages = [];
 
-  /// Timeline step reached: 0 = order created, 1 = buyer paid,
-  /// 2 = escrow confirmed, 3 = merchant sent, 4 = completed.
+  /// Timeline step reached: 0 = order created, 1 = paid/sent,
+  /// 2 = escrow confirmed, 3 = agent sent, 4 = completed.
   int get _step => _paid ? 2 : 0;
 
-  Listing? get _listing => widget.listing;
+  Order? get _order => widget.order;
 
   @override
   void initState() {
     super.initState();
-    _resetForListing();
+    _resetForOrder();
   }
 
   @override
   void didUpdateWidget(covariant EscrowScreen oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (oldWidget.listing?.id != widget.listing?.id) {
-      _resetForListing();
+    if (oldWidget.order?.listing.id != widget.order?.listing.id ||
+        oldWidget.order?.direction != widget.order?.direction ||
+        oldWidget.order?.amount != widget.order?.amount) {
+      _resetForOrder();
     }
   }
 
-  void _resetForListing() {
+  void _resetForOrder() {
     _paid = false;
+    _notified = false;
+    _notifyTimer?.cancel();
     _userMessages.clear();
-    final listing = _listing;
+    final order = _order;
     _amountController.text =
-        listing == null ? '' : formatForeign(listing.minAmount);
+        order == null ? '' : formatForeign(order.amount);
   }
 
   @override
   void dispose() {
+    _notifyTimer?.cancel();
     _amountController.dispose();
     _chatController.dispose();
     super.dispose();
@@ -68,32 +80,25 @@ class _EscrowScreenState extends State<EscrowScreen> {
 
   /// Amount clamped to the listing's [min, max] range.
   double get _amount {
-    final listing = _listing;
-    if (listing == null) return 0;
+    final order = _order;
+    if (order == null) return 0;
     final parsed = double.tryParse(_amountController.text.trim());
-    if (parsed == null) return listing.minAmount;
-    return parsed.clamp(listing.minAmount, listing.maxAmount);
+    if (parsed == null) return order.amount;
+    return parsed.clamp(
+        order.listing.minAmount, order.listing.maxAmount);
   }
 
-  /// MMK per 1 unit of foreign currency at the listing's live rate.
-  double _mmkPerUnit(CurrencyRate rate) {
-    final listing = _listing!;
-    final effective =
-        effectiveDisplayValue(rate, listing.side, listing.margin);
-    return mmkPerUnit(listing.currency, effective);
-  }
-
-  int _baseMmk(CurrencyRate rate) =>
-      (_amount * _mmkPerUnit(rate)).round();
-  int _feeMmk(CurrencyRate rate) => (_baseMmk(rate) * 0.01).round();
-  int _totalMmk(CurrencyRate rate) => _baseMmk(rate) + _feeMmk(rate);
+  int _feeMmk(CurrencyRate rate) => _order!.feeMmk(rate, _amount);
+  int _totalMmk(CurrencyRate rate) =>
+      _order!.totalMmk(rate, _amount);
 
   String _summaryLine(CurrencyRate rate) {
-    final listing = _listing!;
+    final order = _order!;
     final l10n = widget.l10n;
-    return '${l10n('orderSummary')}: ${formatForeign(_amount)} '
-        '${listing.currency} • '
-        '${effectiveRateText(rate, listing.side, listing.margin)} • '
+    final dir = order.direction == 'buy' ? l10n('buy') : l10n('sell');
+    return '${l10n('orderSummary')}: $dir ${formatForeign(_amount)} '
+        '${order.listing.currency} • '
+        '${order.rateText(rate)} • '
         '${l10n('total')} ${formatMmk(_totalMmk(rate))} MMK';
   }
 
@@ -109,19 +114,37 @@ class _EscrowScreenState extends State<EscrowScreen> {
     });
   }
 
+  /// Noti button: tells Admin & Agent about this order. Local-only
+  /// for now — no backend exists yet, so nothing actually leaves the
+  /// device; the system line + snackbar confirm it was recorded.
+  void _notify() {
+    setState(() {
+      _notified = true;
+      _userMessages.add(ChatMessage(widget.l10n('youNotified'), false, ''));
+    });
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(content: Text(widget.l10n('notiSent'))),
+    );
+    _notifyTimer?.cancel();
+    _notifyTimer = Timer(const Duration(seconds: 3), () {
+      if (mounted) setState(() => _notified = false);
+    });
+  }
+
   @override
   Widget build(BuildContext context) {
-    final listing = _listing;
-    if (listing == null) return _emptyState();
-    final rate = context.watch<RatesStore>().rateFor(listing.currency);
+    final order = _order;
+    if (order == null) return _emptyState();
+    final rate =
+        context.watch<RatesStore>().rateFor(order.listing.currency);
     if (rate == null) return _emptyState();
     final l10n = widget.l10n;
     return ListView(
       children: [
-        _listingHeader(listing, rate, l10n),
-        _chatSection(rate, l10n),
-        _escrowCard(rate, l10n),
-        _timeline(l10n),
+        _orderHeader(order, rate, l10n),
+        _chatSection(order, rate, l10n),
+        _escrowCard(order, rate, l10n),
+        _timeline(order, l10n),
         const SizedBox(height: 24),
       ],
     );
@@ -163,8 +186,9 @@ class _EscrowScreenState extends State<EscrowScreen> {
     );
   }
 
-  Widget _listingHeader(
-      Listing listing, CurrencyRate rate, L10n l10n) {
+  Widget _orderHeader(Order order, CurrencyRate rate, L10n l10n) {
+    final listing = order.listing;
+    final isBuy = order.direction == 'buy';
     return Card(
       margin: const EdgeInsets.fromLTRB(16, 12, 16, 4),
       elevation: 0,
@@ -187,7 +211,7 @@ class _EscrowScreenState extends State<EscrowScreen> {
                     children: [
                       Flexible(
                         child: Text(
-                          listing.merchantName,
+                          listing.agentName,
                           overflow: TextOverflow.ellipsis,
                           style: const TextStyle(
                               fontSize: 14, fontWeight: FontWeight.w700),
@@ -199,9 +223,8 @@ class _EscrowScreenState extends State<EscrowScreen> {
                   ),
                   const SizedBox(height: 2),
                   Text(
-                    listing.side == 'sell'
-                        ? l10n('merchantSells')
-                        : l10n('merchantBuys'),
+                    '${isBuy ? l10n('buy') : l10n('sell')} '
+                    '${listing.currency} • ${order.rateText(rate)}',
                     style: const TextStyle(
                         fontSize: 11, color: TpColors.muted),
                   ),
@@ -218,11 +241,12 @@ class _EscrowScreenState extends State<EscrowScreen> {
     );
   }
 
-  Widget _chatSection(CurrencyRate rate, L10n l10n) {
-    // Chat starts empty: only the order-summary system line,
-    // then whatever the user actually types.
+  Widget _chatSection(Order order, CurrencyRate rate, L10n l10n) {
+    // Chat starts with the order summary + an admin line, then
+    // whatever the user actually types (and noti confirmations).
     final messages = [
       ChatMessage(_summaryLine(rate), false, ''),
+      ChatMessage(l10n('adminWillSendKpay'), false, '', isAdmin: true),
       ..._userMessages,
     ];
     return Card(
@@ -238,6 +262,42 @@ class _EscrowScreenState extends State<EscrowScreen> {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
+            Row(
+              children: [
+                Text(l10n('chatEscrow'),
+                    style: Theme.of(context).textTheme.titleSmall),
+                const Spacer(),
+                IconButton(
+                  key: const ValueKey('notiButton'),
+                  tooltip: l10n('notifyAdminAgent'),
+                  onPressed: _notify,
+                  icon: Icon(
+                    _notified
+                        ? Icons.notifications_active
+                        : Icons.notifications_outlined,
+                    size: 20,
+                    color:
+                        _notified ? TpColors.green : TpColors.muted,
+                  ),
+                  padding: EdgeInsets.zero,
+                  constraints: const BoxConstraints(),
+                ),
+              ],
+            ),
+            const SizedBox(height: 8),
+            // Three participants: You, the Agent, and Admin (Gary).
+            Wrap(
+              spacing: 6,
+              runSpacing: 6,
+              children: [
+                _participantChip(Icons.person, l10n('you'), TpColors.blue),
+                _participantChip(Icons.storefront, order.listing.agentName,
+                    TpColors.green),
+                _participantChip(
+                    Icons.shield, l10n('adminGary'), TpColors.gold),
+              ],
+            ),
+            const SizedBox(height: 10),
             ...messages.map((msg) => _bubble(msg)),
             const SizedBox(height: 8),
             Row(
@@ -280,6 +340,33 @@ class _EscrowScreenState extends State<EscrowScreen> {
     );
   }
 
+  Widget _participantChip(IconData icon, String label, Color color) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+      decoration: BoxDecoration(
+        color: color.withValues(alpha: 0.10),
+        borderRadius: BorderRadius.circular(16),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(icon, size: 13, color: color),
+          const SizedBox(width: 4),
+          Flexible(
+            child: Text(
+              label,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                  fontSize: 11.5,
+                  fontWeight: FontWeight.w700,
+                  color: color),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
   Widget _bubble(ChatMessage msg) {
     final isMe = msg.fromMe;
     final isSystem = !isMe && msg.time.isEmpty;
@@ -293,10 +380,27 @@ class _EscrowScreenState extends State<EscrowScreen> {
           color: TpColors.blueLight,
           borderRadius: BorderRadius.circular(8),
         ),
-        child: Text(
-          msg.text,
-          style: const TextStyle(fontSize: 12.5, color: TpColors.blueDark),
-        ),
+        child: msg.isAdmin
+            ? Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const Icon(Icons.shield,
+                      size: 14, color: TpColors.gold),
+                  const SizedBox(width: 6),
+                  Expanded(
+                    child: Text(
+                      msg.text,
+                      style: const TextStyle(
+                          fontSize: 12.5, color: TpColors.blueDark),
+                    ),
+                  ),
+                ],
+              )
+            : Text(
+                msg.text,
+                style: const TextStyle(
+                    fontSize: 12.5, color: TpColors.blueDark),
+              ),
       );
     }
     return Align(
@@ -338,8 +442,9 @@ class _EscrowScreenState extends State<EscrowScreen> {
     );
   }
 
-  Widget _escrowCard(CurrencyRate rate, L10n l10n) {
-    final listing = _listing!;
+  Widget _escrowCard(Order order, CurrencyRate rate, L10n l10n) {
+    final listing = order.listing;
+    final isBuy = order.direction == 'buy';
     return Card(
       margin: const EdgeInsets.fromLTRB(16, 8, 16, 4),
       elevation: 0,
@@ -363,10 +468,11 @@ class _EscrowScreenState extends State<EscrowScreen> {
               ],
             ),
             const SizedBox(height: 10),
-            _moneyRow(l10n('rate'), listing.side == 'sell'
-                    ? l10n('merchantSells')
-                    : l10n('merchantBuys'),
-                effectiveRateText(rate, listing.side, listing.margin)),
+            _moneyRow(
+              l10n('rate'),
+              '${isBuy ? l10n('buy') : l10n('sell')} ${listing.currency}',
+              order.rateText(rate),
+            ),
             Row(
               children: [
                 Text(l10n('amount'),
@@ -412,7 +518,7 @@ class _EscrowScreenState extends State<EscrowScreen> {
             const Divider(height: 16),
             _moneyRow(
               l10n('total'),
-              l10n('payTo'),
+              isBuy ? l10n('payTo') : l10n('receiveViaKpay'),
               '${formatMmk(_totalMmk(rate))} MMK',
               bold: true,
             ),
@@ -440,7 +546,11 @@ class _EscrowScreenState extends State<EscrowScreen> {
                   ),
                 ),
                 child: Text(
-                  _paid ? l10n('escrowConfirmed') : l10n('payToEscrow'),
+                  _paid
+                      ? l10n('escrowConfirmed')
+                      : isBuy
+                          ? l10n('payToEscrow')
+                          : l10n('sendToEscrow'),
                   style: const TextStyle(
                       fontSize: 14, fontWeight: FontWeight.w700),
                 ),
@@ -484,14 +594,25 @@ class _EscrowScreenState extends State<EscrowScreen> {
     );
   }
 
-  Widget _timeline(L10n l10n) {
-    final steps = [
-      l10n('orderCreated'),
-      l10n('buyerPaid'),
-      l10n('escrowConfirmed'),
-      l10n('merchantSent'),
-      l10n('done'),
-    ];
+  Widget _timeline(Order order, L10n l10n) {
+    // Steps adapt to the direction: a buyer pays MMK to escrow and
+    // the agent sends the foreign currency; a seller sends the
+    // foreign currency to escrow and the agent sends MMK.
+    final steps = order.direction == 'buy'
+        ? [
+            l10n('orderCreated'),
+            l10n('buyerPaid'),
+            l10n('escrowConfirmed'),
+            l10n('agentSent'),
+            l10n('done'),
+          ]
+        : [
+            l10n('orderCreated'),
+            l10n('youSentToEscrow'),
+            l10n('escrowConfirmed'),
+            l10n('agentSentMmk'),
+            l10n('done'),
+          ];
     return Card(
       margin: const EdgeInsets.fromLTRB(16, 8, 16, 4),
       elevation: 0,

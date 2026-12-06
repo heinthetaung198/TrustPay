@@ -12,7 +12,29 @@ void main() {
     await tester.pumpAndSettle();
   }
 
-  testWidgets('App loads with no demo data: empty Marketplace, ad placeholder',
+  /// Posts one USD agent listing (margin 10, 10–1,000) and lands back
+  /// on the Marketplace. In tests the live rate fetch fails, so the
+  /// demo rates apply: USD buy ref 4,500, sell ref 4,480.
+  Future<void> postTestListing(WidgetTester tester) async {
+    await tester.tap(find.text('Marketplace'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('postListingButton')));
+    await tester.pumpAndSettle();
+    await tester.enterText(
+        find.byKey(const ValueKey('agentNameField')), 'Test Agent');
+    await tester.tap(find.widgetWithText(ChoiceChip, 'USD'));
+    await tester.enterText(find.byKey(const ValueKey('marginField')), '10');
+    await tester.enterText(
+        find.byKey(const ValueKey('minAmountField')), '10');
+    await tester.enterText(
+        find.byKey(const ValueKey('maxAmountField')), '1000');
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('submitListingButton')));
+    await tester.pumpAndSettle();
+  }
+
+  testWidgets(
+      'App loads with no demo data: Binance-style Marketplace, empty state',
       (tester) async {
     await pumpApp(tester);
 
@@ -41,13 +63,23 @@ void main() {
     expect(find.text('Orders'), findsOneWidget);
     expect(find.text('Profile'), findsOneWidget);
 
-    // Marketplace is empty.
+    // Marketplace: currency selector + Buy/Sell toggle + empty state.
     await tester.tap(find.text('Marketplace'));
     await tester.pumpAndSettle();
-    expect(find.text('No listings yet'), findsOneWidget);
     expect(find.byKey(const ValueKey('postListingButton')), findsOneWidget);
+    for (final code in ['USD', 'THB', 'KRW', 'MYR', 'SGD']) {
+      expect(find.widgetWithText(ChoiceChip, code), findsOneWidget);
+    }
+    expect(find.text('Buy'), findsOneWidget);
+    expect(find.text('Sell'), findsOneWidget);
+    expect(find.text('No listings yet'), findsOneWidget);
 
-    // Orders tab without a listing shows its empty state.
+    // Another currency with no listings is empty too.
+    await tester.tap(find.widgetWithText(ChoiceChip, 'THB'));
+    await tester.pumpAndSettle();
+    expect(find.text('No listings yet'), findsOneWidget);
+
+    // Orders tab without an order shows its empty state.
     await tester.tap(find.text('Orders'));
     await tester.pumpAndSettle();
     expect(find.text('No order selected'), findsOneWidget);
@@ -59,75 +91,95 @@ void main() {
   });
 
   testWidgets(
-      'Post a listing with a margin and see it in the Marketplace',
+      'Post a two-way agent listing and see it in the USD list, both ways',
       (tester) async {
     await pumpApp(tester);
+    await postTestListing(tester);
 
-    await tester.tap(find.text('Marketplace'));
-    await tester.pumpAndSettle();
-    await tester.tap(find.byKey(const ValueKey('postListingButton')));
-    await tester.pumpAndSettle();
-
-    // Form fields. In tests the live rate fetch fails, so the demo
-    // rates apply: USD sell ref is 4,480.
-    await tester.enterText(
-        find.byKey(const ValueKey('merchantNameField')), 'Test Merchant');
-    await tester.tap(find.widgetWithText(ChoiceChip, 'USD'));
-    await tester.enterText(
-        find.byKey(const ValueKey('marginField')), '10');
-    await tester.enterText(
-        find.byKey(const ValueKey('minAmountField')), '10');
-    await tester.enterText(
-        find.byKey(const ValueKey('maxAmountField')), '1000');
-    await tester.pumpAndSettle();
-
-    // Live preview: reference 4,480 minus margin 10 = rate 4,470.
-    expect(find.text('1 USD = 4,470 MMK'), findsOneWidget);
-
-    await tester.tap(find.byKey(const ValueKey('submitListingButton')));
-    await tester.pumpAndSettle();
-
-    // Back on the Marketplace: the listing is posted and visible.
+    // The listing is posted and visible in the USD list.
     expect(find.text('Listing posted!'), findsOneWidget);
-    expect(find.text('Test Merchant'), findsOneWidget);
+    expect(find.text('Test Agent'), findsOneWidget);
     expect(find.text('New'), findsOneWidget);
-    expect(find.text('1 USD = 4,470 MMK'), findsOneWidget);
     expect(find.text('10 – 1,000 USD'), findsOneWidget);
     expect(find.text('No listings yet'), findsNothing);
+
+    // Buy tab (default): buyers pay the sell ref 4,480 minus 10.
+    expect(find.text('1 USD = 4,470 MMK'), findsOneWidget);
+
+    // Sell tab: sellers get the buy ref 4,500 minus 10.
+    await tester.tap(find.text('Sell'));
+    await tester.pumpAndSettle();
+    expect(find.text('1 USD = 4,490 MMK'), findsOneWidget);
   });
 
-  testWidgets('Escrow from a listing: total = amount x rate + 1% fee',
+  testWidgets('Order card math: Buy 10 USD = 44,700 + 447 fee = 45,147',
+      (tester) async {
+    await pumpApp(tester);
+    await postTestListing(tester);
+
+    // Tap the agent row to open the order card.
+    await tester.tap(find.text('Test Agent'));
+    await tester.pumpAndSettle();
+
+    // Amount defaults to the listing's min (10 USD).
+    // 10 x 4,470 = 44,700 + 1% fee (447) = 45,147 MMK total.
+    expect(find.text('Buy USD'), findsOneWidget);
+    expect(find.text('44,700 MMK'), findsOneWidget);
+    expect(find.text('447 MMK'), findsOneWidget);
+    expect(find.text('45,147 MMK'), findsOneWidget);
+  });
+
+  testWidgets(
+      'Order card preview shows both rates before submitting a listing',
       (tester) async {
     await pumpApp(tester);
 
-    // Post the same listing as the previous test.
     await tester.tap(find.text('Marketplace'));
     await tester.pumpAndSettle();
     await tester.tap(find.byKey(const ValueKey('postListingButton')));
     await tester.pumpAndSettle();
     await tester.enterText(
-        find.byKey(const ValueKey('merchantNameField')), 'Test Merchant');
-    await tester.enterText(
-        find.byKey(const ValueKey('marginField')), '10');
-    await tester.enterText(
-        find.byKey(const ValueKey('minAmountField')), '10');
-    await tester.enterText(
-        find.byKey(const ValueKey('maxAmountField')), '1000');
-    await tester.tap(find.byKey(const ValueKey('submitListingButton')));
+        find.byKey(const ValueKey('agentNameField')), 'Test Agent');
+    await tester.enterText(find.byKey(const ValueKey('marginField')), '10');
     await tester.pumpAndSettle();
 
-    // Open escrow from the listing (merchant sells -> customer buys).
-    await tester.tap(find.text('Buy'));
+    // Buyers pay sell ref 4,480 − 10; sellers get buy ref 4,500 − 10.
+    expect(find.text('1 USD = 4,470 MMK'), findsOneWidget);
+    expect(find.text('1 USD = 4,490 MMK'), findsOneWidget);
+  });
+
+  testWidgets(
+      'Confirm Buy opens the chat with Admin and the noti button works',
+      (tester) async {
+    await pumpApp(tester);
+    await postTestListing(tester);
+
+    await tester.tap(find.text('Test Agent'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Buy USD'));
     await tester.pumpAndSettle();
 
-    // Default amount is the listing's min (10 USD).
-    // 10 x 4,470 = 44,700 + 1% fee (447) = 45,147 MMK total.
-    expect(find.text('Test Merchant'), findsWidgets);
-    expect(find.text('1 USD = 4,470 MMK'), findsWidgets);
+    // Chat opens on the Orders tab with all three participants.
+    expect(find.text('You'), findsOneWidget);
+    expect(find.text('Test Agent'), findsWidgets);
+    expect(find.text('Admin Gary'), findsOneWidget);
+    expect(
+        find.text('Admin Gary will send the KPay number in this chat'),
+        findsOneWidget);
+    expect(find.textContaining('Order summary: Buy 10 USD'), findsOneWidget);
     expect(find.text('45,147 MMK'), findsWidgets);
-    expect(find.textContaining('Order summary: 10 USD'), findsOneWidget);
 
-    // Chat starts empty apart from the order-summary system line.
+    // Chat starts empty apart from the summary + admin lines.
     expect(find.text('Hello! I want to buy USD 100.'), findsNothing);
+
+    // Noti button: tap -> confirmation + system message in chat.
+    // First advance past the still-visible "Listing posted!"
+    // SnackBar, or the noti SnackBar would queue behind it.
+    await tester.pump(const Duration(seconds: 5));
+    expect(find.byKey(const ValueKey('notiButton')), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('notiButton')));
+    await tester.pumpAndSettle();
+    expect(find.text('Notification sent to Admin & Agent'), findsOneWidget);
+    expect(find.text('You notified Admin & Agent'), findsOneWidget);
   });
 }

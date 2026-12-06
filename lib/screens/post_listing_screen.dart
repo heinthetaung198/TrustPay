@@ -8,10 +8,12 @@ import '../rates.dart';
 import '../rates_store.dart';
 import '../widgets.dart';
 
-/// Post a listing: a merchant sets a *margin* ("shave") against
-/// TrustPay's live reference rate. The listing's rate is never stored
-/// — it is computed at display time as reference minus margin, so it
-/// follows our rate automatically when our rate changes.
+/// Post a listing: an agent sets a *margin* ("shave") against
+/// TrustPay's live reference rate. One listing covers BOTH directions
+/// — the agent both buys and sells the currency; the user picks a
+/// direction on the Marketplace. The listing's rates are never stored
+/// — they are computed at display time as reference minus margin, so
+/// they follow our rate automatically when our rate changes.
 class PostListingScreen extends StatefulWidget {
   final L10n l10n;
   const PostListingScreen({required this.l10n, super.key});
@@ -27,7 +29,6 @@ class _PostListingScreenState extends State<PostListingScreen> {
   final _maxController = TextEditingController();
 
   String _currency = 'USD';
-  String _side = 'sell'; // 'sell': I sell foreign currency.
 
   String? _nameError;
   String? _marginError;
@@ -44,24 +45,31 @@ class _PostListingScreenState extends State<PostListingScreen> {
     super.dispose();
   }
 
-  CurrencyRate? get _rate =>
-      context.read<RatesStore>().rateFor(_currency);
+  CurrencyRate? get _rate => context.read<RatesStore>().rateFor(_currency);
 
-  /// The reference display number for the chosen currency + side,
-  /// e.g. USD sell 4,480; THB sell ฿759 (per 100,000 MMK).
-  double? get _displayRef {
+  /// The two reference display numbers for the chosen currency,
+  /// e.g. USD buy 4,500 / sell 4,480; THB ฿759 / ฿750 (per 100,000 MMK).
+  double? get _refBuy {
     final r = _rate;
     if (r == null) return null;
-    return displayRefValue(r, _side);
+    return displayRefValue(r, 'buy');
+  }
+
+  double? get _refSell {
+    final r = _rate;
+    if (r == null) return null;
+    return displayRefValue(r, 'sell');
   }
 
   double? get _margin => double.tryParse(_marginController.text.trim());
 
-  double? get _effective {
-    final ref = _displayRef;
+  /// The margin must be smaller than BOTH reference rates, so both
+  /// effective rates stay positive.
+  bool get _marginValid {
     final m = _margin;
-    if (ref == null || m == null) return null;
-    return ref - m;
+    final b = _refBuy;
+    final s = _refSell;
+    return m != null && b != null && s != null && m >= 0 && m < b && m < s;
   }
 
   void _submit() {
@@ -69,7 +77,6 @@ class _PostListingScreenState extends State<PostListingScreen> {
     final margin = _margin;
     final min = double.tryParse(_minController.text.trim());
     final max = double.tryParse(_maxController.text.trim());
-    final ref = _displayRef;
 
     String? nameError;
     String? marginError;
@@ -80,7 +87,7 @@ class _PostListingScreenState extends State<PostListingScreen> {
       marginError = l10n('enterNumber');
     } else if (margin < 0) {
       marginError = l10n('marginNegative');
-    } else if (ref != null && margin >= ref) {
+    } else if (!_marginValid) {
       marginError = l10n('marginTooHigh');
     }
     if (min == null || max == null) {
@@ -100,9 +107,8 @@ class _PostListingScreenState extends State<PostListingScreen> {
 
     context.read<ListingsStore>().addListing(Listing(
           id: DateTime.now().millisecondsSinceEpoch.toString(),
-          merchantName: name,
+          agentName: name,
           currency: _currency,
-          side: _side,
           margin: margin!,
           minAmount: min!,
           maxAmount: max!,
@@ -118,12 +124,12 @@ class _PostListingScreenState extends State<PostListingScreen> {
       body: ListView(
         padding: const EdgeInsets.fromLTRB(16, 12, 16, 24),
         children: [
-          _label(l10n('merchantName')),
+          _label(l10n('agentName')),
           TextField(
-            key: const ValueKey('merchantNameField'),
+            key: const ValueKey('agentNameField'),
             controller: _nameController,
             decoration: InputDecoration(
-              hintText: l10n('merchantName'),
+              hintText: l10n('agentName'),
               errorText: _nameError,
               border: const OutlineInputBorder(),
             ),
@@ -148,28 +154,6 @@ class _PostListingScreenState extends State<PostListingScreen> {
                 side: const BorderSide(color: TpColors.border),
               );
             }).toList(),
-          ),
-          const SizedBox(height: 16),
-          _label(l10n('direction')),
-          SegmentedButton<String>(
-            segments: [
-              ButtonSegment(
-                value: 'sell',
-                label: Text(l10n('sellForeign'),
-                    style: const TextStyle(fontSize: 12.5)),
-              ),
-              ButtonSegment(
-                value: 'buy',
-                label: Text(l10n('buyForeign'),
-                    style: const TextStyle(fontSize: 12.5)),
-              ),
-            ],
-            selected: {_side},
-            onSelectionChanged: (s) => setState(() => _side = s.first),
-            style: SegmentedButton.styleFrom(
-              selectedBackgroundColor: TpColors.blueLight,
-              selectedForegroundColor: TpColors.blue,
-            ),
           ),
           const SizedBox(height: 16),
           _label(l10n('margin')),
@@ -282,19 +266,17 @@ class _PostListingScreenState extends State<PostListingScreen> {
     );
   }
 
-  /// Live preview, updating as the merchant types and when the live
-  /// rates load: reference, margin, and the resulting rate.
+  /// Live preview, updating as the agent types and when the live
+  /// rates load: reference rates, margin, and BOTH effective rates
+  /// (what buyers pay and what sellers get).
   Widget _livePreview() {
     // Watch the store so the preview refreshes when live rates arrive.
     final rate = context.watch<RatesStore>().rateFor(_currency);
-    final ref = _displayRef;
     final margin = _margin;
-    final effective = _effective;
-    final valid = rate != null &&
-        ref != null &&
-        margin != null &&
-        margin >= 0 &&
-        margin < ref;
+    final valid = _marginValid;
+    String display(double value) =>
+        '${rate?.baseLabel ?? ''} ${rate?.formatDisplay(value) ?? value}'
+        '${rate?.code == 'THB' ? '' : ' MMK'}';
     return Container(
       padding: const EdgeInsets.all(12),
       decoration: BoxDecoration(
@@ -306,10 +288,10 @@ class _PostListingScreenState extends State<PostListingScreen> {
         children: [
           _previewRow(
             l10n('referenceRate'),
-            rate == null || ref == null
+            rate == null
                 ? '—'
-                : '${rate.baseLabel} ${rate.formatDisplay(ref)}'
-                    '${rate.code == 'THB' ? '' : ' MMK'}',
+                : '${l10n('buy')} ${rate.displayBuy} · '
+                    '${l10n('sell')} ${rate.displaySell}',
           ),
           const SizedBox(height: 6),
           _previewRow(
@@ -318,11 +300,19 @@ class _PostListingScreenState extends State<PostListingScreen> {
           ),
           const Divider(height: 14),
           _previewRow(
-            l10n('yourRate'),
-            !valid || effective == null
+            l10n('buyersPay'),
+            !valid || rate == null
                 ? '—'
-                : '${rate.baseLabel} ${rate.formatDisplay(effective)}'
-                    '${rate.code == 'THB' ? '' : ' MMK'}',
+                : display(userBuysDisplayValue(rate, margin!)),
+            bold: true,
+            valueColor: valid ? TpColors.green : TpColors.muted,
+          ),
+          const SizedBox(height: 6),
+          _previewRow(
+            l10n('sellersGet'),
+            !valid || rate == null
+                ? '—'
+                : display(userSellsDisplayValue(rate, margin!)),
             bold: true,
             valueColor: valid ? TpColors.green : TpColors.muted,
           ),

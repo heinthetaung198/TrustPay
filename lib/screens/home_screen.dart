@@ -10,7 +10,7 @@ import '../widgets.dart';
 /// Home tab: Ads placeholder card (no fake business — "Advertise your
 /// business here"), live Rate card (5 currencies, hourly street
 /// rates), 3 category cards, Escrow Protected strip.
-/// No merchants exist yet, so there is no Boosted Merchants section.
+/// No agents exist yet, so there is no Boosted Agents section.
 class HomeScreen extends StatelessWidget {
   final L10n l10n;
   const HomeScreen({required this.l10n, super.key});

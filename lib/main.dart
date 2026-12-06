@@ -19,7 +19,7 @@ void main() {
 ///
 /// One Flutter codebase: Web PWA now, Android / iOS later with no rewrite.
 /// Language: English / Myanmar toggle in the header.
-/// No demo data: the Marketplace starts empty until a merchant posts
+/// No demo data: the Marketplace starts empty until an agent posts
 /// a listing; rates are the live street rates (see RatesStore).
 class TrustPayApp extends StatefulWidget {
   const TrustPayApp({super.key});
@@ -31,13 +31,13 @@ class TrustPayApp extends StatefulWidget {
 class _TrustPayAppState extends State<TrustPayApp> {
   int _index = 0;
   bool _myanmar = false;
-  Listing? _activeListing;
+  Order? _activeOrder;
 
   L10n get l10n => L10n(_myanmar);
 
-  void _openEscrow(Listing listing) {
+  void _openEscrow(Order order) {
     setState(() {
-      _activeListing = listing;
+      _activeOrder = order;
       _index = 2; // Orders tab = Chat & Escrow.
     });
   }
@@ -47,7 +47,7 @@ class _TrustPayAppState extends State<TrustPayApp> {
     final screens = [
       HomeScreen(l10n: l10n),
       MarketplaceScreen(l10n: l10n, onOpenEscrow: _openEscrow),
-      EscrowScreen(l10n: l10n, listing: _activeListing),
+      EscrowScreen(l10n: l10n, order: _activeOrder),
       ProfileScreen(l10n: l10n),
     ];
     return MultiProvider(

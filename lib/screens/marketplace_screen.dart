@@ -9,13 +9,19 @@ import '../rates_store.dart';
 import '../widgets.dart';
 import 'post_listing_screen.dart';
 
-/// Marketplace tab: merchant money-transfer listings, priced by a
-/// margin ("shave") off TrustPay's live reference rate — so a
-/// listing's rate moves automatically when our rate moves.
-/// Starts empty; merchants post listings with the button on top.
-class MarketplaceScreen extends StatelessWidget {
+/// Marketplace tab, Binance P2P style.
+///
+/// The user picks a currency, then Buy or Sell (from the USER's
+/// perspective), and sees the agents who posted that currency —
+/// sorted by the best rate for the user. Tapping an agent opens an
+/// order card with amount / receive / fee / total; only confirming
+/// Buy/Sell opens the chat. One listing covers both directions:
+/// an agent both buys and sells, priced by a margin ("shave") off
+/// TrustPay's live reference rate, so rates move automatically when
+/// our rate moves. Starts empty; agents post with the button on top.
+class MarketplaceScreen extends StatefulWidget {
   final L10n l10n;
-  final void Function(Listing listing) onOpenEscrow;
+  final void Function(Order order) onOpenEscrow;
   const MarketplaceScreen({
     required this.l10n,
     required this.onOpenEscrow,
@@ -23,9 +29,21 @@ class MarketplaceScreen extends StatelessWidget {
   });
 
   @override
+  State<MarketplaceScreen> createState() => _MarketplaceScreenState();
+}
+
+class _MarketplaceScreenState extends State<MarketplaceScreen> {
+  String _currency = 'USD';
+  String _direction = 'buy'; // user perspective: buy | sell
+
+  L10n get l10n => widget.l10n;
+
+  @override
   Widget build(BuildContext context) {
     final listings = context.watch<ListingsStore>().listings;
     final rates = context.watch<RatesStore>().rates;
+    final rate = rateForCode(rates.rates, _currency);
+    final shown = _sortedFor(listings, rate);
     return Column(
       children: [
         Padding(
@@ -50,23 +68,93 @@ class MarketplaceScreen extends StatelessWidget {
             ),
           ),
         ),
+        // Currency selector.
+        Padding(
+          padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
+          child: SingleChildScrollView(
+            scrollDirection: Axis.horizontal,
+            child: Row(
+              children: kRateOrder.map((code) {
+                final selected = _currency == code;
+                return Padding(
+                  padding: const EdgeInsets.only(right: 8),
+                  child: ChoiceChip(
+                    label: Text(code,
+                        style: const TextStyle(fontSize: 13)),
+                    selected: selected,
+                    onSelected: (_) =>
+                        setState(() => _currency = code),
+                    selectedColor: TpColors.blue,
+                    labelStyle: TextStyle(
+                        color: selected ? Colors.white : TpColors.text),
+                    backgroundColor: Colors.white,
+                    side: const BorderSide(color: TpColors.border),
+                  ),
+                );
+              }).toList(),
+            ),
+          ),
+        ),
+        // Buy / Sell toggle (user perspective).
+        Padding(
+          padding: const EdgeInsets.fromLTRB(16, 8, 16, 4),
+          child: SizedBox(
+            width: double.infinity,
+            child: SegmentedButton<String>(
+              segments: [
+                ButtonSegment(
+                  value: 'buy',
+                  label: Text(l10n('buy'),
+                      style: const TextStyle(fontSize: 13)),
+                ),
+                ButtonSegment(
+                  value: 'sell',
+                  label: Text(l10n('sell'),
+                      style: const TextStyle(fontSize: 13)),
+                ),
+              ],
+              selected: {_direction},
+              onSelectionChanged: (s) =>
+                  setState(() => _direction = s.first),
+              style: SegmentedButton.styleFrom(
+                selectedBackgroundColor: _direction == 'buy'
+                    ? TpColors.green.withValues(alpha: 0.15)
+                    : TpColors.red.withValues(alpha: 0.12),
+                selectedForegroundColor:
+                    _direction == 'buy' ? TpColors.green : TpColors.red,
+              ),
+            ),
+          ),
+        ),
         Expanded(
-          child: listings.isEmpty
+          child: shown.isEmpty
               ? _emptyState(context)
               : ListView(
                   children: [
                     const SizedBox(height: 8),
-                    ...listings.map((l) {
-                      final rate = rateForCode(rates.rates, l.currency);
-                      if (rate == null) return const SizedBox.shrink();
-                      return _listingCard(context, l, rate);
-                    }),
+                    ...shown.map((l) => _agentRow(context, l, rate!)),
                     const SizedBox(height: 24),
                   ],
                 ),
         ),
       ],
     );
+  }
+
+  /// Agents who posted the selected currency, best rate first for
+  /// the user: Buy tab = lowest buy rate; Sell tab = highest sell rate.
+  List<Listing> _sortedFor(List<Listing> listings, CurrencyRate? rate) {
+    if (rate == null) return const [];
+    final shown =
+        listings.where((l) => l.currency == _currency).toList();
+    if (_direction == 'buy') {
+      shown.sort((a, b) => userBuysDisplayValue(rate, a.margin)
+          .compareTo(userBuysDisplayValue(rate, b.margin)));
+    } else {
+      shown.sort((a, b) => userSellsDisplayValue(rate, b.margin)
+          .compareTo(userSellsDisplayValue(rate, a.margin)));
+    }
+    return shown;
   }
 
   Future<void> _openPostListing(BuildContext context) async {
@@ -80,6 +168,22 @@ class MarketplaceScreen extends StatelessWidget {
         SnackBar(content: Text(l10n('listingPosted'))),
       );
     }
+  }
+
+  Future<void> _openOrderSheet(Listing listing) async {
+    final order = await showModalBottomSheet<Order>(
+      context: context,
+      isScrollControlled: true,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(16)),
+      ),
+      builder: (_) => _OrderSheet(
+        listing: listing,
+        direction: _direction,
+        l10n: l10n,
+      ),
+    );
+    if (order != null) widget.onOpenEscrow(order);
   }
 
   Widget _emptyState(BuildContext context) {
@@ -117,12 +221,19 @@ class MarketplaceScreen extends StatelessWidget {
     );
   }
 
-  Widget _listingCard(BuildContext context, Listing listing, CurrencyRate rate) {
-    final l10n = this.l10n;
-    // Effective rate = live reference minus the merchant's margin.
-    // Recomputed on every build, so it follows our rate automatically.
-    final effectiveText = effectiveRateText(rate, listing.side, listing.margin);
-    final merchantSells = listing.side == 'sell';
+  /// One agent row: name + New badge, live effective rate for the
+  /// selected direction, limits, and a Buy/Sell chip. Tapping opens
+  /// the order card.
+  Widget _agentRow(
+      BuildContext context, Listing listing, CurrencyRate rate) {
+    final isBuy = _direction == 'buy';
+    final effective = isBuy
+        ? userBuysDisplayValue(rate, listing.margin)
+        : userSellsDisplayValue(rate, listing.margin);
+    final effectiveText =
+        '${rate.baseLabel} ${rate.formatDisplay(effective)}'
+        '${rate.code == 'THB' ? '' : ' MMK'}';
+    final dirColor = isBuy ? TpColors.green : TpColors.red;
     return Card(
       margin: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
       elevation: 0,
@@ -131,124 +242,317 @@ class MarketplaceScreen extends StatelessWidget {
         borderRadius: BorderRadius.circular(12),
         side: const BorderSide(color: TpColors.border),
       ),
-      child: Padding(
-        padding: const EdgeInsets.all(12),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Row(
-              children: [
-                CurrencyChip(listing.currency),
-                const SizedBox(width: 8),
-                Expanded(
-                  child: Text(
-                    listing.merchantName,
-                    style: const TextStyle(
-                        fontSize: 14, fontWeight: FontWeight.w700),
-                    overflow: TextOverflow.ellipsis,
-                  ),
-                ),
-                NewBadge(l10n),
-                const SizedBox(width: 6),
-                Text(
-                  '0 ${l10n('trades')}',
-                  style:
-                      const TextStyle(fontSize: 11, color: TpColors.muted),
-                ),
-              ],
-            ),
-            const SizedBox(height: 8),
-            Row(
-              children: [
-                Container(
-                  padding:
-                      const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-                  decoration: BoxDecoration(
-                    color: merchantSells
-                        ? TpColors.green.withValues(alpha: 0.12)
-                        : TpColors.red.withValues(alpha: 0.10),
-                    borderRadius: BorderRadius.circular(4),
-                  ),
-                  child: Text(
-                    merchantSells
-                        ? l10n('merchantSells')
-                        : l10n('merchantBuys'),
-                    style: TextStyle(
-                      fontSize: 11,
-                      fontWeight: FontWeight.w700,
-                      color:
-                          merchantSells ? TpColors.green : TpColors.red,
+      child: InkWell(
+        key: ValueKey('agentRow_${listing.id}'),
+        borderRadius: BorderRadius.circular(12),
+        onTap: () => _openOrderSheet(listing),
+        child: Padding(
+          padding: const EdgeInsets.all(12),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                children: [
+                  CurrencyChip(listing.currency),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      listing.agentName,
+                      style: const TextStyle(
+                          fontSize: 14, fontWeight: FontWeight.w700),
+                      overflow: TextOverflow.ellipsis,
                     ),
                   ),
-                ),
-                const SizedBox(width: 8),
-                Flexible(
-                  child: Text(
-                    '${formatForeign(listing.minAmount)} – '
-                    '${formatForeign(listing.maxAmount)} ${listing.currency}',
-                    overflow: TextOverflow.ellipsis,
+                  NewBadge(l10n),
+                  const SizedBox(width: 6),
+                  Text(
+                    '0 ${l10n('trades')}',
+                    style:
+                        const TextStyle(fontSize: 11, color: TpColors.muted),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 8),
+              Row(
+                children: [
+                  Flexible(
+                    child: Text(
+                      effectiveText,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                        fontSize: 15,
+                        fontWeight: FontWeight.w800,
+                        color: TpColors.blueDark,
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  Text(
+                    // Keep the margin visible so the agent's shave
+                    // is transparent to the customer.
+                    '-${rate.formatDisplay(listing.margin)}',
                     style:
                         const TextStyle(fontSize: 12, color: TpColors.muted),
                   ),
-                ),
-              ],
-            ),
-            const SizedBox(height: 8),
-            Row(
-              children: [
-                Flexible(
-                  child: Text(
-                    effectiveText,
-                    overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(
-                      fontSize: 15,
-                      fontWeight: FontWeight.w800,
-                      color: TpColors.blueDark,
+                  const Spacer(),
+                  Container(
+                    padding: const EdgeInsets.symmetric(
+                        horizontal: 8, vertical: 3),
+                    decoration: BoxDecoration(
+                      color: dirColor.withValues(alpha: 0.12),
+                      borderRadius: BorderRadius.circular(4),
+                    ),
+                    child: Text(
+                      isBuy ? l10n('buy') : l10n('sell'),
+                      style: TextStyle(
+                        fontSize: 11,
+                        fontWeight: FontWeight.w800,
+                        color: dirColor,
+                      ),
                     ),
                   ),
-                ),
-                const SizedBox(width: 8),
-                Text(
-                  // Keep the margin visible so the merchant's shave
-                  // is transparent to the customer.
-                  '-${rate.formatDisplay(listing.margin)}',
-                  style:
-                      const TextStyle(fontSize: 12, color: TpColors.muted),
-                ),
-              ],
-            ),
-            const SizedBox(height: 10),
-            SizedBox(
-              width: double.infinity,
-              height: 36,
-              child: merchantSells
-                  ? ElevatedButton(
-                      onPressed: () => onOpenEscrow(listing),
-                      style: ElevatedButton.styleFrom(
-                        backgroundColor: TpColors.green,
-                        foregroundColor: Colors.white,
-                        shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(8),
-                        ),
-                      ),
-                      child: Text(l10n('buy'),
-                          style: const TextStyle(fontSize: 13)),
-                    )
-                  : OutlinedButton(
-                      onPressed: () => onOpenEscrow(listing),
-                      style: OutlinedButton.styleFrom(
-                        foregroundColor: TpColors.red,
-                        side: const BorderSide(color: TpColors.red),
-                        shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(8),
-                        ),
-                      ),
-                      child: Text(l10n('sell'),
-                          style: const TextStyle(fontSize: 13)),
-                    ),
-            ),
-          ],
+                ],
+              ),
+              const SizedBox(height: 4),
+              Text(
+                '${formatForeign(listing.minAmount)} – '
+                '${formatForeign(listing.maxAmount)} ${listing.currency}',
+                style: const TextStyle(fontSize: 12, color: TpColors.muted),
+              ),
+            ],
+          ),
         ),
+      ),
+    );
+  }
+}
+
+/// Order card (bottom sheet): the user enters an amount and sees the
+/// live breakdown — what they pay / receive, the 1% fee, and the
+/// total — before confirming. Confirming returns the completed
+/// [Order]; dismissing returns null.
+class _OrderSheet extends StatefulWidget {
+  final Listing listing;
+  final String direction; // 'buy' | 'sell' from the user's perspective
+  final L10n l10n;
+  const _OrderSheet({
+    required this.listing,
+    required this.direction,
+    required this.l10n,
+  });
+
+  @override
+  State<_OrderSheet> createState() => _OrderSheetState();
+}
+
+class _OrderSheetState extends State<_OrderSheet> {
+  late final TextEditingController _amountController;
+
+  L10n get l10n => widget.l10n;
+  Listing get _listing => widget.listing;
+  bool get _isBuy => widget.direction == 'buy';
+
+  @override
+  void initState() {
+    super.initState();
+    _amountController =
+        TextEditingController(text: formatForeign(_listing.minAmount));
+  }
+
+  @override
+  void dispose() {
+    _amountController.dispose();
+    super.dispose();
+  }
+
+  /// Amount clamped to the listing's [min, max] range.
+  double get _amount {
+    final parsed = double.tryParse(_amountController.text.trim());
+    if (parsed == null) return _listing.minAmount;
+    return parsed.clamp(_listing.minAmount, _listing.maxAmount);
+  }
+
+  Order get _order => Order(
+        listing: _listing,
+        direction: widget.direction,
+        amount: _amount,
+      );
+
+  @override
+  Widget build(BuildContext context) {
+    final rate =
+        context.watch<RatesStore>().rateFor(_listing.currency);
+    if (rate == null) return const SizedBox.shrink();
+    final order = _order;
+    final base = order.baseMmk(rate, _amount);
+    final fee = order.feeMmk(rate, _amount);
+    final total = order.totalMmk(rate, _amount);
+    final dirColor = _isBuy ? TpColors.green : TpColors.red;
+    return Padding(
+      padding: EdgeInsets.only(
+        left: 16,
+        right: 16,
+        top: 12,
+        bottom: MediaQuery.of(context).viewInsets.bottom + 20,
+      ),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Center(
+            child: Container(
+              width: 40,
+              height: 4,
+              decoration: BoxDecoration(
+                color: TpColors.border,
+                borderRadius: BorderRadius.circular(2),
+              ),
+            ),
+          ),
+          const SizedBox(height: 12),
+          Row(
+            children: [
+              CurrencyChip(_listing.currency),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  _listing.agentName,
+                  style: const TextStyle(
+                      fontSize: 15, fontWeight: FontWeight.w700),
+                  overflow: TextOverflow.ellipsis,
+                ),
+              ),
+              Container(
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                decoration: BoxDecoration(
+                  color: dirColor.withValues(alpha: 0.12),
+                  borderRadius: BorderRadius.circular(4),
+                ),
+                child: Text(
+                  _isBuy ? l10n('buy') : l10n('sell'),
+                  style: TextStyle(
+                    fontSize: 11,
+                    fontWeight: FontWeight.w800,
+                    color: dirColor,
+                  ),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 10),
+          Text(
+            order.rateText(rate),
+            style: const TextStyle(
+              fontSize: 17,
+              fontWeight: FontWeight.w800,
+              color: TpColors.blueDark,
+            ),
+          ),
+          const SizedBox(height: 12),
+          Row(
+            children: [
+              Text(l10n('amount'),
+                  style:
+                      const TextStyle(fontSize: 13, color: TpColors.muted)),
+              const Spacer(),
+              SizedBox(
+                width: 150,
+                child: TextField(
+                  key: const ValueKey('orderAmountField'),
+                  controller: _amountController,
+                  keyboardType:
+                      const TextInputType.numberWithOptions(decimal: true),
+                  textAlign: TextAlign.end,
+                  style: const TextStyle(
+                      fontSize: 14, fontWeight: FontWeight.w700),
+                  decoration: InputDecoration(
+                    isDense: true,
+                    contentPadding: const EdgeInsets.symmetric(
+                        horizontal: 8, vertical: 8),
+                    suffixText: _listing.currency,
+                    border: const OutlineInputBorder(),
+                  ),
+                  onChanged: (_) => setState(() {}),
+                  onEditingComplete: () {
+                    setState(() {
+                      _amountController.text = formatForeign(_amount);
+                    });
+                  },
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 4),
+          Text(
+            '${formatForeign(_listing.minAmount)} – '
+            '${formatForeign(_listing.maxAmount)} ${_listing.currency}',
+            style: const TextStyle(fontSize: 11, color: TpColors.muted),
+          ),
+          const SizedBox(height: 12),
+          _moneyRow(
+            _isBuy ? l10n('youPay') : l10n('youReceive'),
+            '${formatMmk(base)} MMK',
+          ),
+          _moneyRow(l10n('fee'), '${formatMmk(fee)} MMK'),
+          const Divider(height: 16),
+          _moneyRow(
+            l10n('total'),
+            '${formatMmk(total)} MMK',
+            bold: true,
+          ),
+          const SizedBox(height: 16),
+          SizedBox(
+            width: double.infinity,
+            height: 44,
+            child: ElevatedButton(
+              key: const ValueKey('orderConfirmButton'),
+              onPressed: () => Navigator.of(context).pop(order),
+              style: ElevatedButton.styleFrom(
+                backgroundColor: dirColor,
+                foregroundColor: Colors.white,
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(10),
+                ),
+              ),
+              child: Text(
+                '${_isBuy ? l10n('buy') : l10n('sell')} ${_listing.currency}',
+                style: const TextStyle(
+                    fontSize: 14, fontWeight: FontWeight.w700),
+              ),
+            ),
+          ),
+          const SizedBox(height: 8),
+          SizedBox(
+            width: double.infinity,
+            height: 40,
+            child: TextButton(
+              onPressed: () => Navigator.of(context).pop(),
+              child: Text(l10n('cancel'),
+                  style: const TextStyle(fontSize: 13)),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _moneyRow(String label, String value, {bool bold = false}) {
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 3),
+      child: Row(
+        children: [
+          Text(label,
+              style: TextStyle(
+                  fontSize: 13,
+                  color: bold ? TpColors.text : TpColors.muted,
+                  fontWeight: bold ? FontWeight.w700 : FontWeight.w400)),
+          const Spacer(),
+          Text(value,
+              style: TextStyle(
+                  fontSize: 13.5,
+                  fontWeight: bold ? FontWeight.w800 : FontWeight.w600)),
+        ],
       ),
     );
   }

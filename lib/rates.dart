@@ -108,6 +108,15 @@ double displayRefValue(CurrencyRate rate, String side) {
 double effectiveDisplayValue(CurrencyRate rate, String side, double margin) =>
     displayRefValue(rate, side) - margin;
 
+/// Two-way effective display rates for an agent listing — one margin
+/// covers both directions:
+/// userBuys = what a buyer pays (the agent sells) = ref sell - margin.
+/// userSells = what a seller gets (the agent buys) = ref buy - margin.
+double userBuysDisplayValue(CurrencyRate rate, double margin) =>
+    effectiveDisplayValue(rate, 'sell', margin);
+double userSellsDisplayValue(CurrencyRate rate, double margin) =>
+    effectiveDisplayValue(rate, 'buy', margin);
+
 /// MMK per 1 unit of foreign currency for an effective display value.
 /// (THB inverts back: baht per 100,000 MMK -> MMK per ฿1.)
 double mmkPerUnit(String code, double effectiveDisplay) {
