@@ -141,12 +141,14 @@ class FcmService extends ChangeNotifier {
   /// Sets up the foreground-message and registration listeners,
   /// then requests permission and registers for push. Safe to call
   /// more than once — only the first call does anything. Never
-  /// throws.
+  /// throws. (The _initialized flag is set only once a messaging
+  /// instance exists, so a call made before Firebase is ready
+  /// can be retried later instead of silently never running.)
   Future<void> init({required String vapidKey}) async {
     if (_initialized) return;
-    _initialized = true;
     final messaging = _messaging;
     if (messaging == null) return;
+    _initialized = true;
     try {
       // onMessage is a static stream on FirebaseMessaging;
       // onRegistered fires with the installation id whenever this
@@ -200,7 +202,15 @@ class FcmService extends ChangeNotifier {
         const Duration(seconds: 10),
         onTimeout: () => '',
       );
-      if (id.isEmpty) return false;
+      if (id.isEmpty) {
+        // Previously silent: a registration that never fires
+        // onRegistered left no trace of why no token was stored
+        // (e.g. headless browsers, where permission is denied
+        // without a prompt). Record it so it is diagnosable.
+        _lastError = 'FCM registration timed out (no installation id '
+            'in 10s).';
+        return false;
+      }
       _token = id;
       if (_uid != null) await _storeToken(id);
       notifyListeners();

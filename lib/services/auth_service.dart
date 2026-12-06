@@ -56,6 +56,12 @@ class AuthService extends ChangeNotifier {
   AuthService({FirebaseAuth? auth, FirebaseFirestore? firestore})
       : _authOverride = auth,
         _firestoreOverride = firestore {
+    // Resolve the role synchronously when a session is already
+    // restored (e.g. app reload): the admin email reads as
+    // 'admin' immediately instead of flashing 'user' until the
+    // first auth-state event arrives. (The stream below still
+    // resolves it a moment later for the async-restore case.)
+    _currentRole = roleFor(email: currentUser?.email, docRole: null);
     _listenToAuth();
   }
 
@@ -142,6 +148,11 @@ class AuthService extends ChangeNotifier {
     }
     if (user.email == kAdminEmail) {
       _emitRole('admin');
+      // Keep the stored role consistent with the admin gate:
+      // the console showed role 'user' while the app showed
+      // 'Admin'. _ensureUserDoc syncs the stored role to
+      // 'admin' (the rules allow the admin's own update).
+      unawaited(_ensureUserDoc(user));
       return;
     }
     // First sign-in (and every app start while signed in): make
@@ -178,7 +189,9 @@ class AuthService extends ChangeNotifier {
   /// Signs in with Google. On web via Firebase Auth's popup flow;
   /// on mobile via google_sign_in 7.x (initialize once, then
   /// authenticate). On success the users/{uid} doc is created if
-  /// it does not exist yet (role 'user' — never 'agent'/'admin').
+  /// it does not exist yet (role 'user' on create — never
+  /// 'agent'; the stored role is then synced to 'admin' for the
+  /// admin email, which the rules allow as an admin update).
   /// On failure the error is rethrown so the caller can show it
   /// (e.g. the dashboard sign-in button shows a snackbar).
   Future<void> signInWithGoogle() async {
@@ -201,7 +214,16 @@ class AuthService extends ChangeNotifier {
         );
       }
       final user = auth.currentUser;
-      if (user != null) await _ensureUserDoc(user);
+      if (user != null) {
+        // Resolve the role synchronously NOW: the auth-state
+        // stream delivers _onAuthUser asynchronously, and the UI
+        // rebuilds on notifyListeners() below — without this the
+        // Dashboard briefly showed the 'user' branch right after
+        // sign-in. (_onAuthUser is idempotent, so the stream
+        // delivering the same user again is a no-op.)
+        _onAuthUser(user);
+        await _ensureUserDoc(user);
+      }
     } catch (e) {
       debugPrint('TrustPay AuthService: sign-in failed: $e');
       notifyListeners();
@@ -238,24 +260,37 @@ class AuthService extends ChangeNotifier {
 
   /// Creates users/{uid} on first sign-in (displayName, email,
   /// photoURL, role 'user', createdAt server timestamp). Never
-  /// overwrites an existing doc, so an existing role is never
-  /// clobbered. Never throws — a missing doc just means the role
-  /// stays 'user' until Firestore is reachable.
+  /// overwrites an existing doc, except it syncs the stored role
+  /// to 'admin' for the admin email (the rules allow the admin to
+  /// update their own doc, but NOT to create it with role
+  /// 'admin' — hence create-as-'user' first, then the update).
+  /// Never throws — a missing doc just means the role stays
+  /// 'user' until Firestore is reachable.
   Future<void> _ensureUserDoc(User user) async {
     try {
       final db = _db;
       if (db == null) return;
       final ref = db.collection('users').doc(user.uid);
       final snap = await ref.get();
-      if (snap.exists) return;
-      await ref.set({
-        'displayName': user.displayName,
-        'email': user.email ?? '',
-        'photoURL': user.photoURL,
-        'role': 'user',
-        'createdAt': FieldValue.serverTimestamp(),
-        'updatedAt': FieldValue.serverTimestamp(),
-      });
+      if (!snap.exists) {
+        await ref.set({
+          'displayName': user.displayName,
+          'email': user.email ?? '',
+          'photoURL': user.photoURL,
+          'role': 'user',
+          'createdAt': FieldValue.serverTimestamp(),
+          'updatedAt': FieldValue.serverTimestamp(),
+        });
+      }
+      // One-time heal: the admin email always reads as 'admin'
+      // (roleFor), so the stored role must say so too — the
+      // console showed 'user' while the app showed 'Admin'.
+      // Once the doc says 'admin' the condition is false and no
+      // write happens. (snap was read before the set above, so a
+      // just-created doc still takes this branch — intended.)
+      if (user.email == kAdminEmail && snap.data()?['role'] != 'admin') {
+        await ref.update({'role': 'admin'});
+      }
     } catch (e) {
       debugPrint('TrustPay AuthService: could not ensure user doc: $e');
     }

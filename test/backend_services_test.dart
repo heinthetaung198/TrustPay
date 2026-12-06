@@ -10,6 +10,7 @@
 import 'dart:async';
 
 import 'package:cloud_firestore/cloud_firestore.dart' hide Order;
+import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:trustpay/data.dart';
 import 'package:trustpay/services/auth_service.dart';
@@ -414,4 +415,160 @@ void main() {
       expect(parseFirestoreDate(42.5), isNull);
     });
   });
+
+  // Admin role resolution — proves the 2026-12-06 fix: the admin
+  // email must read as 'admin' synchronously (no 'user' flicker
+  // on first sign-in) and the stored users/{uid}.role must be
+  // synced to 'admin' (the console showed 'user' while the app
+  // showed 'Admin'). Driven with fakes — no Firebase.
+  group('Admin role resolution (sync + stored role)', () {
+    test('admin email resolves to admin immediately, before any '
+        'auth event', () async {
+      final authChanges = StreamController<User?>();
+      final admin = _FakeUser(uid: 'admin-uid', email: kAdminEmail);
+      final docRef = _FakeDocRef(data: {'role': 'user'});
+      final auth = AuthService(
+        auth: _FakeAuth(user: admin, authChanges: authChanges.stream),
+        firestore: _FakeFirestore(docRef),
+      );
+      // No auth event has been delivered yet — the role must
+      // already be 'admin' from the synchronously-available
+      // currentUser. (Before the fix this was 'user' until the
+      // first auth-state event arrived.)
+      expect(auth.currentRole, 'admin');
+      expect(auth.isAdmin, isTrue);
+      expect(await auth.roleStream.first, 'admin');
+      auth.dispose();
+      await authChanges.close();
+    });
+
+    test('the admin doc role is synced to admin on the auth event',
+        () async {
+      final authChanges = StreamController<User?>();
+      final admin = _FakeUser(uid: 'admin-uid', email: kAdminEmail);
+      final docRef = _FakeDocRef(data: {'role': 'user'});
+      final auth = AuthService(
+        auth: _FakeAuth(user: admin, authChanges: authChanges.stream),
+        firestore: _FakeFirestore(docRef),
+      );
+      authChanges.add(admin);
+      await Future<void>.delayed(const Duration(milliseconds: 100));
+      expect(docRef.updated, {'role': 'admin'});
+      expect(auth.currentRole, 'admin');
+      auth.dispose();
+      await authChanges.close();
+    });
+
+    test('a non-admin keeps the stored doc role and is never '
+        'given the admin sync', () async {
+      final authChanges = StreamController<User?>();
+      final user = _FakeUser(uid: 'agent-uid', email: 'agent@gmail.com');
+      final docRef = _FakeDocRef(
+        data: {'role': 'agent'},
+        snapshots: Stream<Map<String, dynamic>?>.value({'role': 'agent'}),
+      );
+      final auth = AuthService(
+        auth: _FakeAuth(user: user, authChanges: authChanges.stream),
+        firestore: _FakeFirestore(docRef),
+      );
+      expect(auth.currentRole, 'user'); // doc not loaded yet
+      authChanges.add(user);
+      await Future<void>.delayed(const Duration(milliseconds: 100));
+      expect(auth.currentRole, 'agent');
+      expect(auth.isAdmin, isFalse);
+      expect(docRef.updated, isNull);
+      auth.dispose();
+      await authChanges.close();
+    });
+  });
+}
+
+// Fakes for the admin-role tests above. Fake throws
+// UnimplementedError for anything not overridden, so every member
+// the code under test touches is overridden here.
+class _FakeUser extends Fake implements User {
+  _FakeUser({required this.uid, required this.email});
+  @override
+  final String uid;
+  @override
+  final String? email;
+  @override
+  String? get displayName => 'Gary';
+  @override
+  String? get photoURL => null;
+}
+
+class _FakeAuth extends Fake implements FirebaseAuth {
+  _FakeAuth({User? user, Stream<User?>? authChanges})
+      : _user = user,
+        _authChanges = authChanges ?? Stream<User?>.value(user);
+  final User? _user;
+  final Stream<User?> _authChanges;
+  @override
+  User? get currentUser => _user;
+  @override
+  Stream<User?> authStateChanges() => _authChanges;
+}
+
+// ignore: subtype_of_sealed_class
+class _FakeDocSnapshot extends Fake
+    implements DocumentSnapshot<Map<String, dynamic>> {
+  _FakeDocSnapshot(this._data);
+  final Map<String, dynamic>? _data;
+  @override
+  bool get exists => _data != null;
+  @override
+  Map<String, dynamic>? data() => _data;
+}
+
+// ignore: subtype_of_sealed_class, must_be_immutable
+class _FakeDocRef extends Fake
+    implements DocumentReference<Map<String, dynamic>> {
+  _FakeDocRef(
+      {Map<String, dynamic>? data,
+      Stream<Map<String, dynamic>?>? snapshots})
+      : _data = data,
+        _snapshots = snapshots;
+  Map<String, dynamic>? _data;
+  final Stream<Map<String, dynamic>?>? _snapshots;
+  Map<String, dynamic>? updated;
+  @override
+  Future<DocumentSnapshot<Map<String, dynamic>>> get(
+          [GetOptions? options]) async =>
+      _FakeDocSnapshot(_data);
+  @override
+  Stream<DocumentSnapshot<Map<String, dynamic>>> snapshots({
+    bool includeMetadataChanges = false,
+    ListenSource source = ListenSource.defaultSource,
+  }) =>
+      (_snapshots ?? Stream<Map<String, dynamic>?>.value(_data))
+          .map(_FakeDocSnapshot.new);
+  @override
+  Future<void> set(Map<String, dynamic> data,
+      [SetOptions? options]) async {
+    _data = data;
+  }
+
+  @override
+  Future<void> update(Map<Object, Object?> data) async {
+    updated = Map<String, dynamic>.from(data);
+    _data = {...?_data, ...updated!};
+  }
+}
+
+// ignore: subtype_of_sealed_class
+class _FakeCollection extends Fake
+    implements CollectionReference<Map<String, dynamic>> {
+  _FakeCollection(this.docRef);
+  final _FakeDocRef docRef;
+  @override
+  DocumentReference<Map<String, dynamic>> doc([String? path]) => docRef;
+}
+
+class _FakeFirestore extends Fake implements FirebaseFirestore {
+  _FakeFirestore(this.docRef);
+  final _FakeDocRef docRef;
+  @override
+  CollectionReference<Map<String, dynamic>> collection(String path) =>
+      _FakeCollection(docRef);
 }
