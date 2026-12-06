@@ -1,8 +1,9 @@
 rules_version = '2';
 
 // TrustPay — Firestore security rules.
-// Free Firebase Spark plan, Flutter Web PWA. See backend-schema.md
-// for the full collection/field documentation.
+// Firebase project monaddailynews (Blaze plan), Flutter Web PWA.
+// See backend-schema.md for the full collection/field
+// documentation.
 //
 // Principles:
 //  - Default deny: anything not matched below is rejected.
@@ -152,14 +153,17 @@ service cloud.firestore {
     //   where('agentId', isEqualTo: <own uid>).
     // A query with neither filter is rejected by Firestore.
     //
-    // Writes: only an approved agent, only their own listings
-    // (agentId == their uid), with valid prices/amounts; or the
-    // admin on any listing. agentId and createdAt are immutable.
+    // Writes: only an approved agent — or the admin — and only
+    // their own listings (agentId == their uid), with valid
+    // prices/amounts. The admin is treated exactly like an agent
+    // for listings: he may create, edit and pause his OWN
+    // listings, but has no blanket edit/delete over other agents'
+    // listings. agentId and createdAt are immutable.
     match /listings/{listingId} {
       allow read: if resource.data.active == true
         || (isSignedIn() && resource.data.agentId == request.auth.uid)
         || isAdmin();
-      allow create: if isAgent()
+      allow create: if (isAgent() || isAdmin())
         && request.resource.data.agentId == request.auth.uid
         && request.resource.data.agentName is string
         && isValidCurrency(request.resource.data.currency)
@@ -173,25 +177,23 @@ service cloud.firestore {
         && request.resource.data.maxAmount >= request.resource.data.minAmount
         && request.resource.data.active is bool
         && request.resource.data.createdAt is timestamp;
-      allow update: if (isAgent()
-          && resource.data.agentId == request.auth.uid
-          && request.resource.data.agentId == resource.data.agentId
-          && request.resource.data.createdAt == resource.data.createdAt
-          && request.resource.data.agentName is string
-          && isValidCurrency(request.resource.data.currency)
-          && request.resource.data.sellPrice is number
-          && request.resource.data.sellPrice > 0
-          && request.resource.data.buyPrice is number
-          && request.resource.data.buyPrice > 0
-          && request.resource.data.minAmount is number
-          && request.resource.data.minAmount > 0
-          && request.resource.data.maxAmount is number
-          && request.resource.data.maxAmount >= request.resource.data.minAmount
-          && request.resource.data.active is bool)
-        || isAdmin();
-      allow delete: if (isAgent()
-          && resource.data.agentId == request.auth.uid)
-        || isAdmin();
+      allow update: if (isAgent() || isAdmin())
+        && resource.data.agentId == request.auth.uid
+        && request.resource.data.agentId == resource.data.agentId
+        && request.resource.data.createdAt == resource.data.createdAt
+        && request.resource.data.agentName is string
+        && isValidCurrency(request.resource.data.currency)
+        && request.resource.data.sellPrice is number
+        && request.resource.data.sellPrice > 0
+        && request.resource.data.buyPrice is number
+        && request.resource.data.buyPrice > 0
+        && request.resource.data.minAmount is number
+        && request.resource.data.minAmount > 0
+        && request.resource.data.maxAmount is number
+        && request.resource.data.maxAmount >= request.resource.data.minAmount
+        && request.resource.data.active is bool;
+      allow delete: if (isAgent() || isAdmin())
+        && resource.data.agentId == request.auth.uid;
     }
 
     // ---------- orders ----------

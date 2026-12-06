@@ -358,5 +358,35 @@ void main() {
       expect(listings.added.single.sellPrice, 6000);
       expect(listings.added.single.buyPrice, 5253);
     });
+
+    testWidgets('admin can open the dashboard and create a listing',
+        (tester) async {
+      final listings = FakeListingsStore();
+      await _pump(
+          tester,
+          _wrap(AgentDashboardScreen(l10n: _l10n),
+              auth: FakeAuthService(
+                  signedIn: true, role: 'admin', admin: true),
+              listings: listings,
+              orders: FakeOrdersService()));
+      // The admin is not locked out of the agent dashboard.
+      expect(find.byKey(const ValueKey('newListingButton')), findsOneWidget);
+      await tester.tap(find.byKey(const ValueKey('newListingButton')));
+      await tester.pumpAndSettle();
+      await tester.enterText(
+          find.byKey(const ValueKey('listingSellPriceField')), '6000');
+      await tester.enterText(
+          find.byKey(const ValueKey('listingBuyPriceField')), '5253');
+      await tester.enterText(
+          find.byKey(const ValueKey('listingMinAmountField')), '10');
+      await tester.enterText(
+          find.byKey(const ValueKey('listingMaxAmountField')), '1000');
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('saveListingButton')));
+      await tester.pumpAndSettle();
+      expect(listings.added.length, 1);
+      expect(listings.added.single.sellPrice, 6000);
+      expect(listings.added.single.buyPrice, 5253);
+    });
   });
 }

@@ -146,10 +146,12 @@ is a guide only. Prices are stored as-is and used directly.
 Rules: anyone (including signed-out visitors) may read listings
 where `active == true`. An agent may also read their own listings
 (paused or active) for the dashboard; the admin reads all. Writes
-(create/update/delete) only by an approved agent (`users/{uid}.role
-== 'agent'`) on their **own** listings (`agentId == uid`), or by
-the admin on any listing. `agentId`/`createdAt` immutable;
-prices/amounts validated `> 0`, `maxAmount >= minAmount`.
+(create/update/delete) only by an approved agent — or the admin —
+on their **own** listings (`agentId == uid`). The admin is treated
+exactly like an agent for listings: he may post/edit/pause his own
+listings, but has NO blanket edit/delete over other agents'
+listings. `agentId`/`createdAt` immutable; prices/amounts
+validated `> 0`, `maxAmount >= minAmount`.
 
 **Client query rule (important):** Firestore list queries must
 carry a filter the rules can prove, or they are rejected. Public

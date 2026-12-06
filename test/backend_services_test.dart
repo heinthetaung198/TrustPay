@@ -15,6 +15,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:trustpay/data.dart';
 import 'package:trustpay/services/auth_service.dart';
 import 'package:trustpay/services/fcm_service.dart';
+import 'package:trustpay/services/listings_service.dart';
 import 'package:trustpay/services/listings_store.dart';
 import 'package:trustpay/services/orders_service.dart';
 
@@ -340,6 +341,110 @@ void main() {
       expect(can('refunded', 'completed', other, admin: true), isFalse);
       // Non-admin cannot resolve a dispute.
       expect(can('disputed', 'refunded', buyer), isFalse);
+    });
+  });
+
+  group('Listing write rules (mirror of firestore.rules)', () {
+    const adminUid = 'admin-uid';
+    const agentUid = 'agent-uid';
+    const otherUid = 'other-uid';
+    Listing adminListing() =>
+        usdListing().copyWith(agentId: adminUid, agentName: 'Arnold 77');
+    bool create(Listing l,
+            {String uid = adminUid, bool agent = false, bool admin = false}) =>
+        ListingsService.canCreateListing(
+            listing: l, uid: uid, isAgent: agent, isAdmin: admin);
+    bool update(Listing existing, Listing updated,
+            {String uid = adminUid, bool agent = false, bool admin = false}) =>
+        ListingsService.canUpdateListing(
+            existing: existing,
+            updated: updated,
+            uid: uid,
+            isAgent: agent,
+            isAdmin: admin);
+    bool remove(Listing l,
+            {String uid = adminUid, bool agent = false, bool admin = false}) =>
+        ListingsService.canDeleteListing(
+            listing: l, uid: uid, isAgent: agent, isAdmin: admin);
+
+    test('admin can create his own listing', () {
+      expect(create(adminListing(), admin: true), isTrue);
+    });
+
+    test('admin CANNOT create a listing with another agent\'s agentId',
+        () {
+      // The listing carries the agent's uid, not the admin's.
+      expect(create(usdListing(), admin: true), isFalse);
+      expect(
+          create(adminListing().copyWith(agentId: otherUid), admin: true),
+          isFalse);
+    });
+
+    test('admin create is denied with invalid prices/amounts/currency',
+        () {
+      final base = adminListing();
+      expect(create(base.copyWith(sellPrice: 0), admin: true), isFalse);
+      expect(create(base.copyWith(buyPrice: -1), admin: true), isFalse);
+      expect(create(base.copyWith(minAmount: 0), admin: true), isFalse);
+      expect(
+          create(base.copyWith(minAmount: 100, maxAmount: 50),
+              admin: true),
+          isFalse);
+      expect(create(base.copyWith(currency: 'EUR'), admin: true), isFalse);
+    });
+
+    test('agent can create his own listing, not another agent\'s', () {
+      expect(create(usdListing(), uid: agentUid, agent: true), isTrue);
+      expect(create(usdListing(), uid: otherUid, agent: true), isFalse);
+    });
+
+    test('a plain user cannot create a listing', () {
+      expect(
+          create(usdListing().copyWith(agentId: otherUid), uid: otherUid),
+          isFalse);
+      expect(create(usdListing(), uid: agentUid), isFalse);
+    });
+
+    test('admin can update his own listing', () {
+      final existing = adminListing();
+      final updated = existing.copyWith(sellPrice: 6000);
+      expect(update(existing, updated, admin: true), isTrue);
+    });
+
+    test('admin CANNOT update another agent\'s listing', () {
+      final existing = usdListing();
+      final updated = existing.copyWith(sellPrice: 6000);
+      expect(update(existing, updated, admin: true), isFalse);
+    });
+
+    test('admin cannot change agentId or createdAt on update', () {
+      final existing = adminListing();
+      expect(
+          update(existing, existing.copyWith(agentId: otherUid),
+              admin: true),
+          isFalse);
+      expect(
+          update(
+              existing,
+              existing.copyWith(
+                  createdAt: createdAt.add(const Duration(days: 1))),
+              admin: true),
+          isFalse);
+    });
+
+    test('admin can delete his own listing, not another agent\'s', () {
+      expect(remove(adminListing(), admin: true), isTrue);
+      expect(remove(usdListing(), admin: true), isFalse);
+    });
+
+    test('agent can update/delete his own listing', () {
+      final existing = usdListing();
+      expect(
+          update(existing, existing.copyWith(buyPrice: 5000),
+              uid: agentUid, agent: true),
+          isTrue);
+      expect(remove(existing, uid: agentUid, agent: true), isTrue);
+      expect(remove(existing, uid: otherUid, agent: true), isFalse);
     });
   });
 
