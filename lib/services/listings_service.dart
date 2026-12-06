@@ -7,10 +7,23 @@
 // rejects them:
 //  - public Marketplace: where('active', isEqualTo: true)
 //  - agent dashboard:   where('agentId', isEqualTo: <own uid>)
-// A query with neither filter fails. Both queries also order by
-// createdAt desc, which needs a composite index the first time it
-// runs — Firestore returns an error containing a console link
-// that creates the exact index (backend-schema.md §4.3).
+// A query with neither filter fails. Neither query uses orderBy:
+// an equality filter + orderBy on a different field needs a
+// composite index, and no composite index exists for
+// (active, createdAt) or (agentId, createdAt) in the monad
+// project — the (currency, active, createdAt) index does NOT
+// serve either query. Instead both queries are a single
+// equality filter (served by the automatic single-field index)
+// and newest-first order is applied in memory below.
+//
+// Error handling: the streams degrade to an empty list on any
+// error, via await-for + try/catch. NOTE: try/catch around
+// `yield*` does NOT catch stream errors (verified by a probe
+// test 2026-12-06: both sync and async stream errors propagate
+// out of the generator) — that is why the old code showed
+// "Something went wrong" on every Agent Dashboard view when
+// the My Listings query failed for a missing index. Do NOT
+// "simplify" these methods back to yield* + try/catch.
 //
 // Every method degrades instead of crashing: when Firestore is
 // not usable (Firebase unavailable, offline, tests) the
@@ -59,6 +72,9 @@ class ListingsService {
           .toList();
 
   /// Public Marketplace: active listings only, newest first.
+  /// Single equality filter only — no orderBy (see the file doc
+  /// comment: no composite index exists for it). Newest-first
+  /// order is applied in memory by [_sortedNewestFirst].
   Stream<List<Listing>> watchPublicListings() async* {
     final collection = _collection;
     if (collection == null) {
@@ -66,18 +82,19 @@ class ListingsService {
       return;
     }
     try {
-      yield* collection
-          .where('active', isEqualTo: true)
-          .orderBy('createdAt', descending: true)
-          .snapshots()
-          .map(_fromSnapshot);
+      await for (final snap
+          in collection.where('active', isEqualTo: true).snapshots()) {
+        yield _sortedNewestFirst(_fromSnapshot(snap));
+      }
     } catch (_) {
       yield const <Listing>[];
     }
   }
 
   /// An agent's own listings (active and paused), newest first,
-  /// for the Agent Dashboard.
+  /// for the Agent Dashboard. Single equality filter only — no
+  /// orderBy (see the file doc comment: no composite index
+  /// exists for (agentId, createdAt)).
   Stream<List<Listing>> watchMyListings(String uid) async* {
     final collection = _collection;
     if (collection == null) {
@@ -85,14 +102,23 @@ class ListingsService {
       return;
     }
     try {
-      yield* collection
-          .where('agentId', isEqualTo: uid)
-          .orderBy('createdAt', descending: true)
-          .snapshots()
-          .map(_fromSnapshot);
+      await for (final snap
+          in collection.where('agentId', isEqualTo: uid).snapshots()) {
+        yield _sortedNewestFirst(_fromSnapshot(snap));
+      }
     } catch (_) {
       yield const <Listing>[];
     }
+  }
+
+  /// Newest first. The queries above carry no orderBy (no
+  /// composite index exists for them), so ordering happens here
+  /// in memory — an agent's own listings are few and the public
+  /// list is small.
+  List<Listing> _sortedNewestFirst(List<Listing> listings) {
+    final sorted = List<Listing>.of(listings);
+    sorted.sort((a, b) => b.createdAt.compareTo(a.createdAt));
+    return sorted;
   }
 
   /// Creates a listing. The rules require an approved agent — or

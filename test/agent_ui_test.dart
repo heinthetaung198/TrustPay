@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:cloud_firestore/cloud_firestore.dart' hide Order;
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -15,6 +16,7 @@ import 'package:trustpay/screens/marketplace_screen.dart';
 import 'package:trustpay/screens/profile_screen.dart';
 import 'package:trustpay/services/applications_service.dart';
 import 'package:trustpay/services/auth_service.dart';
+import 'package:trustpay/services/listings_service.dart';
 import 'package:trustpay/services/listings_store.dart';
 import 'package:trustpay/services/orders_service.dart';
 import 'package:trustpay/widgets.dart';
@@ -143,7 +145,7 @@ const _l10n = L10n(false);
 Widget _wrap(Widget child,
     {FakeAuthService? auth,
     FakeApplicationsService? apps,
-    FakeListingsStore? listings,
+    ListingsStore? listings,
     FakeOrdersService? orders}) {
   return MultiProvider(
     providers: [
@@ -574,4 +576,168 @@ void main() {
       expect(listings.added.single.buyPrice, 5253);
     });
   });
+
+  group('AgentDashboardScreen My Listings load', () {
+    // Regression tests for the 2026-12-06 bug: the My Listings
+    // query needed a composite index that never existed, and the
+    // error reached the UI as "Something went wrong" on every
+    // view. These pump the real dashboard over a real
+    // ListingsStore backed by a fake Firestore.
+    final createdAt = DateTime.utc(2026, 12, 6, 12, 0, 0);
+    Listing listing({
+      required String id,
+      required String currency,
+      required double sell,
+      required double buy,
+      required DateTime createdAt,
+    }) =>
+        Listing(
+          id: id,
+          agentId: 'agent-uid',
+          agentName: 'Test Agent',
+          currency: currency,
+          sellPrice: sell,
+          buyPrice: buy,
+          minAmount: 10,
+          maxAmount: 1000,
+          createdAt: createdAt,
+        );
+
+    testWidgets('a failing My Listings query shows the empty state, '
+        'not the error', (tester) async {
+      final store = ListingsStore(
+        service: ListingsService(
+          firestore: _FakeListingsFirestore(
+            error: Exception('The query requires an index.'),
+          ),
+        ),
+      );
+      addTearDown(store.dispose);
+      await _pump(
+          tester,
+          _wrap(AgentDashboardScreen(l10n: _l10n),
+              auth: FakeAuthService(signedIn: true, role: 'agent'),
+              listings: store,
+              orders: FakeOrdersService()));
+      expect(find.text(_l10n('noMyListings')), findsOneWidget);
+      expect(find.text(_l10n('somethingWentWrong')), findsNothing);
+    });
+
+    testWidgets('listings show newest-first', (tester) async {
+      final older = listing(
+          id: 'listing-old',
+          currency: 'USD',
+          sell: 5348,
+          buy: 5231,
+          createdAt: createdAt);
+      final newer = listing(
+          id: 'listing-new',
+          currency: 'THB',
+          sell: 630,
+          buy: 640,
+          createdAt: createdAt.add(const Duration(hours: 2)));
+      final store = ListingsStore(
+        service: ListingsService(
+          firestore: _FakeListingsFirestore(listings: [older, newer]),
+        ),
+      );
+      addTearDown(store.dispose);
+      await _pump(
+          tester,
+          _wrap(AgentDashboardScreen(l10n: _l10n),
+              auth: FakeAuthService(signedIn: true, role: 'agent'),
+              listings: store,
+              orders: FakeOrdersService()));
+      final newerTop = tester.getTopLeft(
+          find.byKey(const ValueKey('myListing_listing-new'))).dy;
+      final olderTop = tester.getTopLeft(
+          find.byKey(const ValueKey('myListing_listing-old'))).dy;
+      expect(newerTop, lessThan(olderTop));
+    });
+  });
+}
+
+// Fakes for the My Listings load tests. The fake query serves a
+// canned snapshot (or a canned error) and throws a StateError if
+// orderBy is ever called — the service must never call it, because
+// no composite index exists for (agentId, createdAt) or
+// (active, createdAt) in the monad project.
+// ignore: subtype_of_sealed_class
+class _FakeListingsDoc extends Fake
+    implements QueryDocumentSnapshot<Map<String, dynamic>> {
+  _FakeListingsDoc(this._listing);
+  final Listing _listing;
+  @override
+  String get id => _listing.id;
+  @override
+  Map<String, dynamic> data() => _listing.toMap();
+}
+
+// ignore: subtype_of_sealed_class
+class _FakeListingsSnapshot extends Fake
+    implements QuerySnapshot<Map<String, dynamic>> {
+  _FakeListingsSnapshot(this._listings);
+  final List<Listing> _listings;
+  @override
+  List<QueryDocumentSnapshot<Map<String, dynamic>>> get docs =>
+      _listings.map(_FakeListingsDoc.new).toList();
+}
+
+// ignore: subtype_of_sealed_class
+class _FakeListingsQuery extends Fake
+    implements CollectionReference<Map<String, dynamic>> {
+  _FakeListingsQuery({List<Listing>? listings, Object? error})
+      : _listings = listings ?? const [],
+        _error = error;
+
+  final List<Listing> _listings;
+  final Object? _error;
+
+  @override
+  Query<Map<String, dynamic>> where(
+    Object field, {
+    Object? isEqualTo,
+    Object? isNotEqualTo,
+    Object? isLessThan,
+    Object? isLessThanOrEqualTo,
+    Object? isGreaterThan,
+    Object? isGreaterThanOrEqualTo,
+    Object? arrayContains,
+    Iterable<Object?>? arrayContainsAny,
+    Iterable<Object?>? whereIn,
+    Iterable<Object?>? whereNotIn,
+    bool? isNull,
+  }) {
+    return this;
+  }
+
+  @override
+  Query<Map<String, dynamic>> orderBy(Object field,
+      {bool descending = false}) {
+    throw StateError(
+        'orderBy must not be called — no composite index exists for '
+        'this query');
+  }
+
+  @override
+  Stream<QuerySnapshot<Map<String, dynamic>>> snapshots({
+    bool includeMetadataChanges = false,
+    ListenSource source = ListenSource.defaultSource,
+  }) {
+    if (_error != null) {
+      return Stream<QuerySnapshot<Map<String, dynamic>>>.error(_error);
+    }
+    return Stream.value(_FakeListingsSnapshot(_listings));
+  }
+}
+
+class _FakeListingsFirestore extends Fake implements FirebaseFirestore {
+  _FakeListingsFirestore({List<Listing>? listings, Object? error})
+      : query = _FakeListingsQuery(listings: listings, error: error);
+
+  final _FakeListingsQuery query;
+
+  @override
+  CollectionReference<Map<String, dynamic>> collection(String path) =>
+      query;
 }

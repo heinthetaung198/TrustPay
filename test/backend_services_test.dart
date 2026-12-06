@@ -448,6 +448,78 @@ void main() {
     });
   });
 
+  group('My Listings query (no composite index)', () {
+    // Regression test for the 2026-12-06 Agent Dashboard bug: the
+    // old query (agentId == uid + orderBy createdAt desc) needed a
+    // composite index (agentId, createdAt) that never existed in
+    // the monad project, so Firestore rejected it on every view —
+    // and try/catch around yield* does NOT catch stream errors
+    // (proven by a probe test), so the error reached the
+    // StreamBuilder and the dashboard showed "Something went
+    // wrong". The fix: single-filter query + in-memory sort +
+    // await-for degradation. The fake query below throws if
+    // orderBy is ever called, so a regression fails loudly.
+    Listing olderListing() => usdListing().copyWith(
+          id: 'listing-old',
+          createdAt: createdAt,
+        );
+    Listing newerListing() => usdListing().copyWith(
+          id: 'listing-new',
+          currency: 'THB',
+          sellPrice: 630,
+          buyPrice: 640,
+          createdAt: createdAt.add(const Duration(hours: 2)),
+        );
+
+    test('watchMyListings returns listings newest-first without '
+        'calling orderBy', () async {
+      final fakeFirestore = _FakeListingsFirestore(
+        listings: [olderListing(), newerListing()],
+      );
+      final service = ListingsService(firestore: fakeFirestore);
+      // Docs arrive oldest-first in the snapshot; the service must
+      // sort newest-first. If it called orderBy, the fake throws.
+      final first = await service.watchMyListings('agent-uid').first;
+      expect(first.map((l) => l.id), ['listing-new', 'listing-old']);
+      expect(fakeFirestore.query.whereFields, ['agentId']);
+    });
+
+    test('watchMyListings degrades to an empty list (not a stream '
+        'error) when the query fails', () async {
+      final service = ListingsService(
+        firestore: _FakeListingsFirestore(
+          error: Exception('The query requires an index.'),
+        ),
+      );
+      // Before the fix this stream emitted the error and the
+      // dashboard showed "Something went wrong" on every view.
+      final first = await service.watchMyListings('agent-uid').first;
+      expect(first, isEmpty);
+    });
+
+    test('watchPublicListings returns listings newest-first without '
+        'calling orderBy', () async {
+      final fakeFirestore = _FakeListingsFirestore(
+        listings: [olderListing(), newerListing()],
+      );
+      final service = ListingsService(firestore: fakeFirestore);
+      final first = await service.watchPublicListings().first;
+      expect(first.map((l) => l.id), ['listing-new', 'listing-old']);
+      expect(fakeFirestore.query.whereFields, ['active']);
+    });
+
+    test('watchPublicListings degrades to an empty list when the '
+        'query fails', () async {
+      final service = ListingsService(
+        firestore: _FakeListingsFirestore(
+          error: Exception('The query requires an index.'),
+        ),
+      );
+      final first = await service.watchPublicListings().first;
+      expect(first, isEmpty);
+    });
+  });
+
   group('ListingsStore (fake-backed)', () {
     test('shows injected listings and posts locally without Firebase',
         () async {
@@ -676,4 +748,94 @@ class _FakeFirestore extends Fake implements FirebaseFirestore {
   @override
   CollectionReference<Map<String, dynamic>> collection(String path) =>
       _FakeCollection(docRef);
+}
+
+// Fakes for the My Listings query tests. The fake query serves a
+// canned snapshot (or a canned error) and throws a StateError if
+// orderBy is ever called — the service must never call it, because
+// no composite index exists for (agentId, createdAt) or
+// (active, createdAt) in the monad project.
+// ignore: subtype_of_sealed_class
+class _FakeListingsDoc extends Fake
+    implements QueryDocumentSnapshot<Map<String, dynamic>> {
+  _FakeListingsDoc(this._listing);
+  final Listing _listing;
+  @override
+  String get id => _listing.id;
+  @override
+  Map<String, dynamic> data() => _listing.toMap();
+}
+
+// ignore: subtype_of_sealed_class
+class _FakeListingsSnapshot extends Fake
+    implements QuerySnapshot<Map<String, dynamic>> {
+  _FakeListingsSnapshot(this._listings);
+  final List<Listing> _listings;
+  @override
+  List<QueryDocumentSnapshot<Map<String, dynamic>>> get docs =>
+      _listings.map(_FakeListingsDoc.new).toList();
+}
+
+// ignore: subtype_of_sealed_class
+class _FakeListingsQuery extends Fake
+    implements CollectionReference<Map<String, dynamic>> {
+  _FakeListingsQuery({List<Listing>? listings, Object? error})
+      : _listings = listings ?? const [],
+        _error = error;
+
+  final List<Listing> _listings;
+  final Object? _error;
+
+  /// The fields the service filtered on — proves the query still
+  /// carries the filter the rules can prove (agentId / active).
+  final List<Object> whereFields = [];
+
+  @override
+  Query<Map<String, dynamic>> where(
+    Object field, {
+    Object? isEqualTo,
+    Object? isNotEqualTo,
+    Object? isLessThan,
+    Object? isLessThanOrEqualTo,
+    Object? isGreaterThan,
+    Object? isGreaterThanOrEqualTo,
+    Object? arrayContains,
+    Iterable<Object?>? arrayContainsAny,
+    Iterable<Object?>? whereIn,
+    Iterable<Object?>? whereNotIn,
+    bool? isNull,
+  }) {
+    whereFields.add(field);
+    return this;
+  }
+
+  @override
+  Query<Map<String, dynamic>> orderBy(Object field,
+      {bool descending = false}) {
+    throw StateError(
+        'orderBy must not be called — no composite index exists for '
+        'this query');
+  }
+
+  @override
+  Stream<QuerySnapshot<Map<String, dynamic>>> snapshots({
+    bool includeMetadataChanges = false,
+    ListenSource source = ListenSource.defaultSource,
+  }) {
+    if (_error != null) {
+      return Stream<QuerySnapshot<Map<String, dynamic>>>.error(_error);
+    }
+    return Stream.value(_FakeListingsSnapshot(_listings));
+  }
+}
+
+class _FakeListingsFirestore extends Fake implements FirebaseFirestore {
+  _FakeListingsFirestore({List<Listing>? listings, Object? error})
+      : query = _FakeListingsQuery(listings: listings, error: error);
+
+  final _FakeListingsQuery query;
+
+  @override
+  CollectionReference<Map<String, dynamic>> collection(String path) =>
+      query;
 }

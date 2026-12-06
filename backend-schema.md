@@ -266,17 +266,37 @@ contains a console link that creates the exact index — see §4.3).
 
 | # | Collection | Fields | Used by |
 |---|---|---|---|
-| 1 | `listings` | `currency` ASC, `active` ASC, `createdAt` DESC | Public Marketplace: one currency at a time, active only, newest first. |
+| 1 | `listings` | `currency` ASC, `active` ASC, `createdAt` DESC | UNUSED since 2026-12-06 (see note below). Harmless to leave in the console; delete it only if tidying indexes. |
 | 2 | `orders` | `buyerId` ASC, `createdAt` DESC | "My orders" list for the buyer. |
 | 3 | `orders` | `agentId` ASC, `createdAt` DESC | Incoming orders in the Agent Dashboard. |
 | 4 | `agentApplications` | `status` ASC, `createdAt` DESC | Admin panel queue (pending applications first/oldest). |
 | 5 | `chats/{orderId}/messages` | `createdAt` ASC | Chat history, oldest first. Single-field — Firestore creates single-field indexes automatically, so this one normally needs no manual step; listed here so a failure is recognised, not a mystery. |
 
-Note: index 1 also serves the agent dashboard's own-listings
-query if that query filters `agentId` + orders by `createdAt`
-(`agentId` ASC, `createdAt` DESC — add it if the dashboard query
-uses it; the console-link flow in §4.3 creates whatever is
-missing on demand).
+Note (2026-12-06 — the My Listings bug): the listings queries
+use NO orderBy and NO composite index. The public Marketplace
+query is a single filter (`active == true`, currency is filtered
+in memory by the screen) and the dashboard's own-listings query
+is a single filter (`agentId == uid`); both are served by the
+automatic single-field indexes, and newest-first order is
+applied in memory in `ListingsService`. Index 1 above
+(`currency`, `active`, `createdAt`) does NOT serve either query
+— a composite index only matches when the query constrains its
+leading fields, and neither query constrains `currency`. The
+old note claiming index 1 "also serves" the dashboard query was
+wrong: the dashboard query (`agentId` + `createdAt` orderBy)
+needed an (agentId, createdAt) index that never existed, so
+Firestore rejected it on every view and the dashboard showed
+"Something went wrong". The code-only fix (drop orderBy, sort
+in memory) removes the need for any listings composite index.
+A second defect compounded it: try/catch around `yield*` does
+NOT catch stream errors in Dart (verified by a probe test), so
+the old "degrade to empty list" catch never fired and the error
+reached the UI. The listings streams now use await-for +
+try/catch, which does catch stream errors. The same
+yield* + try/catch pattern still exists in the orders, chat
+and applications services — their indexes exist, so they do
+not fail today, but their degrade-to-empty safety net is
+equally dead; harden them the same way if they are ever touched.
 
 ---
 
