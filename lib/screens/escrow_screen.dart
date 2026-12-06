@@ -55,7 +55,8 @@ class _EscrowScreenState extends State<EscrowScreen> {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.order?.listing.id != widget.order?.listing.id ||
         oldWidget.order?.direction != widget.order?.direction ||
-        oldWidget.order?.amount != widget.order?.amount) {
+        oldWidget.order?.amount != widget.order?.amount ||
+        oldWidget.order?.payMmk != widget.order?.payMmk) {
       _resetForOrder();
     }
   }
@@ -66,8 +67,14 @@ class _EscrowScreenState extends State<EscrowScreen> {
     _notifyTimer?.cancel();
     _userMessages.clear();
     final order = _order;
-    _amountController.text =
-        order == null ? '' : formatForeign(order.amount);
+    // Buy: the amount field is the MMK pay; Sell: the foreign
+    // amount. The totals always come from the effective order
+    // below, so the card and this screen agree exactly.
+    _amountController.text = order == null
+        ? ''
+        : order.direction == 'buy'
+            ? formatMmk(order.payMmk ?? order.totalMmkValue)
+            : formatForeign(order.amount);
   }
 
   @override
@@ -78,27 +85,78 @@ class _EscrowScreenState extends State<EscrowScreen> {
     super.dispose();
   }
 
-  /// Amount clamped to the listing's [min, max] range.
-  double get _amount {
-    final order = _order;
-    if (order == null) return 0;
+  /// MMK per 1 unit of foreign currency at the agent's SELL price
+  /// (what a buyer pays per unit).
+  double get _buyUnitMmk {
+    final order = _order!;
+    return mmkPerUnit(order.listing.currency, order.listing.sellPrice);
+  }
+
+  /// Buy pay range in MMK, converted from the listing's foreign
+  /// min/max (same conversion as the order card).
+  int get _minPayMmk =>
+      (_order!.listing.minAmount * _buyUnitMmk * 1.01).ceil();
+  int get _maxPayMmk =>
+      (_order!.listing.maxAmount * _buyUnitMmk * 1.01).floor();
+
+  /// Buy: the typed MMK pay, clamped to [min, max] MMK.
+  /// Sell: the typed foreign amount, clamped to [min, max].
+  int get _payMmk {
+    final order = _order!;
+    final text =
+        _amountController.text.replaceAll(RegExp(r'[, ]'), '').trim();
+    final parsed = int.tryParse(text) ?? double.tryParse(text)?.round();
+    if (parsed == null) return order.payMmk ?? order.totalMmkValue;
+    return parsed.clamp(_minPayMmk, _maxPayMmk);
+  }
+
+  double get _sellAmount {
+    final order = _order!;
     final parsed = double.tryParse(_amountController.text.trim());
     if (parsed == null) return order.amount;
     return parsed.clamp(
         order.listing.minAmount, order.listing.maxAmount);
   }
 
-  int _feeMmk() => _order!.feeMmk(_amount);
-  int _totalMmk() => _order!.totalMmk(_amount);
+  /// The order for the currently typed amount: Buy rebuilds from
+  /// the MMK pay, Sell from the foreign amount. All money shown
+  /// here comes from this order, so it matches the order card
+  /// exactly (pay, fee, receive).
+  Order get _effectiveOrder {
+    final o = _order!;
+    if (o.direction == 'buy') {
+      final pay = _payMmk;
+      final exchange = (pay / 1.01).round();
+      return Order(
+        listing: o.listing,
+        direction: 'buy',
+        amount: exchange / o.unitMmk,
+        payMmk: pay,
+      );
+    }
+    return Order(
+      listing: o.listing,
+      direction: 'sell',
+      amount: _sellAmount,
+    );
+  }
+
+  int _feeMmk() => _effectiveOrder.feeMmkValue;
+  int _totalMmk() => _effectiveOrder.totalMmkValue;
 
   String _summaryLine(CurrencyRate rate) {
-    final order = _order!;
+    final order = _effectiveOrder;
     final l10n = widget.l10n;
     final dir = order.direction == 'buy' ? l10n('buy') : l10n('sell');
-    return '${l10n('orderSummary')}: $dir ${formatForeign(_amount)} '
+    // Buy shows the foreign the user receives; Sell the foreign
+    // the user sells.
+    final amountText = order.direction == 'buy'
+        ? formatForeign(order.receiveForeign)
+        : formatForeign(order.amount);
+    return '${l10n('orderSummary')}: $dir $amountText '
         '${order.listing.currency} • '
         '${order.rateText(rate)} • '
-        '${l10n('total')} ${formatMmk(_totalMmk())} MMK';
+        '${l10n('total')} ${formatMmk(order.totalMmkValue)} MMK';
   }
 
   void _sendMessage() {
@@ -462,6 +520,9 @@ class _EscrowScreenState extends State<EscrowScreen> {
   Widget _escrowCard(Order order, CurrencyRate rate, L10n l10n) {
     final listing = order.listing;
     final isBuy = order.direction == 'buy';
+    // Money always comes from the effective order (typed amount),
+    // so this card matches the order card exactly.
+    final effective = _effectiveOrder;
     return Card(
       margin: const EdgeInsets.fromLTRB(16, 8, 16, 4),
       elevation: 0,
@@ -492,7 +553,8 @@ class _EscrowScreenState extends State<EscrowScreen> {
             ),
             Row(
               children: [
-                Text(l10n('amount'),
+                Text(
+                    isBuy ? l10n('payAmountMmk') : l10n('amount'),
                     style: const TextStyle(
                         fontSize: 13,
                         color: TpColors.muted,
@@ -503,8 +565,10 @@ class _EscrowScreenState extends State<EscrowScreen> {
                   child: TextField(
                     key: const ValueKey('escrowAmountField'),
                     controller: _amountController,
-                    keyboardType: const TextInputType.numberWithOptions(
-                        decimal: true),
+                    keyboardType: isBuy
+                        ? TextInputType.number
+                        : const TextInputType.numberWithOptions(
+                            decimal: true),
                     textAlign: TextAlign.end,
                     style: const TextStyle(
                         fontSize: 13.5, fontWeight: FontWeight.w700),
@@ -512,14 +576,16 @@ class _EscrowScreenState extends State<EscrowScreen> {
                       isDense: true,
                       contentPadding: const EdgeInsets.symmetric(
                           horizontal: 8, vertical: 6),
-                      suffixText: listing.currency,
+                      suffixText: isBuy ? 'MMK' : listing.currency,
                       border: const OutlineInputBorder(),
                     ),
                     onChanged: (_) => setState(() {}),
                     onEditingComplete: () {
                       // Rewrite the field to the clamped amount.
                       setState(() {
-                        _amountController.text = formatForeign(_amount);
+                        _amountController.text = isBuy
+                            ? formatMmk(_payMmk)
+                            : formatForeign(_sellAmount);
                       });
                     },
                   ),
@@ -528,8 +594,11 @@ class _EscrowScreenState extends State<EscrowScreen> {
             ),
             const SizedBox(height: 6),
             Text(
-              '${formatForeign(listing.minAmount)} – '
-              '${formatForeign(listing.maxAmount)} ${listing.currency}',
+              isBuy
+                  ? l10n.mmkRange(
+                      formatMmk(_minPayMmk), formatMmk(_maxPayMmk))
+                  : '${formatForeign(listing.minAmount)} – '
+                      '${formatForeign(listing.maxAmount)} ${listing.currency}',
               style: const TextStyle(
                   fontSize: 11,
                   color: TpColors.muted,
@@ -537,6 +606,13 @@ class _EscrowScreenState extends State<EscrowScreen> {
             ),
             const SizedBox(height: 6),
             _moneyRow(l10n('fee'), '1%', '${formatMmk(_feeMmk())} MMK'),
+            if (isBuy)
+              _moneyRow(
+                l10n('youReceive'),
+                '≈ ${formatMmk(effective.exchangeMmk)} MMK',
+                '${formatForeign(effective.receiveForeign)} '
+                '${listing.currency}',
+              ),
             const Divider(height: 16),
             _moneyRow(
               l10n('total'),

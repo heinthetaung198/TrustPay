@@ -94,15 +94,25 @@ class Listing {
 /// Money is computed from the agent's STORED prices, so totals are
 /// fixed when the order is placed — the reference rate never moves
 /// them.
+///
+/// For BUY the user types the MMK they want to PAY ([payMmk]):
+/// the fee is 1% of the pay, so the MMK actually exchanged is
+/// pay / 1.01 and the user receives that worth of foreign
+/// currency. [amount] is the foreign amount derived from the pay
+/// (exchange / rate) — it is what the escrow summary shows.
+/// For SELL the user types the foreign [amount] and the MMK
+/// figures are computed from it as before (base - 1% fee).
 class Order {
   final Listing listing;
   final String direction; // 'buy' | 'sell'
   final double amount; // foreign currency
+  final int? payMmk; // Buy only: MMK the user pays
 
   const Order({
     required this.listing,
     required this.direction,
     required this.amount,
+    this.payMmk,
   });
 
   /// The agent's stored price for this direction: buyers pay the
@@ -113,16 +123,29 @@ class Order {
   /// MMK per 1 unit of foreign currency at the stored price.
   double get unitMmk => mmkPerUnit(listing.currency, effectiveDisplay);
 
-  /// MMK value of [amount] before the fee.
-  int baseMmk(double amount) => (amount * unitMmk).round();
+  /// MMK actually exchanged: Buy = pay / 1.01 (fee stripped out);
+  /// Sell = amount x rate.
+  int get exchangeMmk => (direction == 'buy' && payMmk != null)
+      ? (payMmk! / 1.01).round()
+      : (amount * unitMmk).round();
 
-  /// TrustPay's 1% escrow fee on the base value.
-  int feeMmk(double amount) => (baseMmk(amount) * 0.01).round();
+  /// TrustPay's 1% escrow fee on the exchange value. Buy: whatever
+  /// of the pay is left after the exchange (pay - exchange), so
+  /// pay = exchange + fee exactly. Sell: 1% of the base value.
+  int get feeMmkValue => (direction == 'buy' && payMmk != null)
+      ? payMmk! - exchangeMmk
+      : (exchangeMmk * 0.01).round();
 
-  /// Buy: user pays base + fee. Sell: user receives base - fee.
-  int totalMmk(double amount) => direction == 'buy'
-      ? baseMmk(amount) + feeMmk(amount)
-      : baseMmk(amount) - feeMmk(amount);
+  /// Total MMK the user pays (Buy = the pay itself) or receives
+  /// (Sell = base - fee).
+  int get totalMmkValue => direction == 'buy'
+      ? (payMmk ?? exchangeMmk + feeMmkValue)
+      : exchangeMmk - feeMmkValue;
+
+  /// Foreign the user receives (Buy) — the exchanged MMK at the
+  /// agent's sell price; the amount sold (Sell).
+  double get receiveForeign =>
+      direction == 'buy' ? exchangeMmk / unitMmk : amount;
 
   /// "1 USD = 5,359 MMK" style text for the stored price.
   /// [rate] is only used for formatting (base label, decimals).

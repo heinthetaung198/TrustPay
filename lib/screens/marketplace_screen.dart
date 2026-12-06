@@ -297,10 +297,15 @@ class _MarketplaceScreenState extends State<MarketplaceScreen> {
               const SizedBox(height: 8),
               Row(
                 children: [
-                  Flexible(
+                  // The price takes the FULL remaining width. The old
+                  // Flexible + Spacer split gave it only half, so
+                  // THB's "100,000 MMK = ฿630" clipped to
+                  // "100,000 MMK = ฿6…" on the Sell tab (Gary's
+                  // report). No ellipsis — a value wraps instead of
+                  // being cut mid-digit.
+                  Expanded(
                     child: Text(
                       effectiveText,
-                      overflow: TextOverflow.ellipsis,
                       style: const TextStyle(
                         fontSize: 15,
                         fontWeight: FontWeight.w800,
@@ -309,7 +314,7 @@ class _MarketplaceScreenState extends State<MarketplaceScreen> {
                       ),
                     ),
                   ),
-                  const Spacer(),
+                  const SizedBox(width: 8),
                   Container(
                     padding: const EdgeInsets.symmetric(
                         horizontal: 8, vertical: 3),
@@ -365,7 +370,11 @@ class _OrderSheet extends StatefulWidget {
 }
 
 class _OrderSheetState extends State<_OrderSheet> {
+  // Sell uses the foreign-amount field; Buy uses the MMK-pay
+  // field (the user types the MMK they want to spend, and the
+  // foreign they receive is computed from it).
   late final TextEditingController _amountController;
+  late final TextEditingController _payController;
 
   L10n get l10n => widget.l10n;
   Listing get _listing => widget.listing;
@@ -376,26 +385,80 @@ class _OrderSheetState extends State<_OrderSheet> {
     super.initState();
     _amountController =
         TextEditingController(text: formatForeign(_listing.minAmount));
+    _payController =
+        TextEditingController(text: formatMmk(_minPayMmk));
   }
 
   @override
   void dispose() {
     _amountController.dispose();
+    _payController.dispose();
     super.dispose();
   }
 
-  /// Amount clamped to the listing's [min, max] range.
+  /// MMK per 1 unit of foreign currency at the agent's SELL price
+  /// (what a buyer pays per unit).
+  double get _buyUnitMmk =>
+      mmkPerUnit(_listing.currency, _listing.sellPrice);
+
+  /// Buy pay range in MMK, converted from the listing's foreign
+  /// min/max: the pay must buy at least minForeign and at most
+  /// maxForeign worth (pay / 1.01 / rate).
+  int get _minPayMmk =>
+      (_listing.minAmount * _buyUnitMmk * 1.01).ceil();
+  int get _maxPayMmk =>
+      (_listing.maxAmount * _buyUnitMmk * 1.01).floor();
+
+  /// The typed MMK pay, or null when the field is not a number.
+  /// Commas from the formatted display are stripped first.
+  int? get _payParsed {
+    final text = _payController.text.replaceAll(RegExp(r'[, ]'), '').trim();
+    if (text.isEmpty) return null;
+    final parsed = double.tryParse(text);
+    if (parsed == null) return null;
+    return parsed.round();
+  }
+
+  /// Buy pay validation: a number inside [min, max] MMK.
+  String? get _payError {
+    final pay = _payParsed;
+    if (pay == null) return l10n('enterNumber');
+    if (pay < _minPayMmk || pay > _maxPayMmk) {
+      return l10n.payRangeError(
+          formatMmk(_minPayMmk), formatMmk(_maxPayMmk));
+    }
+    return null;
+  }
+
+  /// Amount clamped to the listing's [min, max] range (Sell only).
   double get _amount {
     final parsed = double.tryParse(_amountController.text.trim());
     if (parsed == null) return _listing.minAmount;
     return parsed.clamp(_listing.minAmount, _listing.maxAmount);
   }
 
-  Order get _order => Order(
+  /// The order for the typed values. Buy carries the MMK pay
+  /// (the foreign amount is derived from it: pay / 1.01 / rate),
+  /// so the card and the escrow screen show the same numbers.
+  /// An unparseable pay falls back to the minimum for display;
+  /// the confirm button stays disabled until it is valid.
+  Order get _order {
+    if (_isBuy) {
+      final pay = _payParsed ?? _minPayMmk;
+      final exchange = (pay / 1.01).round();
+      return Order(
         listing: _listing,
-        direction: widget.direction,
-        amount: _amount,
+        direction: 'buy',
+        amount: exchange / _buyUnitMmk,
+        payMmk: pay,
       );
+    }
+    return Order(
+      listing: _listing,
+      direction: 'sell',
+      amount: _amount,
+    );
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -403,9 +466,6 @@ class _OrderSheetState extends State<_OrderSheet> {
         context.watch<RatesStore>().rateFor(_listing.currency);
     if (rate == null) return const SizedBox.shrink();
     final order = _order;
-    final base = order.baseMmk(_amount);
-    final fee = order.feeMmk(_amount);
-    final total = order.totalMmk(_amount);
     final dirColor = _isBuy ? TpColors.green : TpColors.red;
     return Padding(
       padding: EdgeInsets.only(
@@ -473,69 +533,61 @@ class _OrderSheetState extends State<_OrderSheet> {
             ),
           ),
           const SizedBox(height: 12),
-          Row(
-            children: [
-              Text(l10n('amount'),
-                  style: const TextStyle(
-                      fontSize: 13,
-                      color: TpColors.muted,
-                      height: kMyLineHeight)),
-              const Spacer(),
-              SizedBox(
-                width: 150,
-                child: TextField(
-                  key: const ValueKey('orderAmountField'),
-                  controller: _amountController,
-                  keyboardType:
-                      const TextInputType.numberWithOptions(decimal: true),
-                  textAlign: TextAlign.end,
-                  style: const TextStyle(
-                      fontSize: 14, fontWeight: FontWeight.w700),
-                  decoration: InputDecoration(
-                    isDense: true,
-                    contentPadding: const EdgeInsets.symmetric(
-                        horizontal: 8, vertical: 8),
-                    suffixText: _listing.currency,
-                    border: const OutlineInputBorder(),
-                  ),
-                  onChanged: (_) => setState(() {}),
-                  onEditingComplete: () {
-                    setState(() {
-                      _amountController.text = formatForeign(_amount);
-                    });
-                  },
-                ),
-              ),
+          if (_isBuy) ...[
+            ..._buyInput(),
+            const SizedBox(height: 12),
+            _moneyRow(
+              l10n('youPay'),
+              '${formatMmk(order.payMmk ?? order.totalMmkValue)} MMK',
+            ),
+            _moneyRow(
+              l10n('exchangeValue'),
+              '${formatMmk(order.exchangeMmk)} MMK',
+            ),
+            _moneyRow(
+              l10n('fee'),
+              '${formatMmk(order.feeMmkValue)} MMK',
+            ),
+            const Divider(height: 16),
+            _moneyRow(
+              l10n('youReceive'),
+              '${formatForeign(order.receiveForeign)} ${_listing.currency} '
+              '(${l10n.worthMmk(formatMmk(order.exchangeMmk))})',
+              bold: true,
+            ),
+            if (_payError == null) ...[
+              const SizedBox(height: 10),
+              _grossUpHint(order),
             ],
-          ),
-          const SizedBox(height: 4),
-          Text(
-            '${formatForeign(_listing.minAmount)} – '
-            '${formatForeign(_listing.maxAmount)} ${_listing.currency}',
-            style: const TextStyle(
-                fontSize: 11,
-                color: TpColors.muted,
-                height: kMyLineHeight),
-          ),
-          const SizedBox(height: 12),
-          _moneyRow(
-            _isBuy ? l10n('youPay') : l10n('youReceive'),
-            '${formatMmk(base)} MMK',
-          ),
-          _moneyRow(l10n('fee'), '${formatMmk(fee)} MMK'),
-          const Divider(height: 16),
-          _moneyRow(
-            l10n('total'),
-            '${formatMmk(total)} MMK',
-            bold: true,
-          ),
+          ] else ...[
+            ..._sellInput(),
+            const SizedBox(height: 12),
+            _moneyRow(
+              l10n('youReceive'),
+              '${formatMmk(order.exchangeMmk)} MMK',
+            ),
+            _moneyRow(
+              l10n('fee'),
+              '${formatMmk(order.feeMmkValue)} MMK',
+            ),
+            const Divider(height: 16),
+            _moneyRow(
+              l10n('total'),
+              '${formatMmk(order.totalMmkValue)} MMK',
+              bold: true,
+            ),
+          ],
           const SizedBox(height: 16),
           SizedBox(
             width: double.infinity,
             height: 44,
             child: ElevatedButton(
               key: const ValueKey('orderConfirmButton'),
-              onPressed: () => Navigator.of(context).pop(order),
+              // Buy: disabled while the MMK pay is out of range
+              // (or not a number) — the error is shown above.
+              onPressed: _isBuy && _payError != null
+                  ? null
+                  : () => Navigator.of(context).pop(order),
               style: ElevatedButton.styleFrom(
                 backgroundColor: dirColor,
                 foregroundColor: Colors.white,
@@ -567,6 +619,151 @@ class _OrderSheetState extends State<_OrderSheet> {
     );
   }
 
+  /// Buy input: the MMK the user wants to PAY. Buy means buying
+  /// foreign currency, so the box takes MMK — the user no longer
+  /// has to convert their MMK into foreign in their head. The
+  /// range under it is the listing's foreign min/max converted
+  /// to MMK; an out-of-range value shows an error and disables
+  /// the confirm button.
+  List<Widget> _buyInput() {
+    return [
+      Row(
+        children: [
+          Text(l10n('payAmountMmk'),
+              style: const TextStyle(
+                  fontSize: 13,
+                  color: TpColors.muted,
+                  height: kMyLineHeight)),
+          const Spacer(),
+          SizedBox(
+            width: 150,
+            child: TextField(
+              key: const ValueKey('orderPayMmkField'),
+              controller: _payController,
+              keyboardType: TextInputType.number,
+              textAlign: TextAlign.end,
+              style: const TextStyle(
+                  fontSize: 14, fontWeight: FontWeight.w700),
+              decoration: const InputDecoration(
+                isDense: true,
+                contentPadding:
+                    EdgeInsets.symmetric(horizontal: 8, vertical: 8),
+                suffixText: 'MMK',
+                border: OutlineInputBorder(),
+              ),
+              onChanged: (_) => setState(() {}),
+              onEditingComplete: () {
+                setState(() {
+                  final pay = _payParsed;
+                  if (pay != null) _payController.text = formatMmk(pay);
+                });
+              },
+            ),
+          ),
+        ],
+      ),
+      const SizedBox(height: 4),
+      Text(
+        l10n.mmkRange(formatMmk(_minPayMmk), formatMmk(_maxPayMmk)),
+        style: const TextStyle(
+            fontSize: 11,
+            color: TpColors.muted,
+            height: kMyLineHeight),
+      ),
+      if (_payError != null) ...[
+        const SizedBox(height: 4),
+        Text(
+          _payError!,
+          style: const TextStyle(
+              fontSize: 12, color: TpColors.red, height: kMyLineHeight),
+        ),
+      ],
+    ];
+  }
+
+  /// Sell input: the foreign amount the user wants to sell
+  /// (the seller already holds the foreign currency).
+  List<Widget> _sellInput() {
+    return [
+      Row(
+        children: [
+          Text(l10n('amount'),
+              style: const TextStyle(
+                  fontSize: 13,
+                  color: TpColors.muted,
+                  height: kMyLineHeight)),
+          const Spacer(),
+          SizedBox(
+            width: 150,
+            child: TextField(
+              key: const ValueKey('orderAmountField'),
+              controller: _amountController,
+              keyboardType:
+                  const TextInputType.numberWithOptions(decimal: true),
+              textAlign: TextAlign.end,
+              style: const TextStyle(
+                  fontSize: 14, fontWeight: FontWeight.w700),
+              decoration: InputDecoration(
+                isDense: true,
+                contentPadding: const EdgeInsets.symmetric(
+                    horizontal: 8, vertical: 8),
+                suffixText: _listing.currency,
+                border: const OutlineInputBorder(),
+              ),
+              onChanged: (_) => setState(() {}),
+              onEditingComplete: () {
+                setState(() {
+                  _amountController.text = formatForeign(_amount);
+                });
+              },
+            ),
+          ),
+        ],
+      ),
+      const SizedBox(height: 4),
+      Text(
+        '${formatForeign(_listing.minAmount)} – '
+        '${formatForeign(_listing.maxAmount)} ${_listing.currency}',
+        style: const TextStyle(
+            fontSize: 11,
+            color: TpColors.muted,
+            height: kMyLineHeight),
+      ),
+    ];
+  }
+
+  /// Amber gross-up hint under the Buy breakdown: paying [pay]
+  /// MMK exchanges exactly that much, so to get a full [pay]
+  /// MMK worth the user must transfer pay x 1.01.
+  Widget _grossUpHint(Order order) {
+    final pay = order.payMmk ?? order.totalMmkValue;
+    final transfer = (pay * 1.01).round();
+    return Container(
+      padding: const EdgeInsets.all(10),
+      decoration: BoxDecoration(
+        color: TpColors.goldLight,
+        borderRadius: BorderRadius.circular(10),
+      ),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const Icon(Icons.warning_amber_outlined,
+              size: 16, color: TpColors.gold),
+          const SizedBox(width: 6),
+          Expanded(
+            child: Text(
+              l10n.grossUpHint(formatMmk(pay), formatMmk(transfer)),
+              style: const TextStyle(
+                  fontSize: 12.5,
+                  color: TpColors.text,
+                  height: kMyLineHeight),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
   Widget _moneyRow(String label, String value, {bool bold = false}) {
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: 3),
@@ -578,12 +775,19 @@ class _OrderSheetState extends State<_OrderSheet> {
                   color: bold ? TpColors.text : TpColors.muted,
                   fontWeight: bold ? FontWeight.w700 : FontWeight.w400,
                   height: kMyLineHeight)),
-          const Spacer(),
-          Text(value,
-              style: TextStyle(
-                  fontSize: 13.5,
-                  fontWeight: bold ? FontWeight.w800 : FontWeight.w600,
-                  height: kMyLineHeight)),
+          const SizedBox(width: 8),
+          // The value takes the remaining width and wraps instead
+          // of overflowing: the "You receive" line is long
+          // ("18.51 USD (≈ 99,010 MMK worth)") and must never
+          // clip or push the row off the screen.
+          Expanded(
+            child: Text(value,
+                textAlign: TextAlign.end,
+                style: TextStyle(
+                    fontSize: 13.5,
+                    fontWeight: bold ? FontWeight.w800 : FontWeight.w600,
+                    height: kMyLineHeight)),
+          ),
         ],
       ),
     );

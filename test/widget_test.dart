@@ -47,11 +47,13 @@ void main() {
   }
 
   /// Posts one USD agent listing with the agent's OWN prices
-  /// (sell 5,359 / buy 5,253, 10–1,000) and lands back on the
-  /// Marketplace. In tests the live rate fetch fails, so the demo
-  /// rates apply: USD buy ref 4,500, sell ref 4,480 — but the
-  /// listing's prices are the agent's own and ignore the reference.
-  Future<void> postTestListing(WidgetTester tester) async {
+  /// (default sell 5,359 / buy 5,253, 10–1,000) and lands back
+  /// on the Marketplace. In tests the live rate fetch fails, so
+  /// the demo rates apply: USD buy ref 4,500, sell ref 4,480 —
+  /// but the listing's prices are the agent's own and ignore
+  /// the reference.
+  Future<void> postTestListing(WidgetTester tester,
+      {String sell = '5359', String buy = '5253'}) async {
     await tester.tap(find.text('Marketplace'));
     await tester.pumpAndSettle();
     await tester.tap(find.byKey(const ValueKey('postListingButton')));
@@ -60,9 +62,9 @@ void main() {
         find.byKey(const ValueKey('agentNameField')), 'Test Agent');
     await tester.tap(find.widgetWithText(ChoiceChip, 'USD'));
     await tester.enterText(
-        find.byKey(const ValueKey('sellPriceField')), '5359');
+        find.byKey(const ValueKey('sellPriceField')), sell);
     await tester.enterText(
-        find.byKey(const ValueKey('buyPriceField')), '5253');
+        find.byKey(const ValueKey('buyPriceField')), buy);
     await tester.enterText(
         find.byKey(const ValueKey('minAmountField')), '10');
     await tester.enterText(
@@ -155,7 +157,8 @@ void main() {
     expect(find.text('1 USD = 5,253 MMK'), findsOneWidget);
   });
 
-  testWidgets('Order card math: Buy 10 USD = 53,590 + 536 fee = 54,126',
+  testWidgets(
+      'Buy order card with MMK input: pay 54,126 = 53,590 exchanged + 536 fee, receive 10 USD',
       (tester) async {
     await pumpApp(tester);
     await postTestListing(tester);
@@ -164,12 +167,88 @@ void main() {
     await tester.tap(find.text('Test Agent'));
     await tester.pumpAndSettle();
 
-    // Amount defaults to the listing's min (10 USD).
-    // 10 x 5,359 = 53,590 + 1% fee (536) = 54,126 MMK total.
-    expect(find.text('Buy USD'), findsOneWidget);
+    // The Buy input takes MMK and defaults to the minimum MMK:
+    // 10 USD x 5,359 x 1.01 = 54,125.9 -> 54,126 MMK.
+    expect(find.textContaining('Min 54,126 MMK'), findsOneWidget);
+    // Pay 54,126 -> 53,590 exchanged + 536 fee, receive 10 USD.
+    expect(find.text('54,126 MMK'), findsOneWidget);
     expect(find.text('53,590 MMK'), findsOneWidget);
     expect(find.text('536 MMK'), findsOneWidget);
-    expect(find.text('54,126 MMK'), findsOneWidget);
+    expect(find.textContaining('10 USD'), findsOneWidget);
+    expect(find.textContaining('Transfer 54,667 MMK'), findsOneWidget);
+  });
+
+  testWidgets(
+      'Buy order card with MMK input: pay 100,000 = 99,010 exchanged + 990 fee, receive 18.51 USD',
+      (tester) async {
+    await pumpApp(tester);
+    await postTestListing(tester, sell: '5348', buy: '5231');
+
+    await tester.tap(find.text('Test Agent'));
+    await tester.pumpAndSettle();
+
+    // Type the MMK Gary's example uses: 100,000 MMK to spend.
+    await tester.enterText(
+        find.byKey(const ValueKey('orderPayMmkField')), '100000');
+    await tester.pumpAndSettle();
+
+    // 100,000 / 1.01 = 99,009.9 -> 99,010 exchanged; fee is the
+    // 990 left over; 99,010 / 5,348 = 18.51 USD received.
+    expect(find.text('100,000 MMK'), findsOneWidget);
+    expect(find.text('99,010 MMK'), findsOneWidget);
+    expect(find.text('990 MMK'), findsOneWidget);
+    expect(find.textContaining('18.51 USD'), findsOneWidget);
+    expect(find.textContaining('99,010 MMK worth'), findsOneWidget);
+    // Gross-up: to get a full 100,000 MMK worth, transfer 101,000.
+    expect(find.textContaining('Transfer 101,000 MMK'), findsOneWidget);
+  });
+
+  testWidgets(
+      'Buy pay outside the MMK range shows an error and disables confirm',
+      (tester) async {
+    await pumpApp(tester);
+    await postTestListing(tester, sell: '5348', buy: '5231');
+
+    await tester.tap(find.text('Test Agent'));
+    await tester.pumpAndSettle();
+
+    // Below the minimum MMK (54,015 for 10 USD at 5,348).
+    await tester.enterText(
+        find.byKey(const ValueKey('orderPayMmkField')), '1000');
+    await tester.pumpAndSettle();
+    expect(find.textContaining('between 54,015 and 5,401,480 MMK'),
+        findsOneWidget);
+    expect(
+        tester
+            .widget<ElevatedButton>(
+                find.byKey(const ValueKey('orderConfirmButton')))
+            .onPressed,
+        isNull);
+
+    // Above the maximum MMK.
+    await tester.enterText(
+        find.byKey(const ValueKey('orderPayMmkField')), '99999999');
+    await tester.pumpAndSettle();
+    expect(find.textContaining('between 54,015 and 5,401,480 MMK'),
+        findsOneWidget);
+    expect(
+        tester
+            .widget<ElevatedButton>(
+                find.byKey(const ValueKey('orderConfirmButton')))
+            .onPressed,
+        isNull);
+
+    // Back inside the range: the error clears and confirm works.
+    await tester.enterText(
+        find.byKey(const ValueKey('orderPayMmkField')), '100000');
+    await tester.pumpAndSettle();
+    expect(find.textContaining('between 54,015'), findsNothing);
+    expect(
+        tester
+            .widget<ElevatedButton>(
+                find.byKey(const ValueKey('orderConfirmButton')))
+            .onPressed,
+        isNotNull);
   });
 
   testWidgets(
@@ -420,6 +499,35 @@ void main() {
   });
 
   testWidgets(
+      'Myanmar THB Sell-tab listing row at 390px: rate in full (golden)',
+      (tester) async {
+    tester.view.physicalSize = const Size(390, 844);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.resetPhysicalSize);
+    await tester.pumpWidget(const TrustPayApp());
+    await tester.pumpAndSettle();
+    await switchToMyanmar(tester);
+    await postThbListingMyanmar(tester);
+
+    // Switch to the THB currency tab, then the Sell tab.
+    await tester.tap(find.widgetWithText(ChoiceChip, 'THB'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('ရောင်း'));
+    await tester.pumpAndSettle();
+
+    // The Sell-tab row must show the agent's buy price in full —
+    // Gary reported it clipped to "100000MMK = 6" on his phone.
+    expect(tester.takeException(), isNull);
+    expect(find.text('100,000 MMK = ฿630'), findsOneWidget);
+    expect(find.text('အော်ဒါ 0'), findsOneWidget);
+
+    await expectLater(
+      find.byType(MaterialApp),
+      matchesGoldenFile('goldens/sellrow_thb_my_390.png'),
+    );
+  });
+
+  testWidgets(
       'Myanmar THB order card at 390px: money rows in full, no overflow (golden)',
       (tester) async {
     tester.view.physicalSize = const Size(390, 844);
@@ -440,15 +548,86 @@ void main() {
     await tester.pumpAndSettle();
 
     // No layout overflow, and the order card shows its rate and
-    // money rows in full.
+    // money rows in full. Buy takes MMK now: default pay is the
+    // minimum MMK (10 THB x 156.25 x 1.01 = 1,579), exchanging
+    // 1,563 MMK for 10 THB.
     expect(tester.takeException(), isNull);
     expect(find.text('100,000 MMK = ฿640'), findsWidgets);
     expect(find.text('သင် ပေးရမည်'), findsOneWidget);
-    expect(find.text('စုစုပေါင်း'), findsOneWidget);
+    expect(find.text('သင် ရရှိမည်'), findsOneWidget);
+    expect(find.text('1,579 MMK'), findsOneWidget);
+    expect(find.text('1,563 MMK'), findsOneWidget);
+    expect(find.textContaining('10 THB'), findsOneWidget);
 
     await expectLater(
       find.byType(MaterialApp),
       matchesGoldenFile('goldens/ordercard_thb_my_390.png'),
+    );
+  });
+
+  testWidgets(
+      'Myanmar THB Buy-tab listing row at 390px: rate in full (golden)',
+      (tester) async {
+    tester.view.physicalSize = const Size(390, 844);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.resetPhysicalSize);
+    await tester.pumpWidget(const TrustPayApp());
+    await tester.pumpAndSettle();
+    await switchToMyanmar(tester);
+    await postThbListingMyanmar(tester);
+
+    // Switch to the THB currency tab; the Buy tab is the default.
+    await tester.tap(find.widgetWithText(ChoiceChip, 'THB'));
+    await tester.pumpAndSettle();
+
+    // The Buy-tab row must show the agent's sell price in full —
+    // same component as the Sell tab, which clipped to
+    // "100,000 MMK = ฿6…" before the fix.
+    expect(tester.takeException(), isNull);
+    expect(find.text('100,000 MMK = ฿640'), findsOneWidget);
+    expect(find.text('အော်ဒါ 0'), findsOneWidget);
+
+    await expectLater(
+      find.byType(MaterialApp),
+      matchesGoldenFile('goldens/buyrow_thb_my_390.png'),
+    );
+  });
+
+  testWidgets(
+      'Myanmar THB Sell order card at 390px: rate and money rows in full (golden)',
+      (tester) async {
+    tester.view.physicalSize = const Size(390, 844);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.resetPhysicalSize);
+    await tester.pumpWidget(const TrustPayApp());
+    await tester.pumpAndSettle();
+    await switchToMyanmar(tester);
+    await postThbListingMyanmar(tester);
+
+    // Switch to the THB currency tab, then the Sell tab.
+    await tester.tap(find.widgetWithText(ChoiceChip, 'THB'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('ရောင်း'));
+    await tester.pumpAndSettle();
+
+    // Open the Sell order card for the THB listing.
+    await tester.tap(find.text('Test Agent'));
+    await tester.pumpAndSettle();
+
+    // No layout overflow, and the Sell card shows its rate and
+    // money rows in full: 10 THB x 158.73 = 1,587 MMK, fee 16,
+    // total 1,571 MMK received.
+    expect(tester.takeException(), isNull);
+    expect(find.text('100,000 MMK = ฿630'), findsWidgets);
+    expect(find.text('သင် ရရှိမည်'), findsOneWidget);
+    expect(find.text('စုစုပေါင်း'), findsOneWidget);
+    expect(find.text('1,587 MMK'), findsOneWidget);
+    expect(find.text('16 MMK'), findsOneWidget);
+    expect(find.text('1,571 MMK'), findsOneWidget);
+
+    await expectLater(
+      find.byType(MaterialApp),
+      matchesGoldenFile('goldens/sellcard_thb_my_390.png'),
     );
   });
 }

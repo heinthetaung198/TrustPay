@@ -15,6 +15,26 @@ class L10n {
   /// Direction-neutral trade count for listing cards — the same on
   /// the Buy and Sell tabs: EN "0 trades", Myanmar "အော်ဒါ 0".
   String tradesCount(int n) => my ? 'အော်ဒါ $n' : '$n trades';
+
+  /// "≈ 99,010 MMK worth" — the MMK value of foreign received.
+  String worthMmk(String mmk) => my ? '≈ $mmk MMK ဖိုး' : '≈ $mmk MMK worth';
+
+  /// Gross-up hint under the Buy breakdown: paying [exact] MMK
+  /// exchanges exactly that much, so the user must transfer
+  /// [transfer] (= exact x 1.01) to get it in full.
+  String grossUpHint(String exact, String transfer) => my
+      ? '$exact MMK ဖိုး အတိအကျလိုချင်ရင် $transfer MMK လွှဲပေးပါ (1% အခ အပါအဝင်)'
+      : 'Want exactly $exact MMK worth? Transfer $transfer MMK (includes 1% fee)';
+
+  /// Buy pay-amount range error (MMK).
+  String payRangeError(String min, String max) => my
+      ? 'ပမာဏက $min မှ $max MMK အတွင်း ဖြစ်ရမယ်'
+      : 'Amount must be between $min and $max MMK';
+
+  /// Buy pay-amount range line under the input (MMK).
+  String mmkRange(String min, String max) => my
+      ? 'အနည်းဆုံး $min MMK – အများဆုံး $max MMK'
+      : 'Min $min MMK – Max $max MMK';
 }
 
 const Map<String, (String, String)> _strings = {
@@ -85,6 +105,8 @@ const Map<String, (String, String)> _strings = {
   // Order card
   'youPay': ('You pay', 'သင် ပေးရမည်'),
   'youReceive': ('You receive', 'သင် ရရှိမည်'),
+  'payAmountMmk': ('Pay amount (MMK)', 'ပေးရမည့် ပမာဏ (MMK)'),
+  'exchangeValue': ('Exchange value', 'လဲလှယ်မည့် တန်ဖိုး'),
   'cancel': ('Cancel', 'Cancel'),
   // Escrow / chat
   'chatEscrow': ('Chat & Escrow', 'ချက်နှင့် Escrow'),
