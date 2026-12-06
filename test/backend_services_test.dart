@@ -1,0 +1,417 @@
+// Backend data-layer unit tests — no network, no Firebase.
+//
+// Covers: model toMap/fromMap round-trips, fee math (UNCHANGED),
+// role/admin-gate logic, order-transition validation, and a
+// fake-backed ListingsStore. Nothing here initialises Firebase:
+// with the Phase 1 placeholder config the services degrade to
+// empty/error states instead of throwing, and these tests prove
+// that. Pure unit tests — no widgets, so no font loading.
+
+import 'dart:async';
+
+import 'package:cloud_firestore/cloud_firestore.dart' hide Order;
+import 'package:flutter_test/flutter_test.dart';
+import 'package:trustpay/data.dart';
+import 'package:trustpay/services/auth_service.dart';
+import 'package:trustpay/services/fcm_service.dart';
+import 'package:trustpay/services/listings_store.dart';
+import 'package:trustpay/services/orders_service.dart';
+
+void main() {
+  // A fixed date so round-trips compare exactly.
+  final createdAt = DateTime.utc(2026, 12, 6, 12, 0, 0);
+  Listing usdListing({double sell = 5348, double buy = 5231}) => Listing(
+        id: 'listing-1',
+        agentId: 'agent-uid',
+        agentName: 'Test Agent',
+        currency: 'USD',
+        sellPrice: sell,
+        buyPrice: buy,
+        minAmount: 10,
+        maxAmount: 1000,
+        createdAt: createdAt,
+      );
+
+  group('Listing toMap/fromMap', () {
+    test('round-trips through Firestore maps', () {
+      final listing = usdListing();
+      final restored = Listing.fromMap(listing.toMap(), docId: 'listing-1');
+      expect(restored.id, 'listing-1');
+      expect(restored.agentId, 'agent-uid');
+      expect(restored.agentName, 'Test Agent');
+      expect(restored.currency, 'USD');
+      expect(restored.sellPrice, 5348);
+      expect(restored.buyPrice, 5231);
+      expect(restored.minAmount, 10);
+      expect(restored.maxAmount, 1000);
+      // Timestamp.toDate() returns local time: same instant as the
+      // UTC fixture, different isUtc flag — compare instants.
+      expect(restored.createdAt.millisecondsSinceEpoch,
+          createdAt.millisecondsSinceEpoch);
+      expect(restored.active, isTrue);
+    });
+
+    test('parses an ISO-string createdAt and defaults missing fields',
+        () {
+      final map = usdListing().toJson()
+        ..['createdAt'] = createdAt.toIso8601String()
+        ..remove('agentId')
+        ..remove('active');
+      final restored = Listing.fromMap(map);
+      expect(restored.createdAt, createdAt);
+      expect(restored.agentId, '');
+      expect(restored.active, isTrue);
+    });
+
+    test('parses a Firestore Timestamp createdAt', () {
+      final map = usdListing().toMap()
+        ..['createdAt'] = Timestamp.fromDate(createdAt);
+      final restored = Listing.fromMap(map, docId: 'listing-1');
+      expect(restored.createdAt.millisecondsSinceEpoch,
+          createdAt.millisecondsSinceEpoch);
+    });
+
+    test('toJson/fromJson keep working (old local format)', () {
+      final listing = usdListing();
+      final restored = Listing.fromJson(listing.toJson());
+      expect(restored.id, listing.id);
+      expect(restored.agentId, 'agent-uid');
+      expect(restored.active, isTrue);
+      expect(restored.createdAt, createdAt);
+    });
+  });
+
+  group('Order fee math (UNCHANGED)', () {
+    test('Buy 100,000 MMK at 5,348: 99,010 exchanged + 990 fee, '
+        'receive 18.51 USD', () {
+      final order = Order(
+        listing: usdListing(),
+        direction: 'buy',
+        amount: 0, // derived from the pay, like the order card does
+        payMmk: 100000,
+      );
+      expect(order.exchangeMmk, 99010);
+      expect(order.feeMmkValue, 990);
+      expect(order.totalMmkValue, 100000);
+      expect(order.exchangeMmk + order.feeMmkValue, 100000);
+      expect(order.receiveForeign, closeTo(18.51, 0.01));
+    });
+
+    test('Buy 54,126 MMK at 5,359: 53,590 exchanged + 536 fee, '
+        'receive 10 USD', () {
+      final order = Order(
+        listing: usdListing(sell: 5359, buy: 5253),
+        direction: 'buy',
+        amount: 10,
+        payMmk: 54126,
+      );
+      expect(order.exchangeMmk, 53590);
+      expect(order.feeMmkValue, 536);
+      expect(order.totalMmkValue, 54126);
+      expect(order.receiveForeign, closeTo(10.0, 0.001));
+    });
+
+    test('Sell 1,000 USD at 5,253: 5,253,000 exchanged, fee 52,530, '
+        'net 5,200,470 MMK', () {
+      final order = Order(
+        listing: usdListing(sell: 5359, buy: 5253),
+        direction: 'sell',
+        amount: 1000,
+      );
+      expect(order.exchangeMmk, 5253000);
+      expect(order.feeMmkValue, 52530);
+      expect(order.totalMmkValue, 5200470);
+      expect(order.receiveForeign, 1000);
+    });
+  });
+
+  group('Order toMap/fromMap', () {
+    test('round-trips the money snapshot; snapshot wins on read-back',
+        () {
+      final order = Order(
+        listing: usdListing(),
+        direction: 'buy',
+        amount: 18.51,
+        payMmk: 100000,
+        id: 'order-1',
+        buyerId: 'buyer-uid',
+        agentId: 'agent-uid',
+      );
+      final map = order.toMap();
+      expect(map['status'], 'pending_payment');
+      expect(map['price'], 5348);
+      expect(map['exchangeMmk'], 99010);
+      expect(map['feeMmk'], 990);
+      expect(map['totalMmk'], 100000);
+      expect(map['buyerId'], 'buyer-uid');
+
+      final restored = Order.fromMap(map, listing: usdListing());
+      expect(restored.id, 'order-1');
+      expect(restored.buyerId, 'buyer-uid');
+      expect(restored.status, 'pending_payment');
+      // The stored snapshot is used, not recomputed.
+      expect(restored.exchangeMmk, 99010);
+      expect(restored.feeMmkValue, 990);
+      expect(restored.totalMmkValue, 100000);
+    });
+
+    test('rebuilds a minimal listing when the caller has none', () {
+      final order = Order(
+        listing: usdListing(),
+        direction: 'sell',
+        amount: 1000,
+        buyerId: 'buyer-uid',
+      );
+      final restored = Order.fromMap(order.toMap());
+      expect(restored.listing.agentName, 'Test Agent');
+      expect(restored.listing.sellPrice, 5231);
+      expect(restored.listing.buyPrice, 5231);
+      // Money still comes from the stored snapshot.
+      expect(restored.exchangeMmk, 5231000);
+      expect(restored.feeMmkValue, 52310);
+      expect(restored.totalMmkValue, 5178690);
+    });
+
+    test('copyWith attaches the Firestore id and buyer', () {
+      final order = Order(listing: usdListing(), direction: 'buy',
+          amount: 10, payMmk: 54126);
+      final withId = order.copyWith(id: 'order-9', buyerId: 'buyer-uid');
+      expect(withId.id, 'order-9');
+      expect(withId.buyerId, 'buyer-uid');
+      expect(withId.payMmk, 54126);
+      expect(withId.exchangeMmk, 53590);
+    });
+  });
+
+  group('ChatMessage toMap/fromMap', () {
+    test('round-trips sender, role and text', () {
+      final msg = ChatMessage(
+        'Hello, I paid.',
+        false,
+        '12:00',
+        id: 'msg-1',
+        senderId: 'buyer-uid',
+        senderRole: 'buyer',
+        senderName: 'Buyer',
+        createdAt: createdAt,
+      );
+      final restored = ChatMessage.fromMap(msg.toMap(), docId: 'msg-1');
+      expect(restored.id, 'msg-1');
+      expect(restored.senderId, 'buyer-uid');
+      expect(restored.senderRole, 'buyer');
+      expect(restored.senderName, 'Buyer');
+      expect(restored.text, 'Hello, I paid.');
+      // fromMap derives the display time from createdAt (12:00).
+      expect(restored.time, '12:00');
+      expect(restored.createdAt?.millisecondsSinceEpoch,
+          createdAt.millisecondsSinceEpoch);
+      expect(restored.isAdmin, isFalse);
+    });
+
+    test('admin role maps to the admin flag', () {
+      final restored = ChatMessage.fromMap({
+        'senderId': 'admin-uid',
+        'senderRole': 'admin',
+        'senderName': 'Gary',
+        'text': 'Confirmed.',
+        'createdAt': Timestamp.fromDate(createdAt),
+      });
+      expect(restored.isAdmin, isTrue);
+      expect(restored.time, '12:00');
+    });
+
+    test('the old local constructor still works', () {
+      const msg = ChatMessage('local only', true, '09:30');
+      expect(msg.text, 'local only');
+      expect(msg.fromMe, isTrue);
+      expect(msg.senderRole, '');
+      expect(msg.isSystem, isFalse);
+    });
+  });
+
+  group('AgentApplication toMap/fromMap', () {
+    test('round-trips with a pending status', () {
+      final app = AgentApplication(
+        applicantId: 'user-uid',
+        name: 'Aung',
+        contact: '@aung',
+        currencies: ['USD', 'THB'],
+        createdAt: createdAt,
+      );
+      final restored = AgentApplication.fromMap(app.toMap(), docId: 'user-uid');
+      expect(restored.applicantId, 'user-uid');
+      expect(restored.uid, 'user-uid');
+      expect(restored.name, 'Aung');
+      expect(restored.contact, '@aung');
+      expect(restored.currencies, ['USD', 'THB']);
+      expect(restored.status, 'pending');
+      expect(restored.decidedAt, isNull);
+    });
+  });
+
+  group('Role / admin gate', () {
+    test('the admin email always wins over the stored role', () {
+      expect(
+        AuthService.roleFor(email: kAdminEmail, docRole: 'user'),
+        'admin',
+      );
+      expect(
+        AuthService.roleFor(email: kAdminEmail, docRole: 'agent'),
+        'admin',
+      );
+    });
+
+    test('a non-admin email uses the stored role, defaulting to user',
+        () {
+      expect(
+        AuthService.roleFor(email: 'someone@gmail.com', docRole: 'agent'),
+        'agent',
+      );
+      expect(
+        AuthService.roleFor(
+            email: 'someone@gmail.com', docRole: 'agent-pending'),
+        'agent-pending',
+      );
+      expect(
+        AuthService.roleFor(email: 'someone@gmail.com', docRole: null),
+        'user',
+      );
+      expect(AuthService.roleFor(email: null, docRole: null), 'user');
+    });
+
+    test('a fresh AuthService with no Firebase is signed out, role user',
+        () async {
+      final auth = AuthService();
+      expect(auth.isSignedIn, isFalse);
+      expect(auth.isAdmin, isFalse);
+      expect(auth.currentRole, 'user');
+      expect(await auth.roleStream.first, 'user');
+      expect(auth.currentUser, isNull);
+      auth.dispose();
+    });
+  });
+
+  group('Order transitions (mirror of firestore.rules)', () {
+    const buyer = 'buyer-uid';
+    const agent = 'agent-uid';
+    const other = 'other-uid';
+    bool can(String from, String to, String uid, {bool admin = false}) =>
+        OrdersService.canTransition(
+          from: from,
+          to: to,
+          uid: uid,
+          buyerId: buyer,
+          agentId: agent,
+          isAdmin: admin,
+        );
+
+    test('the happy path is allowed', () {
+      expect(can('pending_payment', 'paid', buyer), isTrue);
+      expect(can('paid', 'confirmed', other, admin: true), isTrue);
+      expect(can('confirmed', 'agent_sent', agent), isTrue);
+      expect(can('agent_sent', 'completed', buyer), isTrue);
+    });
+
+    test('cancel and dispute rules', () {
+      expect(can('pending_payment', 'cancelled', buyer), isTrue);
+      expect(can('pending_payment', 'cancelled', other, admin: true),
+          isTrue);
+      expect(can('paid', 'cancelled', other, admin: true), isTrue);
+      expect(can('paid', 'disputed', agent), isTrue);
+      expect(can('confirmed', 'disputed', buyer), isTrue);
+      expect(can('disputed', 'refunded', other, admin: true), isTrue);
+      expect(can('disputed', 'completed', other, admin: true), isTrue);
+    });
+
+    test('illegal jumps and terminal states are rejected', () {
+      // Skipping a step.
+      expect(can('pending_payment', 'confirmed', buyer), isFalse);
+      expect(can('paid', 'agent_sent', agent), isFalse);
+      expect(can('pending_payment', 'completed', buyer), isFalse);
+      // Wrong party.
+      expect(can('paid', 'confirmed', buyer), isFalse);
+      expect(can('confirmed', 'agent_sent', buyer), isFalse);
+      expect(can('agent_sent', 'completed', agent), isFalse);
+      expect(can('pending_payment', 'paid', agent), isFalse);
+      // Terminal states have no outgoing transition, not even admin.
+      expect(can('completed', 'paid', buyer), isFalse);
+      expect(can('cancelled', 'disputed', buyer), isFalse);
+      expect(can('refunded', 'completed', other, admin: true), isFalse);
+      // Non-admin cannot resolve a dispute.
+      expect(can('disputed', 'refunded', buyer), isFalse);
+    });
+  });
+
+  group('ListingsStore (fake-backed)', () {
+    test('shows injected listings and posts locally without Firebase',
+        () async {
+      final controller = StreamController<List<Listing>>();
+      final store = ListingsStore(listingsStream: controller.stream);
+      controller.add([usdListing()]);
+      await Future<void>.delayed(const Duration(milliseconds: 10));
+      expect(store.listings.length, 1);
+      expect(store.listings.first.agentName, 'Test Agent');
+
+      // Posting works with no Firebase: optimistic local insert,
+      // Firestore failure logged, never thrown — the listing stays
+      // visible locally.
+      final second = usdListing().copyWith(
+        id: 'listing-2',
+        agentName: 'Second Agent',
+        createdAt: createdAt.add(const Duration(minutes: 1)),
+      );
+      await store.addListing(second);
+      expect(store.listings.length, 2);
+      expect(store.listings.first.id, 'listing-2');
+
+      await controller.close();
+      store.dispose();
+    });
+
+    test('default constructor degrades to empty, never crashes', () {
+      final store = ListingsStore();
+      expect(store.listings, isEmpty);
+      store.dispose();
+    });
+
+    test('setListingActive flips the local entry without Firebase',
+        () async {
+      final store = ListingsStore(
+          listingsStream: Stream<List<Listing>>.value([usdListing()]));
+      await Future<void>.delayed(const Duration(milliseconds: 10));
+      await store.setListingActive('listing-1', false);
+      expect(store.listings.first.active, isFalse);
+      store.dispose();
+    });
+  });
+
+  group('FcmService (no Firebase)', () {
+    test('init with the placeholder key completes and stays token-less',
+        () async {
+      final fcm = FcmService();
+      await fcm.init(vapidKey: kFcmVapidKey);
+      expect(fcm.token, isNull);
+      expect(fcm.permissionGranted, isFalse);
+      expect(await fcm.requestPermissionAndStoreToken(), isFalse);
+      fcm.dispose();
+    });
+  });
+
+  group('parseFirestoreDate', () {
+    test('handles Timestamp, ISO string, millis and null', () {
+      expect(
+        parseFirestoreDate(Timestamp.fromDate(createdAt))
+            ?.millisecondsSinceEpoch,
+        createdAt.millisecondsSinceEpoch,
+      );
+      expect(parseFirestoreDate(createdAt.toIso8601String()), createdAt);
+      expect(
+        parseFirestoreDate(createdAt.millisecondsSinceEpoch)
+            ?.millisecondsSinceEpoch,
+        createdAt.millisecondsSinceEpoch,
+      );
+      expect(parseFirestoreDate(null), isNull);
+      expect(parseFirestoreDate(42.5), isNull);
+    });
+  });
+}

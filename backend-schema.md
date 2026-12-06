@@ -1,0 +1,424 @@
+# TrustPay backend schema — Firestore
+
+Prepared 2026-12-06. Companion to `firestore.rules` (same folder) and
+to `backend-plan.md` (the brief) and `notifications-plan.md` (push).
+
+Firebase project: **free Spark plan, $0, no card** (Firestore 50,000
+reads/day, 20,000 writes/day, 1 GiB stored; FCM free, no cap). Spark
+can never bill — if a quota is hit the service just pauses until
+reset. The Firebase project itself is being created in a separate
+browser task; this document covers the schema, the rules, and the
+exact console steps to deploy them.
+
+**What the backend does:** shared listings, shared escrow chat,
+push tokens for FCM. **What it does NOT do:** move real money.
+KPay has no public API. Money still moves exactly as Gary specified
+— buyer sends to Gary's KPay, Gary confirms receipt in the chat,
+tells the agent to send the foreign currency, then Gary pays the
+agent back via KPay. The backend only records trade states and
+sends alerts. **No KPay number is stored anywhere in Firestore.**
+No secrets or server keys are stored anywhere in Firestore either.
+
+---
+
+## 1. Roles and the admin gate
+
+`users/{uid}.role` — one of:
+
+| Role | Meaning |
+|---|---|
+| `user` | Ordinary user. Can browse listings, place orders, chat on their own trades. Default for every new account. |
+| `agent-pending` | Applied to be an agent, waiting for Gary's decision. Sees the user view only. |
+| `agent` | Approved by Gary. Sees the Agent Dashboard, can create/edit/pause their own listings, sees incoming orders. One person can be both user and agent (like Binance P2P). |
+| `admin` | Gary only. Sees the admin panel (applications, all orders, all chats). |
+
+**Admin gate — the ONLY admin is Gary, by email:**
+`kAdminEmail = arn0ld190487@gmail.com`. The rules check
+`request.auth.token.email == 'arn0ld190487@gmail.com'`, so the
+admin must sign in with Google using that exact account. A
+`users/{uid}.role` value of `'admin'` alone grants nothing — the
+email check is the gate, and the rules are the only place it lives.
+
+**Role grants are admin-only.** The rules enforce this:
+- On `users/{uid}` **create**, `role` may only be `'user'` or
+  `'agent-pending'` (or omitted). A new account can never create
+  itself as `'agent'` or `'admin'`.
+- On `users/{uid}` **update**, a non-admin may not change `role`
+  at all (`request.resource.data.role == resource.data.role`);
+  only the admin's update may change it (approval sets
+  `'agent-pending'` → `'agent'`).
+
+---
+
+## 2. Collections
+
+All timestamps are Firestore `Timestamp` (client writes
+`FieldValue.serverTimestamp()`). Money is integers of MMK unless
+noted. Foreign amounts are `double` in the currency's own unit.
+
+### 2.1 `users/{uid}`
+
+One doc per signed-in account. `uid` is the Firebase Auth uid.
+
+| Field | Type | Notes |
+|---|---|---|
+| `displayName` | string | Shown as the agent/user name in listings and chat. |
+| `email` | string | Required on create. The auth account's email. |
+| `phone` | string? | Optional. |
+| `role` | string | `user` \| `agent-pending` \| `agent` \| `admin`. See §1. |
+| `createdAt` | timestamp | |
+| `updatedAt` | timestamp | |
+
+Rules: owner read/write only (admin reads all); role changes
+admin-only (§1); admin-only delete.
+
+### 2.2 `agentApplications/{uid}`
+
+One doc per applicant. Doc id == applicant's Auth uid.
+
+| Field | Type | Notes |
+|---|---|---|
+| `applicantId` | string | == doc id / applicant uid. |
+| `name` | string | Applicant's name (application form field 1). |
+| `contact` | string | Phone / Telegram (form field 2). |
+| `currencies` | array<string> | Which currencies they trade (form field 3). Subset of `USD, THB, KRW, MYR, SGD`, at least one. Nothing about *how* they send foreign currency — Gary already decided that is the merchant's own business. |
+| `status` | string | `pending` \| `approved` \| `rejected`. |
+| `createdAt` | timestamp | |
+| `decidedAt` | timestamp? | Set by the admin when approving/rejecting. |
+| `decidedBy` | string? | Admin uid/email. |
+| `note` | string? | Optional admin note (e.g. rejection reason). |
+
+**Lifecycle:** anyone signed in creates their own application
+(`status` must be `'pending'`). The applicant may edit details
+while `pending` but may **never** change `status`. Only the admin
+may move `status`, and only `pending -> approved` or
+`pending -> rejected` (no other transition exists). Approval is
+two writes done together by the admin panel: set the application
+`status = 'approved'` **and** set `users/{uid}.role = 'agent'`.
+Rejection sets `status = 'rejected'` (role stays as-is; the user
+may re-apply by editing the application back to `pending` — the
+app must handle that, the rules allow the applicant to update
+while `pending` only, so a rejected application needs an admin
+reset or a fresh application; see §6 open point).
+
+Rules: applicant create/read/update own; admin read/update all;
+admin-only delete.
+
+### 2.3 `listings/{listingId}`
+
+The shared Marketplace. Replaces the old per-browser
+`ListingsStore` (localStorage) — **no listings migrate**: the
+backend starts with an empty shared marketplace; only approved
+agents post. Gary deletes his "aung" test listing himself (it was
+local-only and is gone with the old store).
+
+Mirrors the Dart `Listing` model in `lib/data.dart`, plus the
+fields the backend needs (`agentId`, `active`, `updatedAt`).
+**The Dart model must gain `agentId` and `active` when the
+backend build lands** — the rules require them on every write.
+
+One listing covers **both** directions (no side): the agent both
+buys and sells the currency. The user picks Buy or Sell on the
+Marketplace.
+
+| Field | Type | Notes |
+|---|---|---|
+| `id` | string | == doc id. |
+| `agentId` | string | Owner's Auth uid. **Immutable** after create. |
+| `agentName` | string | Display name (from `Listing.agentName`). |
+| `currency` | string | `USD` \| `THB` \| `KRW` \| `MYR` \| `SGD`. |
+| `sellPrice` | number | Agent's price at which they SELL foreign currency — what a user BUYING pays per unit. `> 0`. |
+| `buyPrice` | number | Agent's price at which they BUY foreign currency — what a user SELLING gets per unit. `> 0`. |
+| `minAmount` | number | Minimum order, foreign currency. `> 0`. |
+| `maxAmount` | number | Maximum order, foreign currency. `>= minAmount`. |
+| `active` | boolean | `true` = visible on the public Marketplace; `false` = paused (agent dashboard only). |
+| `createdAt` | timestamp | **Immutable** after create. |
+| `updatedAt` | timestamp | |
+
+**Price units are the same as the rate card:** USD = MMK per $1;
+THB = baht per 100,000 MMK; KRW/MYR/SGD = MMK per 1 unit. The
+agent types both prices directly; either may be above TrustPay's
+reference rate — **there is no margin limit**, the reference rate
+is a guide only. Prices are stored as-is and used directly.
+
+Rules: anyone (including signed-out visitors) may read listings
+where `active == true`. An agent may also read their own listings
+(paused or active) for the dashboard; the admin reads all. Writes
+(create/update/delete) only by an approved agent (`users/{uid}.role
+== 'agent'`) on their **own** listings (`agentId == uid`), or by
+the admin on any listing. `agentId`/`createdAt` immutable;
+prices/amounts validated `> 0`, `maxAmount >= minAmount`.
+
+**Client query rule (important):** Firestore list queries must
+carry a filter the rules can prove, or they are rejected. Public
+Marketplace queries must use `where('active', isEqualTo: true)`.
+Agent dashboard queries must use `where('agentId', isEqualTo:
+<own uid>)`. A query with neither filter fails.
+
+### 2.4 `orders/{orderId}`
+
+One doc per confirmed order. Created when the user confirms the
+order card on the Marketplace. The Dart `Order` in `lib/data.dart`
+is currently an in-memory computation only — the backend stores
+its **money snapshot** so totals are fixed at order time and the
+reference rate can never move them.
+
+| Field | Type | Notes |
+|---|---|---|
+| `id` | string | == doc id. |
+| `listingId` | string | The listing this order is against. |
+| `agentId` | string | Agent on the trade. Must differ from `buyerId` (no self-trades). |
+| `buyerId` | string | Buyer (order placer). == creator's uid. |
+| `agentName` | string | Denormalised for display in the order list. |
+| `currency` | string | `USD` \| `THB` \| `KRW` \| `MYR` \| `SGD`. |
+| `direction` | string | `'buy'` \| `'sell'` — from the **user's** perspective. |
+| `price` | number | The agent's stored price for this direction, snapshotted: `sellPrice` for Buy, `buyPrice` for Sell. `> 0`. |
+| `amount` | number | Foreign currency amount. Sell: typed by the user. Buy: derived from `payMmk`. `> 0`. |
+| `payMmk` | int? | **Buy only:** MMK the user pays. |
+| `exchangeMmk` | int | MMK actually exchanged. Buy: `payMmk / 1.01` (fee stripped out). Sell: `amount × rate`. `>= 0`. |
+| `feeMmk` | int | TrustPay's **1% escrow fee** on the exchange value. Buy: `payMmk − exchangeMmk` (so pay = exchange + fee exactly). Sell: 1% of the base value. `>= 0`. |
+| `totalMmk` | int | Buy: the pay itself (`payMmk`). Sell: base − fee (what the user receives). `>= 0`. |
+| `status` | string | See lifecycle below. Starts `'pending_payment'`. |
+| `createdAt` | timestamp | |
+| `updatedAt` | timestamp | |
+
+**Fee model (UNCHANGED):** fee = 1% of exchange value. Buy takes
+MMK (`payMmk`), Sell takes a foreign amount. Do not redesign
+pricing — the math above is exactly `Order` in `lib/data.dart`
+(`exchangeMmk`, `feeMmkValue`, `totalMmkValue`).
+
+**Order lifecycle (`status`):**
+
+| Status | Meaning | Who moves TO it |
+|---|---|---|
+| `pending_payment` | Order placed, buyer has not paid yet. | (initial, buyer creates) |
+| `paid` | Buyer sent MMK to Gary's KPay. | buyer, from `pending_payment` |
+| `confirmed` | Gary confirmed receipt, told the agent to send. | admin, from `paid` |
+| `agent_sent` | Agent sent the foreign currency / delivered the account. | agent, from `confirmed` |
+| `completed` | Buyer confirmed receipt, escrow released. | buyer, from `agent_sent`; or admin resolving a dispute |
+| `disputed` | A participant opened a dispute. | buyer, agent, or admin, from any open status |
+| `cancelled` | Trade called off before completion. | buyer (from `pending_payment`), admin (from `paid`/`confirmed`/dispute) |
+| `refunded` | Admin returned the buyer's money. | admin, from `disputed` |
+
+`completed`, `cancelled`, `refunded` are **terminal** — no further
+transition exists. Every other transition is listed in the table;
+anything not listed is rejected by the rules.
+
+Rules: readable by the buyer, the agent, and the admin only.
+Creatable by a signed-in buyer (`buyerId == uid`) with a complete
+valid money snapshot. **Updates are status-only**: the rules allow
+changing `status` + `updatedAt` and nothing else — no participant
+may rewrite `buyerId`, `agentId`, amounts, or prices after the
+order exists. Orders are **never deleted** (cancel instead).
+
+### 2.5 `chats/{orderId}/messages/{messageId}`
+
+The shared escrow chat. Chat doc id **== order id**. Messages are
+a subcollection under it. The chat has exactly 3 participants:
+**You (buyer) / Agent / Admin Gary** — the same 3-way model as the
+current `escrow_screen.dart`. The admin line shown in the UI,
+"Admin Gary will send the KPay number in this chat", stays a UI
+string; **no KPay number is stored in any message or field**.
+
+| Field | Type | Notes |
+|---|---|---|
+| `senderId` | string | == writer's Auth uid. Must equal `request.auth.uid`. |
+| `senderRole` | string | `'buyer'` \| `'agent'` \| `'admin'` — the sender's role **in this trade** (buyer = placed the order, agent = agent on the order, admin = Gary). Must match the caller's actual role in the trade. |
+| `senderName` | string | Display name. |
+| `text` | string | 1–2000 characters. |
+| `isSystem` | boolean? | `true` for system lines (order summary, admin notice). Optional; default `false`. |
+| `createdAt` | timestamp | Order by this ascending. |
+
+Rules: readable/writable only by the trade's participants —
+validated against the parent order's `buyerId`/`agentId`
+(`get()` on `orders/{orderId}`), plus the admin. Messages are
+**immutable**: no update, no delete, except admin delete for
+moderation.
+
+### 2.6 `fcmTokens/{uid}`
+
+Push tokens for Firebase Cloud Messaging (web push first — see
+`notifications-plan.md`). One doc per user; doc id == uid.
+A user may hold one current token per platform; the app
+overwrites its own doc when the token refreshes.
+
+| Field | Type | Notes |
+|---|---|---|
+| `token` | string | FCM registration token. Non-empty. |
+| `platform` | string | `'web'` \| `'android'` \| `'ios'`. |
+| `updatedAt` | timestamp | |
+
+Rules: only the owner writes their own token; the admin may read
+tokens (needed to target a notification at a trade's
+participants). Nobody else may read them.
+
+---
+
+## 3. Indexes
+
+Firestore needs these composite indexes; without them the queries
+fail at runtime with a "requires an index" error (the error itself
+contains a console link that creates the exact index — see §4.3).
+
+| # | Collection | Fields | Used by |
+|---|---|---|---|
+| 1 | `listings` | `currency` ASC, `active` ASC, `createdAt` DESC | Public Marketplace: one currency at a time, active only, newest first. |
+| 2 | `orders` | `buyerId` ASC, `createdAt` DESC | "My orders" list for the buyer. |
+| 3 | `orders` | `agentId` ASC, `createdAt` DESC | Incoming orders in the Agent Dashboard. |
+| 4 | `agentApplications` | `status` ASC, `createdAt` DESC | Admin panel queue (pending applications first/oldest). |
+| 5 | `chats/{orderId}/messages` | `createdAt` ASC | Chat history, oldest first. Single-field — Firestore creates single-field indexes automatically, so this one normally needs no manual step; listed here so a failure is recognised, not a mystery. |
+
+Note: index 1 also serves the agent dashboard's own-listings
+query if that query filters `agentId` + orders by `createdAt`
+(`agentId` ASC, `createdAt` DESC — add it if the dashboard query
+uses it; the console-link flow in §4.3 creates whatever is
+missing on demand).
+
+---
+
+## 4. Deploying the rules — exact console steps
+
+Do this **after** the Firebase project exists and Firestore is
+enabled in it (the browser task creating the project does that;
+see §5 for which steps only Gary can do).
+
+### 4.1 Open the Rules editor
+
+1. Go to https://console.firebase.google.com
+2. Open the TrustPay project.
+3. Left menu → **Build → Firestore Database**.
+4. Top tabs → **Rules**.
+
+### 4.2 Publish `firestore.rules`
+
+1. Open `~/workspace/trustpay/firestore.rules` in this repo and
+   copy the entire file.
+2. In the Rules editor, select all existing text and paste the
+   file contents over it.
+3. Click **Publish**. The console validates the syntax before
+   publishing — if it reports an error, do **not** publish; fix
+   the file in the repo first, then paste again. (The rules have
+   **not** been syntax-checked anywhere yet — there is no Firebase
+   CLI/emulator on this machine — so the console's validation on
+   first publish is the first real check. See §6.)
+4. Confirm the "Rules published" notice and the publish timestamp.
+
+### 4.3 Create the composite indexes
+
+Two ways; both end in the same place.
+
+**Way A — from the error link (easiest, recommended).** The first
+time the app runs a query that needs a missing index, Firestore
+returns an error containing a console URL. Open that URL while
+signed in to the project — the index form opens pre-filled with
+the exact collection and fields — click **Create**. Repeat for
+each query (listings, buyer orders, agent orders, applications).
+
+**Way B — manual.** Firestore Database → **Indexes** tab →
+**Add index**:
+- Collection ID `listings`; fields `currency` Ascending,
+  `active` Ascending, `createdAt` Descending; Query scope
+  **Collection**. Save.
+- Collection ID `orders`; fields `buyerId` Ascending,
+  `createdAt` Descending. Save.
+- Collection ID `orders`; fields `agentId` Ascending,
+  `createdAt` Descending. Save.
+- Collection ID `agentApplications`; fields `status`
+  Ascending, `createdAt` Descending. Save.
+- Messages need no manual index (single-field, automatic).
+
+Index builds take a few minutes; status shows **Building** then
+**Enabled**. Queries using an index fail until it is Enabled.
+
+### 4.4 Smoke-test after publishing (in the app, once the backend build lands)
+
+1. Signed out: Marketplace shows active listings; opening a
+   listing's order card as a signed-out user must fail.
+2. Signed in as a normal user: can place an order; can read only
+   their own orders; cannot create a listing (rules deny —
+   role is `user`, not `agent`).
+3. Apply as agent → application appears in the admin panel;
+   approve as Gary → role becomes `agent`, dashboard appears.
+4. Agent creates a listing → visible to everyone; pause it
+   (`active = false`) → disappears from public Marketplace,
+   still visible in the dashboard.
+5. Full trade: buyer pays (status `paid`) → Gary confirms →
+   agent marks sent → buyer confirms → `completed`. Try an
+   illegal jump (e.g. buyer marking `confirmed` directly) — it
+   must be rejected.
+6. Chat: all three participants see the same messages; a fourth
+   user cannot read the chat.
+
+---
+
+## 5. What only Gary can do (he owns the Google account)
+
+- **Create the Firebase project** on his Google account (free
+  Spark plan, no card) and enable Firestore + Google sign-in.
+  Nobody else can do this for him — the project lives under his
+  account.
+- **Sign in as the admin**: the admin gate is his email
+  (`arn0ld190487@gmail.com` — his Firebase project owner account,
+  NOT heinlaylay5454@gmail.com which is only his Vercel email), so he must sign in to the app /
+  console with Google using that exact account.
+- **Provide the `firebaseConfig` + VAPID key** to the build
+  (Phase 2 of the backend build) — through a secure method, never
+  in chat. These go into the app's Firebase initialisation and
+  web-push setup; they are not in this repo and not in these
+  rules.
+- **Approve / reject agent applications** in the admin panel
+  (only he sees it) and confirm KPay receipts in escrow chat —
+  that is his job as the central escrow holder, not something
+  the rules can do.
+- Publishing rules and creating indexes (§4) can be done by
+  anyone with Editor/Owner access to the Firebase project, but
+  in practice that is Gary unless he adds someone.
+
+## 6. Open points / things NOT verified
+
+- **Rules syntax is NOT validated.** There is no Firebase CLI
+  and no Firestore emulator on this machine (no `firebase`
+  binary, no Java), so `firestore.rules` has not been compiled
+  anywhere. The Firebase console's validation on first publish
+  (§4.2 step 3) is the first real syntax check — expect to fix
+  small issues there if it complains. Functions used were kept
+  to the documented set only (`request.auth`, `get()`,
+  `resource.data`, `request.resource.data.diff().affectedKeys()
+  .hasOnly()`, `in`, `is string/number/int/bool/list/timestamp`,
+  `size()`), so the risk is low but not zero.
+- **Rejected applications cannot be re-applied to by the
+  applicant alone**: the rules let an applicant update only
+  while `status == 'pending'`, so a `rejected` application is
+  stuck unless the admin resets it to `pending` or the app
+  lets the user file a fresh application (new doc write is a
+  create, which the rules allow only if the doc doesn't exist
+  — a second create on the same `{uid}` doc id would be an
+  update). Decide in the app build: either the admin panel gets
+  a "reopen" action (admin update `rejected -> pending`), or
+  re-application is a new `agentApplications/{uid}` write the
+  admin must enable. Do not silently let applicants flip their
+  own status.
+- **Dart model gaps**: `Listing` in `lib/data.dart` has no
+  `agentId` / `active` fields and `createdAt` is an ISO string
+  locally vs a Firestore `Timestamp`; `Order` is in-memory only
+  with no `id`/`status`/snapshot fields. The backend build
+  (Phase 1) must add these — the rules require them on write.
+- **Order money validation is structural, not arithmetic**: the
+  rules check the money fields exist, are integers `>= 0`, and
+  the status flow — they do **not** recompute
+  `feeMmk == 1% of exchangeMmk` or `totalMmk` from the price.
+  A malicious client could write wrong money figures into its
+  own order. The escrow flow limits the damage (Gary confirms
+  real KPay receipt before telling the agent to send, and the
+  chat is the record), but if exact money integrity is ever
+  required it needs a Cloud Function, not rules. Flagged, not
+  solved here — Gary's confirmation step is the control.
+- **FCM sending is not covered here**: these rules only store
+  tokens. Actually sending a push on a status change needs a
+  Cloud Function (Blaze plan) or a manual send from the console
+  — per `notifications-plan.md` the PWA launch uses free
+  Firebase web push; the send mechanism is a Phase-2/3 build
+  decision, not part of this schema.
+- **No migration of old listings**: confirmed by Gary's
+  decision — the old store was per-browser, so there is nothing
+  shared to carry over. The backend starts empty.

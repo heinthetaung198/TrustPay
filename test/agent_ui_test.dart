@@ -1,0 +1,362 @@
+import 'dart:async';
+
+import 'package:firebase_auth/firebase_auth.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:provider/provider.dart';
+import 'package:trustpay/data.dart';
+import 'package:trustpay/l10n.dart';
+import 'package:trustpay/rates_store.dart';
+import 'package:trustpay/screens/agent_application_screen.dart';
+import 'package:trustpay/screens/agent_dashboard_screen.dart';
+import 'package:trustpay/screens/dashboard_screen.dart';
+import 'package:trustpay/screens/marketplace_screen.dart';
+import 'package:trustpay/screens/profile_screen.dart';
+import 'package:trustpay/services/applications_service.dart';
+import 'package:trustpay/services/auth_service.dart';
+import 'package:trustpay/services/listings_store.dart';
+import 'package:trustpay/services/orders_service.dart';
+
+/// Fakes for the data-layer services. The real services hit
+/// Firebase; these record calls and serve canned streams so the
+/// agent UI can be tested without any backend.
+class FakeAuthService extends ChangeNotifier implements AuthService {
+  FakeAuthService({
+    this.signedIn = false,
+    this.role = 'user',
+    this.admin = false,
+  });
+
+  bool signedIn;
+  String role;
+  bool admin;
+  int signInCalls = 0;
+  int signOutCalls = 0;
+
+  @override
+  User? get currentUser => null; // firebase_auth User has no ctor.
+
+  @override
+  Stream<User?> get authStateChanges => Stream.value(currentUser);
+
+  @override
+  Future<void> signInWithGoogle() async {
+    signInCalls++;
+  }
+
+  @override
+  Future<void> signOut() async {
+    signOutCalls++;
+  }
+
+  @override
+  bool get isSignedIn => signedIn;
+
+  @override
+  bool get isAdmin => admin;
+
+  @override
+  Stream<String> get roleStream => Stream.value(role);
+
+  @override
+  String get currentRole => role;
+}
+
+class FakeApplicationsService implements ApplicationsService {
+  List<AgentApplication> pending = [];
+  ({String name, String contact, List<String> currencies})? submitted;
+  final List<({String uid, bool approved})> decisions = [];
+
+  @override
+  Future<void> submitApplication({
+    required String name,
+    required String contact,
+    required List<String> currencies,
+  }) async {
+    submitted = (name: name, contact: contact, currencies: currencies);
+  }
+
+  @override
+  Stream<List<AgentApplication>> watchPendingApplications() =>
+      Stream.value(pending);
+
+  @override
+  Future<void> decideApplication(String uid, bool approved,
+      {String? note}) async {
+    decisions.add((uid: uid, approved: approved));
+  }
+}
+
+class FakeListingsStore extends ChangeNotifier implements ListingsStore {
+  List<Listing> mine = [];
+  final List<Listing> added = [];
+  final List<Listing> updated = [];
+  final Map<String, bool> activeSet = {};
+
+  @override
+  List<Listing> get listings => List.unmodifiable(mine);
+
+  @override
+  Future<void> addListing(Listing listing) async {
+    added.add(listing);
+    mine = [listing, ...mine];
+    notifyListeners();
+  }
+
+  @override
+  Future<void> updateListing(Listing listing) async {
+    updated.add(listing);
+  }
+
+  @override
+  Future<void> setListingActive(String id, bool active) async {
+    activeSet[id] = active;
+  }
+
+  @override
+  Stream<List<Listing>> watchMyListings(String uid) =>
+      Stream.value(mine);
+}
+
+class FakeOrdersService implements OrdersService {
+  List<Order> agentOrders = [];
+
+  @override
+  Future<String> createOrder(Order order) async => 'order1';
+
+  @override
+  Stream<List<Order>> watchOrdersForBuyer(String uid) =>
+      Stream.value(const []);
+
+  @override
+  Stream<List<Order>> watchOrdersForAgent(String uid) =>
+      Stream.value(agentOrders);
+
+  @override
+  Future<void> updateOrderStatus(String orderId, String status) async {}
+}
+
+const _l10n = L10n(false);
+
+Widget _wrap(Widget child,
+    {FakeAuthService? auth,
+    FakeApplicationsService? apps,
+    FakeListingsStore? listings,
+    FakeOrdersService? orders}) {
+  return MultiProvider(
+    providers: [
+      if (auth != null) ChangeNotifierProvider<AuthService>.value(value: auth),
+      if (apps != null)
+        Provider<ApplicationsService>.value(value: apps),
+      if (listings != null)
+        ChangeNotifierProvider<ListingsStore>.value(value: listings),
+      if (orders != null) Provider<OrdersService>.value(value: orders),
+      // MarketplaceScreen watches the live rates store.
+      ChangeNotifierProvider<RatesStore>(create: (_) => RatesStore()),
+    ],
+    child: MaterialApp(
+      home: Scaffold(body: child),
+    ),
+  );
+}
+
+Future<void> _pump(WidgetTester tester, Widget widget) async {
+  tester.view.physicalSize = const Size(400, 1200);
+  tester.view.devicePixelRatio = 1.0;
+  addTearDown(tester.view.resetPhysicalSize);
+  await tester.pumpWidget(widget);
+  await tester.pumpAndSettle();
+}
+
+void main() {
+  group('AgentApplicationScreen', () {
+    testWidgets('validation blocks empty submit', (tester) async {
+      final apps = FakeApplicationsService();
+      await _pump(
+          tester,
+          _wrap(AgentApplicationScreen(l10n: _l10n),
+              apps: apps,
+              auth: FakeAuthService(signedIn: true)));
+      await tester.tap(find.byKey(const ValueKey('submitApplicationButton')));
+      await tester.pumpAndSettle();
+      expect(find.text(_l10n('enterYourName')), findsOneWidget);
+      expect(find.text(_l10n('enterContact')), findsOneWidget);
+      expect(find.text(_l10n('selectAtLeastOneCurrency')), findsOneWidget);
+      expect(apps.submitted, isNull);
+    });
+
+    testWidgets('valid submit calls the service and shows pending',
+        (tester) async {
+      final apps = FakeApplicationsService();
+      await _pump(
+          tester,
+          _wrap(AgentApplicationScreen(l10n: _l10n),
+              apps: apps,
+              auth: FakeAuthService(signedIn: true)));
+      await tester.enterText(
+          find.byKey(const ValueKey('applicationNameField')), 'Aung');
+      await tester.enterText(
+          find.byKey(const ValueKey('applicationContactField')),
+          '@aung_mm');
+      await tester.tap(find.text('USD'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('submitApplicationButton')));
+      await tester.pumpAndSettle();
+      expect(apps.submitted?.name, 'Aung');
+      expect(apps.submitted?.contact, '@aung_mm');
+      expect(apps.submitted?.currencies, ['USD']);
+      expect(find.byKey(const ValueKey('applicationPendingState')),
+          findsOneWidget);
+    });
+  });
+
+  group('DashboardScreen routing', () {
+    testWidgets('signed out shows the sign-in prompt', (tester) async {
+      final auth = FakeAuthService(signedIn: false);
+      await _pump(tester,
+          _wrap(DashboardScreen(l10n: _l10n), auth: auth));
+      expect(find.byKey(const ValueKey('dashboardSignInButton')),
+          findsOneWidget);
+      await tester.tap(find.byKey(const ValueKey('dashboardSignInButton')));
+      await tester.pumpAndSettle();
+      expect(auth.signInCalls, 1);
+    });
+
+    testWidgets('role user sees the application form', (tester) async {
+      await _pump(
+          tester,
+          _wrap(DashboardScreen(l10n: _l10n),
+              auth: FakeAuthService(signedIn: true, role: 'user'),
+              apps: FakeApplicationsService()));
+      expect(find.byKey(const ValueKey('applicationNameField')),
+          findsOneWidget);
+    });
+
+    testWidgets('role agent-pending sees the pending state',
+        (tester) async {
+      await _pump(
+          tester,
+          _wrap(DashboardScreen(l10n: _l10n),
+              auth: FakeAuthService(
+                  signedIn: true, role: 'agent-pending')));
+      expect(find.byKey(const ValueKey('applicationPendingState')),
+          findsOneWidget);
+    });
+
+    testWidgets('role agent sees the agent dashboard', (tester) async {
+      await _pump(
+          tester,
+          _wrap(DashboardScreen(l10n: _l10n),
+              auth: FakeAuthService(signedIn: true, role: 'agent'),
+              listings: FakeListingsStore(),
+              orders: FakeOrdersService()));
+      expect(find.byKey(const ValueKey('newListingButton')), findsOneWidget);
+    });
+
+    testWidgets('role admin sees the panel + agent dashboard link',
+        (tester) async {
+      await _pump(
+          tester,
+          _wrap(DashboardScreen(l10n: _l10n),
+              auth: FakeAuthService(
+                  signedIn: true, role: 'admin', admin: true),
+              apps: FakeApplicationsService(),
+              listings: FakeListingsStore(),
+              orders: FakeOrdersService()));
+      expect(find.text(_l10n('pendingApplications')), findsOneWidget);
+      expect(find.byKey(const ValueKey('viewAgentDashboardButton')),
+          findsOneWidget);
+    });
+  });
+
+  group('Marketplace post-button removal', () {
+    testWidgets('no public post button; signed-out user sees sign in',
+        (tester) async {
+      await _pump(
+          tester,
+          _wrap(
+              MarketplaceScreen(l10n: _l10n, onOpenEscrow: (_) {}),
+              auth: FakeAuthService(signedIn: false),
+              listings: FakeListingsStore()));
+      expect(find.byKey(const ValueKey('postListingButton')), findsNothing);
+      expect(find.byKey(const ValueKey('marketplaceSignInButton')),
+          findsOneWidget);
+    });
+
+    testWidgets('signed-in non-agent sees apply button',
+        (tester) async {
+      await _pump(
+          tester,
+          _wrap(
+              MarketplaceScreen(l10n: _l10n, onOpenEscrow: (_) {}),
+              auth: FakeAuthService(signedIn: true, role: 'user'),
+              listings: FakeListingsStore()));
+      expect(find.byKey(const ValueKey('postListingButton')), findsNothing);
+      expect(find.byKey(const ValueKey('applyAgentButton')), findsOneWidget);
+    });
+
+    testWidgets('agent sees the dashboard button', (tester) async {
+      await _pump(
+          tester,
+          _wrap(
+              MarketplaceScreen(l10n: _l10n, onOpenEscrow: (_) {}),
+              auth: FakeAuthService(signedIn: true, role: 'agent'),
+              listings: FakeListingsStore()));
+      expect(find.byKey(const ValueKey('agentDashboardButton')),
+          findsOneWidget);
+    });
+  });
+
+  group('ProfileScreen', () {
+    testWidgets('signed out shows Google sign-in', (tester) async {
+      await _pump(
+          tester,
+          _wrap(ProfileScreen(l10n: _l10n),
+              auth: FakeAuthService(signedIn: false)));
+      expect(find.byKey(const ValueKey('profileSignInButton')),
+          findsOneWidget);
+    });
+
+    testWidgets('signed in shows role and sign out', (tester) async {
+      await _pump(
+          tester,
+          _wrap(ProfileScreen(l10n: _l10n),
+              auth: FakeAuthService(signedIn: true, role: 'agent')));
+      expect(find.byKey(const ValueKey('signOutButton')), findsOneWidget);
+      expect(find.text(_l10n('roleAgent')), findsWidgets);
+    });
+  });
+
+  group('AgentDashboardScreen listing form', () {
+    testWidgets('sell price above the reference is accepted, no margin error',
+        (tester) async {
+      final listings = FakeListingsStore();
+      await _pump(
+          tester,
+          _wrap(AgentDashboardScreen(l10n: _l10n),
+              auth: FakeAuthService(signedIn: true, role: 'agent'),
+              listings: listings,
+              orders: FakeOrdersService()));
+      await tester.tap(find.byKey(const ValueKey('newListingButton')));
+      await tester.pumpAndSettle();
+      // Sell 6,000 is ABOVE the demo reference sell (4,480) — the
+      // dashboard form must accept it with no error (Gary's key
+      // demand: agents set their own prices, no margin limit).
+      await tester.enterText(
+          find.byKey(const ValueKey('listingSellPriceField')), '6000');
+      await tester.enterText(
+          find.byKey(const ValueKey('listingBuyPriceField')), '5253');
+      await tester.enterText(
+          find.byKey(const ValueKey('listingMinAmountField')), '10');
+      await tester.enterText(
+          find.byKey(const ValueKey('listingMaxAmountField')), '1000');
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('saveListingButton')));
+      await tester.pumpAndSettle();
+      expect(find.textContaining('Margin'), findsNothing);
+      expect(listings.added.length, 1);
+      expect(listings.added.single.sellPrice, 6000);
+      expect(listings.added.single.buyPrice, 5253);
+    });
+  });
+}

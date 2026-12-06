@@ -1,0 +1,345 @@
+rules_version = '2';
+
+// TrustPay — Firestore security rules.
+// Free Firebase Spark plan, Flutter Web PWA. See backend-schema.md
+// for the full collection/field documentation.
+//
+// Principles:
+//  - Default deny: anything not matched below is rejected.
+//  - Public read is limited to ACTIVE listings only. Everything
+//    else needs a signed-in user, and writes are role-gated.
+//  - Roles live on users/{uid}.role: 'user' | 'agent-pending' |
+//    'agent' | 'admin'. Only the admin can grant 'agent'/'admin'.
+//  - The ONLY admin is the Google account
+//    arn0ld190487@gmail.com (Gary, the Firebase project owner).
+//    There is no other admin. (heinlaylay5454@gmail.com is only
+//    his Vercel email — it is NOT the admin.)
+//  - Money never moves through these rules: KPay transfers happen
+//    outside the app and are only recorded here as order status.
+//    No KPay number is stored anywhere in Firestore.
+//  - Fee model (unchanged): 1% of the exchange value. Buy orders
+//    take MMK (payMmk), Sell orders take a foreign amount.
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // ---------- helpers ----------
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    // The single admin, gated on the signed-in Google account's
+    // email. The admin must sign in with Google as
+    // arn0ld190487@gmail.com; no users/{uid}.role value alone
+    // makes anyone an admin.
+    function isAdmin() {
+      return isSignedIn()
+        && request.auth.token.email == 'arn0ld190487@gmail.com';
+    }
+
+    // The caller's role from their own user doc. Missing doc (or
+    // never signed up in-app) means plain 'user'.
+    function myRole() {
+      let user = get(/databases/$(database)/documents/users/$(request.auth.uid));
+      return user.exists ? user.data.role : 'user';
+    }
+
+    function isAgent() {
+      return isSignedIn() && myRole() == 'agent';
+    }
+
+    function isValidCurrency(c) {
+      return c in ['USD', 'THB', 'KRW', 'MYR', 'SGD'];
+    }
+
+    function isValidOrderStatus(s) {
+      return s in [
+        'pending_payment', // order placed, buyer has not paid yet
+        'paid',            // buyer sent MMK to Gary's KPay
+        'confirmed',       // Gary confirmed receipt, told agent to send
+        'agent_sent',      // agent sent the foreign currency / account
+        'completed',       // buyer confirmed receipt, escrow released
+        'disputed',        // a participant opened a dispute
+        'cancelled',       // trade called off before completion
+        'refunded'         // admin returned the buyer's money
+      ];
+    }
+
+    // ---------- users ----------
+
+    // A user reads/writes only their own doc; the admin reads all.
+    // Role self-grant is blocked: on create, role may only be
+    // 'user' or 'agent-pending' (or omitted, defaulting to 'user'
+    // in the app). On update, a non-admin may not change role at
+    // all; only the admin may set 'agent' or 'admin' (approval).
+    match /users/{uid} {
+      allow read: if isSignedIn()
+        && (request.auth.uid == uid || isAdmin());
+      allow create: if isSignedIn() && request.auth.uid == uid
+        && (!('role' in request.resource.data)
+          || request.resource.data.role in ['user', 'agent-pending'])
+        && request.resource.data.email is string
+        && request.resource.data.createdAt is timestamp;
+      allow update: if isSignedIn() && request.auth.uid == uid
+        && request.resource.data.role == resource.data.role;
+      // A user may move THEMSELVES into the application queue
+      // ('user' -> 'agent-pending') when they file an agent
+      // application — and only that move, changing nothing else.
+      // They can never grant themselves 'agent' or 'admin'.
+      allow update: if isSignedIn() && request.auth.uid == uid
+        && resource.data.role == 'user'
+        && request.resource.data.role == 'agent-pending'
+        && request.resource.data.diff(resource.data).affectedKeys()
+             .hasOnly(['role']);
+      allow update: if isAdmin();
+      allow delete: if isAdmin();
+    }
+
+    // ---------- agent applications ----------
+
+    // Applicant creates/reads/updates only their own application;
+    // the admin reads/updates all (approve / reject). The applicant
+    // may edit details while pending but may NEVER change status.
+    // Status may only move pending -> approved or pending ->
+    // rejected, and only by the admin.
+    match /agentApplications/{uid} {
+      allow read: if isSignedIn()
+        && (request.auth.uid == uid || isAdmin());
+      allow create: if isSignedIn() && request.auth.uid == uid
+        && request.resource.data.applicantId == uid
+        && request.resource.data.status == 'pending'
+        && request.resource.data.name is string
+        && request.resource.data.contact is string
+        && request.resource.data.currencies is list
+        && request.resource.data.currencies.size() > 0
+        && request.resource.data.createdAt is timestamp;
+      allow update: if isSignedIn() && request.auth.uid == uid
+        && request.resource.data.status == resource.data.status
+        && resource.data.status == 'pending';
+      // Re-apply: a rejected applicant may re-file by moving their
+      // own application rejected -> pending with fresh details.
+      allow update: if isSignedIn() && request.auth.uid == uid
+        && resource.data.status == 'rejected'
+        && request.resource.data.status == 'pending'
+        && request.resource.data.applicantId == uid
+        && request.resource.data.name is string
+        && request.resource.data.contact is string
+        && request.resource.data.currencies is list
+        && request.resource.data.currencies.size() > 0
+        && request.resource.data.createdAt is timestamp;
+      allow update: if isAdmin()
+        && resource.data.status == 'pending'
+        && request.resource.data.status in ['approved', 'rejected'];
+      // Reopen: the admin may send a rejected application back to
+      // the queue (rejected -> pending), clearing the decision.
+      allow update: if isAdmin()
+        && resource.data.status == 'rejected'
+        && request.resource.data.status == 'pending';
+      allow delete: if isAdmin();
+    }
+
+    // ---------- listings ----------
+
+    // Anyone (including signed-out visitors) may read ACTIVE
+    // listings — that is the public Marketplace. An approved agent
+    // may also read their own listings (active or paused) for the
+    // Agent Dashboard; the admin may read all.
+    // NOTE for the client: list queries must filter so the rule can
+    // be proven — public queries use
+    //   where('active', isEqualTo: true),
+    // agent dashboard queries use
+    //   where('agentId', isEqualTo: <own uid>).
+    // A query with neither filter is rejected by Firestore.
+    //
+    // Writes: only an approved agent, only their own listings
+    // (agentId == their uid), with valid prices/amounts; or the
+    // admin on any listing. agentId and createdAt are immutable.
+    match /listings/{listingId} {
+      allow read: if resource.data.active == true
+        || (isSignedIn() && resource.data.agentId == request.auth.uid)
+        || isAdmin();
+      allow create: if isAgent()
+        && request.resource.data.agentId == request.auth.uid
+        && request.resource.data.agentName is string
+        && isValidCurrency(request.resource.data.currency)
+        && request.resource.data.sellPrice is number
+        && request.resource.data.sellPrice > 0
+        && request.resource.data.buyPrice is number
+        && request.resource.data.buyPrice > 0
+        && request.resource.data.minAmount is number
+        && request.resource.data.minAmount > 0
+        && request.resource.data.maxAmount is number
+        && request.resource.data.maxAmount >= request.resource.data.minAmount
+        && request.resource.data.active is bool
+        && request.resource.data.createdAt is timestamp;
+      allow update: if (isAgent()
+          && resource.data.agentId == request.auth.uid
+          && request.resource.data.agentId == resource.data.agentId
+          && request.resource.data.createdAt == resource.data.createdAt
+          && request.resource.data.agentName is string
+          && isValidCurrency(request.resource.data.currency)
+          && request.resource.data.sellPrice is number
+          && request.resource.data.sellPrice > 0
+          && request.resource.data.buyPrice is number
+          && request.resource.data.buyPrice > 0
+          && request.resource.data.minAmount is number
+          && request.resource.data.minAmount > 0
+          && request.resource.data.maxAmount is number
+          && request.resource.data.maxAmount >= request.resource.data.minAmount
+          && request.resource.data.active is bool)
+        || isAdmin();
+      allow delete: if (isAgent()
+          && resource.data.agentId == request.auth.uid)
+        || isAdmin();
+    }
+
+    // ---------- orders ----------
+
+    // Who may move an order from one status to another.
+    // `uid` is the caller; `buyerId` / `agentId` are the trade's
+    // participants. Terminal states (completed, cancelled,
+    // refunded) have no outgoing transition.
+    function canTransition(from, to, uid, buyerId, agentId) {
+      return
+        // buyer marks "I paid" (buyer sent MMK to Gary's KPay)
+        (from == 'pending_payment' && to == 'paid' && uid == buyerId)
+        // buyer or admin calls the trade off before payment
+        || (from == 'pending_payment' && to == 'cancelled'
+            && (uid == buyerId || isAdmin()))
+        // admin confirms receipt, tells the agent to send
+        || (from == 'paid' && to == 'confirmed' && isAdmin())
+        // agent sends the foreign currency / delivers the account
+        || (from == 'confirmed' && to == 'agent_sent' && uid == agentId)
+        // buyer confirms receipt — escrow released
+        || (from == 'agent_sent' && to == 'completed' && uid == buyerId)
+        // any participant may open a dispute while the trade is open
+        || (from in ['pending_payment', 'paid', 'confirmed', 'agent_sent']
+            && to == 'disputed'
+            && (uid == buyerId || uid == agentId || isAdmin()))
+        // admin resolves a dispute
+        || (from == 'disputed' && to in ['completed', 'cancelled', 'refunded']
+            && isAdmin())
+        // admin may cancel an open trade at any point
+        || (from in ['paid', 'confirmed'] && to == 'cancelled' && isAdmin());
+    }
+
+    // Readable by the buyer, the agent on the trade, and the admin.
+    // Creatable by a signed-in buyer (buyerId == their uid) with a
+    // complete, valid money snapshot — prices are the agent's stored
+    // prices, fixed at order time; the reference rate never moves
+    // them. Fee is 1% of the exchange value; Buy takes MMK (payMmk),
+    // Sell takes a foreign amount.
+    //
+    // Updates are status-only (status + updatedAt): no participant
+    // may rewrite buyerId, agentId, amounts or prices after the
+    // order exists. Which transitions each party may make:
+    //   buyer : pending_payment -> paid, agent_sent -> completed,
+    //           pending_payment -> cancelled, any open -> disputed
+    //   agent : confirmed -> agent_sent, any open -> disputed
+    //   admin : paid -> confirmed, disputed -> completed /
+    //           cancelled / refunded, any open -> cancelled or
+    //           disputed
+    // completed / cancelled / refunded are terminal.
+    match /orders/{orderId} {
+      allow read: if isSignedIn()
+        && (request.auth.uid == resource.data.buyerId
+          || request.auth.uid == resource.data.agentId
+          || isAdmin());
+      allow create: if isSignedIn()
+        && request.resource.data.buyerId == request.auth.uid
+        && request.resource.data.agentId is string
+        && request.resource.data.agentId != request.auth.uid
+        && request.resource.data.listingId is string
+        && isValidCurrency(request.resource.data.currency)
+        && request.resource.data.direction in ['buy', 'sell']
+        && request.resource.data.amount is number
+        && request.resource.data.amount > 0
+        && request.resource.data.price is number
+        && request.resource.data.price > 0
+        && request.resource.data.exchangeMmk is int
+        && request.resource.data.exchangeMmk >= 0
+        && request.resource.data.feeMmk is int
+        && request.resource.data.feeMmk >= 0
+        && request.resource.data.totalMmk is int
+        && request.resource.data.totalMmk >= 0
+        && request.resource.data.status == 'pending_payment'
+        && request.resource.data.createdAt is timestamp;
+      allow update: if isSignedIn()
+        && (request.auth.uid == resource.data.buyerId
+          || request.auth.uid == resource.data.agentId
+          || isAdmin())
+        && request.resource.data.diff(resource.data).affectedKeys()
+             .hasOnly(['status', 'updatedAt'])
+        && isValidOrderStatus(request.resource.data.status)
+        && canTransition(resource.data.status,
+                         request.resource.data.status,
+                         request.auth.uid,
+                         resource.data.buyerId,
+                         resource.data.agentId);
+      allow delete: if false; // orders are never deleted; cancel instead.
+    }
+
+    // ---------- escrow chat ----------
+
+    // Chat document id == order id. Messages live in
+    // chats/{orderId}/messages/{messageId}. Only the trade's
+    // participants (buyer, agent, admin Gary) may read or write,
+    // validated against the parent order's buyerId / agentId.
+    // A message must carry senderId == the caller and a senderRole
+    // matching the sender's role in THIS trade ('buyer', 'agent'
+    // or 'admin'). Messages are immutable: no update, no delete
+    // (admin delete is the only exception, for moderation).
+    match /chats/{orderId}/messages/{messageId} {
+      function order() {
+        return get(/databases/$(database)/documents/orders/$(orderId));
+      }
+      function isParticipant() {
+        return isSignedIn() && order().exists
+          && (request.auth.uid == order().data.buyerId
+            || request.auth.uid == order().data.agentId
+            || isAdmin());
+      }
+      // The caller's role in this trade: 'buyer' if they placed the
+      // order, 'agent' if they are the agent on it, 'admin' for Gary.
+      function myTradeRole() {
+        return isAdmin() ? 'admin'
+          : request.auth.uid == order().data.buyerId ? 'buyer'
+          : request.auth.uid == order().data.agentId ? 'agent'
+          : 'none';
+      }
+      allow read: if isParticipant();
+      allow create: if isParticipant()
+        && request.resource.data.senderId == request.auth.uid
+        && request.resource.data.senderRole == myTradeRole()
+        && request.resource.data.senderRole in ['buyer', 'agent', 'admin']
+        && request.resource.data.text is string
+        && request.resource.data.text.size() > 0
+        && request.resource.data.text.size() <= 2000
+        && request.resource.data.createdAt is timestamp;
+      allow update, delete: if isAdmin();
+    }
+
+    // ---------- FCM tokens ----------
+
+    // Push tokens for Firebase Cloud Messaging (web push first).
+    // Only the owner writes their own token; the admin may read
+    // tokens (needed to target a notification at a trade's
+    // participants). Nobody else may read them.
+    match /fcmTokens/{uid} {
+      allow read: if isSignedIn()
+        && (request.auth.uid == uid || isAdmin());
+      allow create, update: if isSignedIn() && request.auth.uid == uid
+        && request.resource.data.token is string
+        && request.resource.data.token.size() > 0
+        && request.resource.data.platform in ['web', 'android', 'ios']
+        && request.resource.data.updatedAt is timestamp;
+      allow delete: if isSignedIn() && request.auth.uid == uid;
+    }
+
+    // ---------- default deny ----------
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}

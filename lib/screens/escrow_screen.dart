@@ -7,6 +7,10 @@ import '../data.dart';
 import '../l10n.dart';
 import '../rates.dart';
 import '../rates_store.dart';
+import '../services/auth_service.dart';
+import '../services/chat_service.dart';
+import '../services/fcm_service.dart';
+import '../services/orders_service.dart';
 import '../widgets.dart';
 
 /// Orders tab: Chat + Escrow for the order confirmed on the
@@ -15,14 +19,28 @@ import '../widgets.dart';
 /// the totals are amount x live effective rate +/- 1% fee, and the
 /// chat starts with an order-summary line plus an admin line.
 /// Three people are in the chat: You, the Agent, and Admin (Gary).
-/// The bell button notifies Admin & Agent (local-only hook for now —
-/// no backend exists yet, so nothing actually leaves the device).
+///
+/// Chat is shared over Firestore when [orderId] is set (the id
+/// returned by OrdersService.createOrder when the order card was
+/// confirmed): messages stream in real time via
+/// ChatService.watchMessages and sends go through
+/// ChatService.sendMessage. Without an order id (degraded mode —
+/// Firebase unavailable / offline / signed out) the chat stays
+/// local-only exactly as before, and a failed remote send falls
+/// back to the local list so the message is never lost on screen.
+///
+/// The bell button notifies Admin & Agent: it tries the FCM
+/// permission/token flow first, and always keeps the local-only
+/// confirmation (system line + snackbar). A denied permission or a
+/// missing backend changes nothing about that confirmation.
 class EscrowScreen extends StatefulWidget {
   final L10n l10n;
   final Order? order;
+  final String? orderId;
   const EscrowScreen({
     required this.l10n,
     required this.order,
+    this.orderId,
     super.key,
   });
 
@@ -53,7 +71,8 @@ class _EscrowScreenState extends State<EscrowScreen> {
   @override
   void didUpdateWidget(covariant EscrowScreen oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (oldWidget.order?.listing.id != widget.order?.listing.id ||
+    if (oldWidget.orderId != widget.orderId ||
+        oldWidget.order?.listing.id != widget.order?.listing.id ||
         oldWidget.order?.direction != widget.order?.direction ||
         oldWidget.order?.amount != widget.order?.amount ||
         oldWidget.order?.payMmk != widget.order?.payMmk) {
@@ -163,22 +182,119 @@ class _EscrowScreenState extends State<EscrowScreen> {
         '${formatMmk(order.totalMmkValue)} MMK';
   }
 
-  void _sendMessage() {
+  /// The two system lines every chat starts with: the order
+  /// summary and the admin line. (No KPay number is invented —
+  /// the admin line is a UI string; the number arrives in the
+  /// chat from Admin Gary himself.)
+  List<ChatMessage> _systemMessages(CurrencyRate rate) => [
+        ChatMessage(_summaryLine(rate), false, ''),
+        ChatMessage(widget.l10n('adminWillSendKpay'), false, '',
+            isAdmin: true),
+      ];
+
+  AuthService? get _auth {
+    try {
+      return context.read<AuthService?>();
+    } catch (_) {
+      return null;
+    }
+  }
+
+  ChatService? get _chatService {
+    try {
+      return context.read<ChatService>();
+    } catch (_) {
+      return null;
+    }
+  }
+
+  String? get _myUid => _auth?.currentUser?.uid;
+
+  /// My role in THIS trade: 'admin' for Gary, 'agent' when I am
+  /// the agent on the order, 'buyer' otherwise. The rules check
+  /// this against the parent order, so it must be derived, never
+  /// typed by the user.
+  String _myTradeRole(Order order, String uid) {
+    if (_auth?.isAdmin == true) return 'admin';
+    if (uid == order.resolvedAgentId) return 'agent';
+    return 'buyer';
+  }
+
+  /// A remote message as a display message: fromMe by sender id,
+  /// sender name labelled for the other side (Admin Gary / the
+  /// agent's name / the sender's display name).
+  ChatMessage _displayMessage(ChatMessage msg, Order order) {
+    final uid = _myUid;
+    final fromMe = msg.senderId != null && msg.senderId == uid;
+    final label = msg.senderRole == 'admin'
+        ? widget.l10n('adminGary')
+        : msg.senderRole == 'agent'
+            ? order.listing.agentName
+            : (msg.senderName ?? widget.l10n('you'));
+    return ChatMessage(
+      msg.text,
+      fromMe,
+      msg.time,
+      isAdmin: msg.senderRole == 'admin',
+      id: msg.id,
+      senderId: msg.senderId,
+      senderRole: msg.senderRole,
+      senderName: fromMe ? null : label,
+      createdAt: msg.createdAt,
+    );
+  }
+
+  Future<void> _sendMessage() async {
     final text = _chatController.text.trim();
     if (text.isEmpty) return;
+    _chatController.clear();
+    final orderId = widget.orderId;
+    final order = _order;
+    if (orderId != null && order != null) {
+      try {
+        final uid = _myUid;
+        final chat = _chatService;
+        if (uid != null && chat != null) {
+          final auth = _auth;
+          final name = auth?.currentUser?.displayName ??
+              auth?.currentUser?.email ??
+              widget.l10n('you');
+          await chat.sendMessage(
+            orderId,
+            senderId: uid,
+            senderRole: _myTradeRole(order, uid),
+            senderName: name,
+            text: text,
+          );
+          // Sent: the remote stream shows it. Nothing local to add.
+          return;
+        }
+      } catch (_) {
+        // Degraded mode (Firebase unavailable / offline): fall
+        // through to the local list below.
+      }
+    }
     final now = DateTime.now();
     final time =
         '${now.hour.toString().padLeft(2, '0')}:${now.minute.toString().padLeft(2, '0')}';
     setState(() {
       _userMessages.add(ChatMessage(text, true, time));
-      _chatController.clear();
     });
   }
 
-  /// Noti button: tells Admin & Agent about this order. Local-only
-  /// for now — no backend exists yet, so nothing actually leaves the
-  /// device; the system line + snackbar confirm it was recorded.
-  void _notify() {
+  /// Noti button: tells Admin & Agent about this order. First
+  /// tries the real push flow (permission + token via FCM); any
+  /// outcome — denied, no Firebase, offline — leaves the
+  /// local-only confirmation below untouched, exactly as before
+  /// (system line + snackbar confirming it was recorded).
+  Future<void> _notify() async {
+    try {
+      final fcm = context.read<FcmService?>();
+      await fcm?.requestPermissionAndStoreToken();
+    } catch (_) {
+      // Push is best-effort; the local confirmation still stands.
+    }
+    if (!mounted) return;
     setState(() {
       _notified = true;
       _userMessages.add(ChatMessage(widget.l10n('youNotified'), false, ''));
@@ -315,13 +431,30 @@ class _EscrowScreenState extends State<EscrowScreen> {
   }
 
   Widget _chatSection(Order order, CurrencyRate rate, L10n l10n) {
-    // Chat starts with the order summary + an admin line, then
-    // whatever the user actually types (and noti confirmations).
-    final messages = [
-      ChatMessage(_summaryLine(rate), false, ''),
-      ChatMessage(l10n('adminWillSendKpay'), false, '', isAdmin: true),
-      ..._userMessages,
-    ];
+    final orderId = widget.orderId;
+    final chat = _chatService;
+    if (orderId == null || chat == null) {
+      // Local-only chat (no order in Firestore yet): the two
+      // system lines plus whatever the user typed.
+      return _chatCard(
+          order, l10n, [..._systemMessages(rate), ..._userMessages]);
+    }
+    return StreamBuilder<List<ChatMessage>>(
+      stream: chat.watchMessages(orderId),
+      builder: (context, snapshot) {
+        final remote = snapshot.data ?? const <ChatMessage>[];
+        return _chatCard(order, l10n, [
+          ..._systemMessages(rate),
+          ...remote.map((m) => _displayMessage(m, order)),
+          // Messages typed while the remote send failed stay
+          // visible locally below the shared history.
+          ..._userMessages,
+        ]);
+      },
+    );
+  }
+
+  Widget _chatCard(Order order, L10n l10n, List<ChatMessage> messages) {
     return Card(
       margin: const EdgeInsets.fromLTRB(16, 8, 16, 4),
       elevation: 0,
@@ -499,6 +632,22 @@ class _EscrowScreenState extends State<EscrowScreen> {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
+            // Remote messages from the other side carry the
+            // sender's name (Admin Gary / the agent / the buyer).
+            if (!isMe && msg.senderName != null) ...[
+              Text(
+                msg.senderName!,
+                style: TextStyle(
+                  fontSize: 11,
+                  fontWeight: FontWeight.w700,
+                  color: msg.senderRole == 'admin'
+                      ? TpColors.gold
+                      : TpColors.muted,
+                  height: kMyLineHeight,
+                ),
+              ),
+              const SizedBox(height: 2),
+            ],
             Text(
               msg.text,
               style: TextStyle(
@@ -638,6 +787,24 @@ class _EscrowScreenState extends State<EscrowScreen> {
                     ? null
                     : () {
                         setState(() => _paid = true);
+                        // Record the payment on the shared order when
+                        // this trade lives in Firestore (orderId set):
+                        // buyer pending_payment -> paid. Best-effort —
+                        // the local paid state already shows, and a
+                        // failed write (degraded mode) changes
+                        // nothing on screen. The service is read
+                        // synchronously here (before the async gap).
+                        final orderId = widget.orderId;
+                        if (orderId != null) {
+                          final orders =
+                              context.read<OrdersService>();
+                          unawaited(Future(() async {
+                            try {
+                              await orders.updateOrderStatus(
+                                  orderId, 'paid');
+                            } catch (_) {}
+                          }));
+                        }
                         ScaffoldMessenger.of(context).showSnackBar(
                           SnackBar(content: Text(l10n('demoPaid'))),
                         );

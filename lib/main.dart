@@ -1,17 +1,39 @@
+import 'package:firebase_core/firebase_core.dart';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
 import 'data.dart';
+import 'firebase_options.dart';
 import 'l10n.dart';
-import 'listings_store.dart';
 import 'rates_store.dart';
+import 'screens/dashboard_screen.dart';
 import 'screens/escrow_screen.dart';
 import 'screens/home_screen.dart';
 import 'screens/marketplace_screen.dart';
 import 'screens/profile_screen.dart';
+import 'services/applications_service.dart';
+import 'services/auth_service.dart';
+import 'services/chat_service.dart';
+import 'services/fcm_service.dart';
+import 'services/listings_store.dart';
+import 'services/orders_service.dart';
 import 'widgets.dart';
 
-void main() {
+Future<void> main() async {
+  WidgetsFlutterBinding.ensureInitialized();
+  // Firebase initialisation (real config in firebase_options.dart,
+  // project trustpay-7a6e2). If init fails (offline / wrong
+  // config), every Firestore/Auth call fails at runtime
+  // afterwards. The services catch those failures and degrade
+  // (empty listings, sign-in error state) instead of crashing —
+  // so a failed init must never stop the app from starting.
+  try {
+    await Firebase.initializeApp(
+      options: DefaultFirebaseOptions.currentPlatform,
+    );
+  } catch (e) {
+    debugPrint('TrustPay: Firebase.initializeApp failed (degraded mode): $e');
+  }
   runApp(const TrustPayApp());
 }
 
@@ -21,6 +43,13 @@ void main() {
 /// Language: English / Myanmar toggle in the header.
 /// No demo data: the Marketplace starts empty until an agent posts
 /// a listing; rates are the live street rates (see RatesStore).
+/// Backend (Phase 1): shared listings, shared escrow chat, agent
+/// applications and push-token plumbing over Firestore — see
+/// backend-schema.md. The services are owned by the State (not
+/// created inside the provider tree) so [_openEscrow] can use them
+/// directly; the providers expose those same instances to the
+/// screens. The UI worker's screens look the services up with
+/// nullable watches, which resolve against these registrations.
 class TrustPayApp extends StatefulWidget {
   const TrustPayApp({super.key});
 
@@ -29,15 +58,57 @@ class TrustPayApp extends StatefulWidget {
 }
 
 class _TrustPayAppState extends State<TrustPayApp> {
+  late final AuthService _authService = AuthService();
+  late final ListingsStore _listingsStore =
+      ListingsStore(authService: _authService);
+  late final OrdersService _ordersService =
+      OrdersService(authService: _authService);
+  late final ChatService _chatService = ChatService();
+  late final ApplicationsService _applicationsService =
+      ApplicationsService(authService: _authService);
+  late final FcmService _fcmService = FcmService(auth: _authService);
+
   int _index = 0;
   bool _myanmar = false;
   Order? _activeOrder;
+  String? _activeOrderId;
 
   L10n get l10n => L10n(_myanmar);
 
-  void _openEscrow(Order order) {
+  @override
+  void dispose() {
+    _authService.dispose();
+    _listingsStore.dispose();
+    _fcmService.dispose();
+    super.dispose();
+  }
+
+  /// Marketplace order-card confirm: persist the order in
+  /// Firestore first (status 'pending_payment'), then open the
+  /// escrow chat with the returned order id. Degraded mode
+  /// (Firebase unavailable / offline / signed out): the Firestore
+  /// write fails and the escrow screen opens with the local order
+  /// and no order id instead — the chat then stays local-only.
+  Future<void> _openEscrow(Order order) async {
+    Order orderToShow = order;
+    String? orderId;
+    try {
+      final buyerId = _authService.currentUser?.uid;
+      if (buyerId != null) {
+        final withBuyer = order.copyWith(
+          buyerId: buyerId,
+          agentId: order.resolvedAgentId,
+        );
+        orderId = await _ordersService.createOrder(withBuyer);
+        orderToShow = withBuyer.copyWith(id: orderId);
+      }
+    } catch (e) {
+      debugPrint('TrustPay: createOrder failed, opening local escrow: $e');
+    }
+    if (!mounted) return;
     setState(() {
-      _activeOrder = order;
+      _activeOrder = orderToShow;
+      _activeOrderId = orderId;
       _index = 2; // Orders tab = Chat & Escrow.
     });
   }
@@ -47,12 +118,18 @@ class _TrustPayAppState extends State<TrustPayApp> {
     final screens = [
       HomeScreen(l10n: l10n),
       MarketplaceScreen(l10n: l10n, onOpenEscrow: _openEscrow),
-      EscrowScreen(l10n: l10n, order: _activeOrder),
+      EscrowScreen(l10n: l10n, order: _activeOrder, orderId: _activeOrderId),
       ProfileScreen(l10n: l10n),
+      DashboardScreen(l10n: l10n),
     ];
     return MultiProvider(
       providers: [
-        ChangeNotifierProvider(create: (_) => ListingsStore()),
+        ChangeNotifierProvider<AuthService>.value(value: _authService),
+        ChangeNotifierProvider<ListingsStore>.value(value: _listingsStore),
+        ChangeNotifierProvider<FcmService>.value(value: _fcmService),
+        Provider<OrdersService>.value(value: _ordersService),
+        Provider<ChatService>.value(value: _chatService),
+        Provider<ApplicationsService>.value(value: _applicationsService),
         ChangeNotifierProvider(create: (_) => RatesStore()),
       ],
       child: MaterialApp(
@@ -152,6 +229,10 @@ class _TrustPayAppState extends State<TrustPayApp> {
                 icon: const Icon(Icons.person_outline),
                 activeIcon: const Icon(Icons.person),
                 label: l10n('profile')),
+            BottomNavigationBarItem(
+                icon: const Icon(Icons.dashboard_outlined),
+                activeIcon: const Icon(Icons.dashboard),
+                label: l10n('dashboard')),
           ],
         ),
         ),

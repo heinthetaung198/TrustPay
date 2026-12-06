@@ -1,22 +1,38 @@
 import 'package:flutter/material.dart';
+import 'package:provider/provider.dart';
 
 import '../l10n.dart';
+import '../services/auth_service.dart';
 import '../widgets.dart';
+import 'agent_application_screen.dart';
+import 'dashboard_screen.dart';
 
 /// Profile tab: account header, menu, and order history.
 /// No orders exist yet — the history shows an empty state, and there
 /// are no fake trade stats until real trades happen.
+/// Shows sign-in state (Google sign-in when signed out; name /
+/// avatar / role + sign out when signed in), application status
+/// from the role, and links to the Dashboard / Apply form.
 class ProfileScreen extends StatelessWidget {
   final L10n l10n;
   const ProfileScreen({required this.l10n, super.key});
 
+  String _roleLabel(String role) => switch (role) {
+        'agent' => l10n('roleAgent'),
+        'agent-pending' => l10n('roleAgentPending'),
+        'admin' => l10n('roleAdmin'),
+        _ => l10n('roleUser'),
+      };
+
   @override
   Widget build(BuildContext context) {
+    final auth = context.watch<AuthService?>();
     return ListView(
       children: [
-        _header(l10n),
+        _header(context, auth),
+        if (auth != null && auth.isSignedIn) _statusCard(context, auth),
         SectionTitle(l10n('profile')),
-        _menu(l10n),
+        _menu(context, auth),
         SectionTitle(l10n('orderHistory')),
         _emptyOrders(l10n),
         const SizedBox(height: 24),
@@ -24,53 +40,218 @@ class ProfileScreen extends StatelessWidget {
     );
   }
 
-  Widget _header(L10n l10n) {
+  Widget _header(BuildContext context, AuthService? auth) {
+    final user = auth?.currentUser;
+    final signedIn = auth != null && auth.isSignedIn;
+    final name = user?.displayName ?? user?.email;
+    final photoUrl = user?.photoURL;
     return Container(
       color: Colors.white,
       padding: const EdgeInsets.fromLTRB(16, 16, 16, 12),
-      child: Row(
+      child: Column(
         children: [
-          const CircleAvatar(
-            radius: 26,
-            backgroundColor: TpColors.blueLight,
-            child: Icon(Icons.person, size: 30, color: TpColors.blue),
-          ),
-          const SizedBox(width: 12),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Row(
+          Row(
+            children: [
+              CircleAvatar(
+                radius: 26,
+                backgroundColor: TpColors.blueLight,
+                backgroundImage:
+                    photoUrl != null ? NetworkImage(photoUrl) : null,
+                child: photoUrl == null
+                    ? const Icon(Icons.person,
+                        size: 30, color: TpColors.blue)
+                    : null,
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    const Text('Gary',
-                        style: TextStyle(
-                            fontSize: 16, fontWeight: FontWeight.w700)),
-                    const SizedBox(width: 6),
-                    VerifiedBadge(l10n),
+                    Row(
+                      children: [
+                        Expanded(
+                          child: Text(
+                            signedIn
+                                ? (name ?? l10n('signedInAs'))
+                                : l10n('signInToContinue'),
+                            style: const TextStyle(
+                                fontSize: 16,
+                                fontWeight: FontWeight.w700,
+                                height: kMyLineHeight),
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                        ),
+                        if (signedIn) ...[
+                          const SizedBox(width: 6),
+                          VerifiedBadge(l10n),
+                        ],
+                      ],
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      signedIn
+                          ? _roleLabel(auth.currentRole)
+                          : l10n('memberSince'),
+                      style: const TextStyle(
+                          fontSize: 12,
+                          color: TpColors.muted,
+                          height: kMyLineHeight),
+                    ),
                   ],
                 ),
-                const SizedBox(height: 2),
-                Text(l10n('memberSince'),
-                    style: const TextStyle(
-                        fontSize: 12,
-                        color: TpColors.muted,
-                        height: kMyLineHeight)),
-              ],
-            ),
+              ),
+            ],
           ),
-          const Icon(Icons.chevron_right, color: TpColors.muted),
+          const SizedBox(height: 12),
+          SizedBox(
+            width: double.infinity,
+            height: 44,
+            child: signedIn
+                ? OutlinedButton(
+                    key: const ValueKey('signOutButton'),
+                    onPressed: () async {
+                      try {
+                        await auth.signOut();
+                      } catch (_) {
+                        if (context.mounted) {
+                          ScaffoldMessenger.of(context).showSnackBar(
+                            SnackBar(
+                                content:
+                                    Text(l10n('somethingWentWrong'))),
+                          );
+                        }
+                      }
+                    },
+                    child: Text(l10n('signOut'),
+                        style: const TextStyle(
+                            fontSize: 14,
+                            fontWeight: FontWeight.w700,
+                            height: kMyLineHeight)),
+                  )
+                : ElevatedButton(
+                    key: const ValueKey('profileSignInButton'),
+                    onPressed: auth == null
+                        ? () {
+                            ScaffoldMessenger.of(context).showSnackBar(
+                              SnackBar(
+                                  content: Text(
+                                      l10n('servicesUnavailable'))),
+                            );
+                          }
+                        : () async {
+                            try {
+                              await auth.signInWithGoogle();
+                            } catch (_) {
+                              if (context.mounted) {
+                                ScaffoldMessenger.of(context).showSnackBar(
+                                  SnackBar(
+                                      content: Text(
+                                          l10n('somethingWentWrong'))),
+                                );
+                              }
+                            }
+                          },
+                    style: ElevatedButton.styleFrom(
+                      backgroundColor: TpColors.blue,
+                      foregroundColor: Colors.white,
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(10),
+                      ),
+                    ),
+                    child: Text(l10n('signInWithGoogle'),
+                        style: const TextStyle(
+                            fontSize: 14,
+                            fontWeight: FontWeight.w700,
+                            height: kMyLineHeight)),
+                  ),
+          ),
         ],
       ),
     );
   }
 
-  Widget _menu(L10n l10n) {
-    final items = [
-      (Icons.receipt_long, l10n('myOrders')),
-      (Icons.rocket_launch, l10n('boostListing')),
-      (Icons.account_balance_wallet, l10n('wallet')),
-      (Icons.settings, l10n('settings')),
-      (Icons.help_outline, l10n('help')),
+  /// Application status, derived from the role. A rejected
+  /// application leaves the role as 'user' (per the schema), so a
+  /// past rejection cannot be told apart from never applying —
+  /// that case shows the plain user state.
+  Widget _statusCard(BuildContext context, AuthService auth) {
+    return StreamBuilder<String>(
+      stream: auth.roleStream,
+      initialData: auth.currentRole,
+      builder: (context, snapshot) {
+        final role = snapshot.data ?? auth.currentRole;
+        final (String label, Color color) = switch (role) {
+          'agent-pending' => (
+              l10n('applicationPending'),
+              TpColors.gold,
+            ),
+          'agent' => (
+              l10n('applicationApproved'),
+              TpColors.green,
+            ),
+          'admin' => (
+              l10n('roleAdmin'),
+              TpColors.blue,
+            ),
+          _ => (
+              l10n('roleUser'),
+              TpColors.muted,
+            ),
+        };
+        return Card(
+          margin: const EdgeInsets.fromLTRB(16, 12, 16, 0),
+          elevation: 0,
+          color: TpColors.card,
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(12),
+            side: const BorderSide(color: TpColors.border),
+          ),
+          child: ListTile(
+            dense: true,
+            leading: Icon(Icons.badge_outlined, size: 20, color: color),
+            title: Text('${l10n('applicationStatus')}: $label',
+                style: const TextStyle(
+                    fontSize: 13.5, height: kMyLineHeight)),
+            trailing: const Icon(Icons.chevron_right,
+                size: 18, color: TpColors.muted),
+            onTap: () => Navigator.of(context).push(
+              MaterialPageRoute(
+                builder: (_) => DashboardScreen(l10n: l10n),
+              ),
+            ),
+          ),
+        );
+      },
+    );
+  }
+
+  Widget _menu(BuildContext context, AuthService? auth) {
+    final signedIn = auth != null && auth.isSignedIn;
+    final items = <(IconData, String, VoidCallback)>[
+      (
+        Icons.dashboard_outlined,
+        l10n('dashboard'),
+        () => Navigator.of(context).push(
+          MaterialPageRoute(
+            builder: (_) => DashboardScreen(l10n: l10n),
+          ),
+        ),
+      ),
+      if (signedIn)
+        (
+          Icons.person_add_outlined,
+          l10n('applyToBeAgent'),
+          () => Navigator.of(context).push(
+            MaterialPageRoute(
+              builder: (_) => AgentApplicationScreen(l10n: l10n),
+            ),
+          ),
+        ),
+      (Icons.receipt_long, l10n('myOrders'), () {}),
+      (Icons.rocket_launch, l10n('boostListing'), () {}),
+      (Icons.account_balance_wallet, l10n('wallet'), () {}),
+      (Icons.settings, l10n('settings'), () {}),
+      (Icons.help_outline, l10n('help'), () {}),
     ];
     return Card(
       margin: const EdgeInsets.symmetric(horizontal: 16),
@@ -90,7 +271,7 @@ class ProfileScreen extends StatelessWidget {
                     fontSize: 13.5, height: kMyLineHeight)),
             trailing:
                 const Icon(Icons.chevron_right, size: 18, color: TpColors.muted),
-            onTap: () {},
+            onTap: item.$3,
           );
         }).toList(),
       ),

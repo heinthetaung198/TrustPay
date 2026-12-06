@@ -3,11 +3,13 @@ import 'package:provider/provider.dart';
 
 import '../data.dart';
 import '../l10n.dart';
-import '../listings_store.dart';
 import '../rates.dart';
 import '../rates_store.dart';
+import '../services/auth_service.dart';
+import '../services/listings_store.dart';
 import '../widgets.dart';
-import 'post_listing_screen.dart';
+import 'agent_application_screen.dart';
+import 'agent_dashboard_screen.dart';
 
 /// Marketplace tab, Binance P2P style.
 ///
@@ -46,6 +48,10 @@ class _MarketplaceScreenState extends State<MarketplaceScreen> {
     final shown = _sortedFor(listings);
     return Column(
       children: [
+        // Role-aware action instead of the old public post button
+        // (removed: only approved agents post, from their dashboard).
+        // Agent -> open Agent Dashboard; signed-in non-agent -> apply
+        // to be an agent; signed out -> sign-in prompt.
         Padding(
           padding: const EdgeInsets.fromLTRB(16, 12, 16, 4),
           child: SizedBox(
@@ -56,23 +62,7 @@ class _MarketplaceScreenState extends State<MarketplaceScreen> {
             // (and system fonts with taller stacks overflowed).
             // 56px keeps the full glyphs inside with room.
             height: 56,
-            child: ElevatedButton.icon(
-              key: const ValueKey('postListingButton'),
-              onPressed: () => _openPostListing(context),
-              icon: const Icon(Icons.add, size: 18),
-              label: Text(l10n('postListing'),
-                  style: const TextStyle(
-                      fontSize: 14,
-                      fontWeight: FontWeight.w700,
-                      height: kMyLineHeight)),
-              style: ElevatedButton.styleFrom(
-                backgroundColor: TpColors.blue,
-                foregroundColor: Colors.white,
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(10),
-                ),
-              ),
-            ),
+            child: _roleActionButton(context),
           ),
         ),
         // Currency selector.
@@ -174,17 +164,96 @@ class _MarketplaceScreenState extends State<MarketplaceScreen> {
     return shown;
   }
 
-  Future<void> _openPostListing(BuildContext context) async {
-    final posted = await Navigator.of(context).push<bool>(
-      MaterialPageRoute(
-        builder: (_) => PostListingScreen(l10n: l10n),
-      ),
-    );
-    if (posted == true && context.mounted) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(l10n('listingPosted'))),
+  /// The top action button, by role. The public "+ Listing တင်ရန်"
+  /// button is gone: only approved agents post listings, from
+  /// their dashboard. Auth is read nullable so the Marketplace
+  /// still renders if the auth provider is not wired yet.
+  Widget _roleActionButton(BuildContext context) {
+    final auth = context.watch<AuthService?>();
+    final isAgent =
+        auth != null && auth.isSignedIn && auth.currentRole == 'agent';
+    final isAdmin =
+        auth != null && auth.isSignedIn && auth.currentRole == 'admin';
+    final signedIn = auth != null && auth.isSignedIn;
+    if (isAgent || isAdmin) {
+      return ElevatedButton.icon(
+        key: const ValueKey('agentDashboardButton'),
+        onPressed: () => Navigator.of(context).push(
+          MaterialPageRoute(
+            builder: (_) => AgentDashboardScreen(l10n: l10n),
+          ),
+        ),
+        icon: const Icon(Icons.dashboard_outlined, size: 18),
+        label: Text(l10n('agentDashboard'),
+            style: const TextStyle(
+                fontSize: 14,
+                fontWeight: FontWeight.w700,
+                height: kMyLineHeight)),
+        style: ElevatedButton.styleFrom(
+          backgroundColor: TpColors.blue,
+          foregroundColor: Colors.white,
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(10),
+          ),
+        ),
       );
     }
+    if (signedIn) {
+      return OutlinedButton.icon(
+        key: const ValueKey('applyAgentButton'),
+        onPressed: () => Navigator.of(context).push(
+          MaterialPageRoute(
+            builder: (_) => AgentApplicationScreen(l10n: l10n),
+          ),
+        ),
+        icon: const Icon(Icons.person_add_outlined, size: 18),
+        label: Text(l10n('applyToBeAgent'),
+            style: const TextStyle(
+                fontSize: 14,
+                fontWeight: FontWeight.w700,
+                height: kMyLineHeight)),
+        style: OutlinedButton.styleFrom(
+          foregroundColor: TpColors.blue,
+          side: const BorderSide(color: TpColors.blue),
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(10),
+          ),
+        ),
+      );
+    }
+    return ElevatedButton.icon(
+      key: const ValueKey('marketplaceSignInButton'),
+      onPressed: () async {
+        if (auth == null) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(content: Text(l10n('servicesUnavailable'))),
+          );
+          return;
+        }
+        try {
+          await auth.signInWithGoogle();
+        } catch (_) {
+          if (context.mounted) {
+            ScaffoldMessenger.of(context).showSnackBar(
+              SnackBar(content: Text(l10n('somethingWentWrong'))),
+            );
+          }
+        }
+      },
+      icon: const Icon(Icons.login, size: 18),
+      label: Text(l10n('signIn'),
+          style: const TextStyle(
+              fontSize: 14,
+              fontWeight: FontWeight.w700,
+              height: kMyLineHeight)),
+      style: ElevatedButton.styleFrom(
+        backgroundColor: TpColors.blue,
+        foregroundColor: Colors.white,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(10),
+        ),
+      ),
+    );
   }
 
   Future<void> _openOrderSheet(Listing listing) async {

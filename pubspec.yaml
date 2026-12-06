@@ -20,6 +20,19 @@ dependencies:
   http: ^1.4.0
   provider: ^6.1.5
 
+  # Firebase backend deps (Phase 1). Pinned below the latest releases
+  # because firebase_core 5.2.0 / cloud_firestore 7.2.0 /
+  # firebase_auth 7.1.0 / firebase_messaging 17.1.0 require
+  # Dart ^3.12.0 / Flutter >=3.44.0, but this VM runs
+  # Flutter 3.35.7 / Dart 3.9.2. These are the newest versions
+  # compatible with that SDK. google_sign_in 7.2.0 is the latest
+  # and is compatible.
+  firebase_core: ^5.1.0
+  cloud_firestore: ^7.1.0
+  firebase_auth: ^7.0.1
+  firebase_messaging: ^17.0.1
+  google_sign_in: ^7.2.0
+
 dev_dependencies:
   flutter_test:
     sdk: flutter

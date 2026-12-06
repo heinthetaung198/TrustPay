@@ -3,6 +3,9 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:provider/provider.dart';
+import 'package:trustpay/data.dart';
+import 'package:trustpay/listings_store.dart';
 import 'package:trustpay/main.dart';
 
 /// Loads the real fonts (Roboto + Noto Sans Myanmar + MaterialIcons)
@@ -46,31 +49,34 @@ void main() {
     await tester.pumpAndSettle();
   }
 
-  /// Posts one USD agent listing with the agent's OWN prices
-  /// (default sell 5,359 / buy 5,253, 10–1,000) and lands back
-  /// on the Marketplace. In tests the live rate fetch fails, so
-  /// the demo rates apply: USD buy ref 4,500, sell ref 4,480 —
-  /// but the listing's prices are the agent's own and ignore
-  /// the reference.
-  Future<void> postTestListing(WidgetTester tester,
+  /// Seeds one USD agent listing with the agent's OWN prices
+  /// (default sell 5,359 / buy 5,253, 10–1,000) directly into the
+  /// ListingsStore, and lands back on the Marketplace. The public
+  /// post form is gone — only approved agents post, from their
+  /// dashboard — so tests seed the store instead of filling a
+  /// form. In tests Firebase is degraded, so addListing inserts
+  /// locally (optimistic) and the listing appears immediately.
+  /// The listing's prices are the agent's own and ignore the
+  /// reference (in tests the live rate fetch fails, so the demo
+  /// rates apply: USD buy ref 4,500, sell ref 4,480).
+  Future<void> seedTestListing(WidgetTester tester,
       {String sell = '5359', String buy = '5253'}) async {
     await tester.tap(find.text('Marketplace'));
     await tester.pumpAndSettle();
-    await tester.tap(find.byKey(const ValueKey('postListingButton')));
-    await tester.pumpAndSettle();
-    await tester.enterText(
-        find.byKey(const ValueKey('agentNameField')), 'Test Agent');
-    await tester.tap(find.widgetWithText(ChoiceChip, 'USD'));
-    await tester.enterText(
-        find.byKey(const ValueKey('sellPriceField')), sell);
-    await tester.enterText(
-        find.byKey(const ValueKey('buyPriceField')), buy);
-    await tester.enterText(
-        find.byKey(const ValueKey('minAmountField')), '10');
-    await tester.enterText(
-        find.byKey(const ValueKey('maxAmountField')), '1000');
-    await tester.pumpAndSettle();
-    await tester.tap(find.byKey(const ValueKey('submitListingButton')));
+    final store = Provider.of<ListingsStore>(
+        tester.element(find.byType(MaterialApp)),
+        listen: false);
+    await store.addListing(Listing(
+      id: 'test-listing-usd',
+      agentId: 'test-agent',
+      agentName: 'Test Agent',
+      currency: 'USD',
+      sellPrice: double.parse(sell),
+      buyPrice: double.parse(buy),
+      minAmount: 10,
+      maxAmount: 1000,
+      createdAt: DateTime.now(),
+    ));
     await tester.pumpAndSettle();
   }
 
@@ -102,16 +108,25 @@ void main() {
     expect(find.textContaining('Margin'), findsNothing);
     expect(find.textContaining('margin'), findsNothing);
 
-    // Bottom nav labels.
-    expect(find.text('Home'), findsOneWidget);
-    expect(find.text('Marketplace'), findsOneWidget);
-    expect(find.text('Orders'), findsOneWidget);
-    expect(find.text('Profile'), findsOneWidget);
+    // Bottom nav labels (scoped to the nav bar: the Profile tab
+    // itself also shows a 'Profile' section title).
+    for (final label in
+        ['Home', 'Marketplace', 'Orders', 'Dashboard', 'Profile']) {
+      expect(
+          find.descendant(
+              of: find.byType(BottomNavigationBar),
+              matching: find.text(label)),
+          findsOneWidget);
+    }
 
     // Marketplace: currency selector + Buy/Sell toggle + empty state.
     await tester.tap(find.text('Marketplace'));
     await tester.pumpAndSettle();
-    expect(find.byKey(const ValueKey('postListingButton')), findsOneWidget);
+    // Signed out: the top button is Sign in (the public post
+    // button is gone — only approved agents post, from their
+    // dashboard).
+    expect(find.byKey(const ValueKey('marketplaceSignInButton')),
+        findsOneWidget);
     for (final code in ['USD', 'THB', 'KRW', 'MYR', 'SGD']) {
       expect(find.widgetWithText(ChoiceChip, code), findsOneWidget);
     }
@@ -130,19 +145,20 @@ void main() {
     expect(find.text('No order selected'), findsOneWidget);
 
     // Profile order history is empty.
-    await tester.tap(find.text('Profile'));
+    await tester.tap(find.descendant(
+        of: find.byType(BottomNavigationBar),
+        matching: find.text('Profile')));
     await tester.pumpAndSettle();
     expect(find.text('No orders yet'), findsOneWidget);
   });
 
   testWidgets(
-      'Post an agent listing with own prices and see it in the USD list, both ways',
+      'Agent listing shows in the USD list, both ways',
       (tester) async {
     await pumpApp(tester);
-    await postTestListing(tester);
+    await seedTestListing(tester);
 
-    // The listing is posted and visible in the USD list.
-    expect(find.text('Listing posted!'), findsOneWidget);
+    // The seeded listing is visible in the USD list.
     expect(find.text('Test Agent'), findsOneWidget);
     expect(find.text('New'), findsOneWidget);
     expect(find.text('10 – 1,000 USD'), findsOneWidget);
@@ -161,7 +177,7 @@ void main() {
       'Buy order card with MMK input: pay 54,126 = 53,590 exchanged + 536 fee, receive 10 USD',
       (tester) async {
     await pumpApp(tester);
-    await postTestListing(tester);
+    await seedTestListing(tester);
 
     // Tap the agent row to open the order card.
     await tester.tap(find.text('Test Agent'));
@@ -182,7 +198,7 @@ void main() {
       'Buy order card with MMK input: pay 100,000 = 99,010 exchanged + 990 fee, receive 18.51 USD',
       (tester) async {
     await pumpApp(tester);
-    await postTestListing(tester, sell: '5348', buy: '5231');
+    await seedTestListing(tester, sell: '5348', buy: '5231');
 
     await tester.tap(find.text('Test Agent'));
     await tester.pumpAndSettle();
@@ -213,7 +229,7 @@ void main() {
       'Buy pay outside the MMK range shows an error and disables confirm',
       (tester) async {
     await pumpApp(tester);
-    await postTestListing(tester, sell: '5348', buy: '5231');
+    await seedTestListing(tester, sell: '5348', buy: '5231');
 
     await tester.tap(find.text('Test Agent'));
     await tester.pumpAndSettle();
@@ -261,7 +277,7 @@ void main() {
       'Sell order card amount input shows thousands separators while typing',
       (tester) async {
     await pumpApp(tester);
-    await postTestListing(tester);
+    await seedTestListing(tester);
 
     // Switch to the Sell tab and open the card.
     await tester.tap(find.text('Sell'));
@@ -289,48 +305,10 @@ void main() {
   });
 
   testWidgets(
-      'Form preview shows the agent\u2019s two typed prices, and a sell price above the reference is accepted',
-      (tester) async {
-    await pumpApp(tester);
-
-    await tester.tap(find.text('Marketplace'));
-    await tester.pumpAndSettle();
-    await tester.tap(find.byKey(const ValueKey('postListingButton')));
-    await tester.pumpAndSettle();
-    await tester.enterText(
-        find.byKey(const ValueKey('agentNameField')), 'Test Agent');
-    // Sell 6,000 is ABOVE the demo reference sell (4,480) — the
-    // form must accept it with no error (Gary's key demand).
-    await tester.enterText(
-        find.byKey(const ValueKey('sellPriceField')), '6000');
-    await tester.enterText(
-        find.byKey(const ValueKey('buyPriceField')), '5253');
-    await tester.pumpAndSettle();
-
-    // Preview shows the agent's own prices in user terms.
-    expect(find.text('1 USD = 6,000 MMK'), findsOneWidget);
-    expect(find.text('1 USD = 5,253 MMK'), findsOneWidget);
-    // The reference is shown only as a guide, never as an error.
-    expect(find.textContaining('less than the reference'), findsNothing);
-    expect(find.textContaining('Margin'), findsNothing);
-
-    // Submitting works — no margin error blocks it.
-    await tester.enterText(
-        find.byKey(const ValueKey('minAmountField')), '10');
-    await tester.enterText(
-        find.byKey(const ValueKey('maxAmountField')), '1000');
-    await tester.pumpAndSettle();
-    await tester.tap(find.byKey(const ValueKey('submitListingButton')));
-    await tester.pumpAndSettle();
-    expect(find.text('Listing posted!'), findsOneWidget);
-    expect(find.text('1 USD = 6,000 MMK'), findsOneWidget);
-  });
-
-  testWidgets(
       'Confirm Buy opens the chat with Admin and the noti button works',
       (tester) async {
     await pumpApp(tester);
-    await postTestListing(tester);
+    await seedTestListing(tester);
 
     await tester.tap(find.text('Test Agent'));
     await tester.pumpAndSettle();
@@ -351,9 +329,6 @@ void main() {
     expect(find.text('Hello! I want to buy USD 100.'), findsNothing);
 
     // Noti button: tap -> confirmation + system message in chat.
-    // First advance past the still-visible "Listing posted!"
-    // SnackBar, or the noti SnackBar would queue behind it.
-    await tester.pump(const Duration(seconds: 5));
     expect(find.byKey(const ValueKey('notiButton')), findsOneWidget);
     await tester.tap(find.byKey(const ValueKey('notiButton')));
     await tester.pumpAndSettle();
@@ -425,26 +400,27 @@ void main() {
     expect(find.text('ငွေလဲနှုန်း'), findsOneWidget);
   }
 
-  /// Posts one THB agent listing (sell 640 / buy 630 baht per
-  /// 100,000 MMK, 10–1,000) while the app is in Myanmar.
-  Future<void> postThbListingMyanmar(WidgetTester tester) async {
+  /// Seeds one THB agent listing (sell 640 / buy 630 baht per
+  /// 100,000 MMK, 10–1,000) directly into the ListingsStore while
+  /// the app is in Myanmar (same seeding approach as
+  /// [seedTestListing] — the public post form is gone).
+  Future<void> seedThbListingMyanmar(WidgetTester tester) async {
     await tester.tap(find.text('ဈေးကွက်'));
     await tester.pumpAndSettle();
-    await tester.tap(find.byKey(const ValueKey('postListingButton')));
-    await tester.pumpAndSettle();
-    await tester.enterText(
-        find.byKey(const ValueKey('agentNameField')), 'Test Agent');
-    await tester.tap(find.widgetWithText(ChoiceChip, 'THB'));
-    await tester.enterText(
-        find.byKey(const ValueKey('sellPriceField')), '640');
-    await tester.enterText(
-        find.byKey(const ValueKey('buyPriceField')), '630');
-    await tester.enterText(
-        find.byKey(const ValueKey('minAmountField')), '10');
-    await tester.enterText(
-        find.byKey(const ValueKey('maxAmountField')), '1000');
-    await tester.pumpAndSettle();
-    await tester.tap(find.byKey(const ValueKey('submitListingButton')));
+    final store = Provider.of<ListingsStore>(
+        tester.element(find.byType(MaterialApp)),
+        listen: false);
+    await store.addListing(Listing(
+      id: 'test-listing-thb',
+      agentId: 'test-agent',
+      agentName: 'Test Agent',
+      currency: 'THB',
+      sellPrice: 640,
+      buyPrice: 630,
+      minAmount: 10,
+      maxAmount: 1000,
+      createdAt: DateTime.now(),
+    ));
     await tester.pumpAndSettle();
   }
 
@@ -480,7 +456,7 @@ void main() {
   });
 
   testWidgets(
-      'Myanmar Marketplace at 390px: post button glyphs in full (golden)',
+      'Myanmar Marketplace at 390px: sign-in button glyphs in full (golden)',
       (tester) async {
     tester.view.physicalSize = const Size(390, 844);
     tester.view.devicePixelRatio = 1.0;
@@ -492,49 +468,17 @@ void main() {
     await tester.tap(find.text('ဈေးကွက်'));
     await tester.pumpAndSettle();
 
-    // No layout overflow, and the post-listing button label is
+    // No layout overflow, and the top action is the Sign in
+    // button (the public post button is gone) with its label
     // present in full.
     expect(tester.takeException(), isNull);
-    expect(find.text('Listing တင်ရန်'), findsOneWidget);
+    expect(find.byKey(const ValueKey('marketplaceSignInButton')),
+        findsOneWidget);
+    expect(find.text('ဝင်ရောက်ရန်'), findsOneWidget);
 
     await expectLater(
       find.byType(MaterialApp),
       matchesGoldenFile('goldens/marketplace_my_390.png'),
-    );
-  });
-
-  testWidgets(
-      'Myanmar post form (THB) at 390px: preview values in full, no overflow (golden)',
-      (tester) async {
-    tester.view.physicalSize = const Size(390, 844);
-    tester.view.devicePixelRatio = 1.0;
-    addTearDown(tester.view.resetPhysicalSize);
-    await tester.pumpWidget(const TrustPayApp());
-    await tester.pumpAndSettle();
-    await switchToMyanmar(tester);
-
-    await tester.tap(find.text('ဈေးကွက်'));
-    await tester.pumpAndSettle();
-    await tester.tap(find.byKey(const ValueKey('postListingButton')));
-    await tester.pumpAndSettle();
-    await tester.enterText(
-        find.byKey(const ValueKey('agentNameField')), 'Test Agent');
-    await tester.tap(find.widgetWithText(ChoiceChip, 'THB'));
-    await tester.enterText(
-        find.byKey(const ValueKey('sellPriceField')), '640');
-    await tester.enterText(
-        find.byKey(const ValueKey('buyPriceField')), '630');
-    await tester.pumpAndSettle();
-
-    // No layout overflow on the form, and the preview rows show
-    // the agent's two prices in full — never cut mid-number.
-    expect(tester.takeException(), isNull);
-    expect(find.text('100,000 MMK = ฿640'), findsOneWidget);
-    expect(find.text('100,000 MMK = ฿630'), findsOneWidget);
-
-    await expectLater(
-      find.byType(MaterialApp),
-      matchesGoldenFile('goldens/postform_thb_my_390.png'),
     );
   });
 
@@ -547,7 +491,7 @@ void main() {
     await tester.pumpWidget(const TrustPayApp());
     await tester.pumpAndSettle();
     await switchToMyanmar(tester);
-    await postThbListingMyanmar(tester);
+    await seedThbListingMyanmar(tester);
 
     // Switch to the THB currency tab, then the Sell tab.
     await tester.tap(find.widgetWithText(ChoiceChip, 'THB'));
@@ -576,7 +520,7 @@ void main() {
     await tester.pumpWidget(const TrustPayApp());
     await tester.pumpAndSettle();
     await switchToMyanmar(tester);
-    await postThbListingMyanmar(tester);
+    await seedThbListingMyanmar(tester);
 
     // The Marketplace still shows USD after posting — switch to
     // the THB currency tab to see the THB listing.
@@ -614,7 +558,7 @@ void main() {
     await tester.pumpWidget(const TrustPayApp());
     await tester.pumpAndSettle();
     await switchToMyanmar(tester);
-    await postThbListingMyanmar(tester);
+    await seedThbListingMyanmar(tester);
 
     // Switch to the THB currency tab; the Buy tab is the default.
     await tester.tap(find.widgetWithText(ChoiceChip, 'THB'));
@@ -642,7 +586,7 @@ void main() {
     await tester.pumpWidget(const TrustPayApp());
     await tester.pumpAndSettle();
     await switchToMyanmar(tester);
-    await postThbListingMyanmar(tester);
+    await seedThbListingMyanmar(tester);
 
     // Switch to the THB currency tab, then the Sell tab.
     await tester.tap(find.widgetWithText(ChoiceChip, 'THB'));
