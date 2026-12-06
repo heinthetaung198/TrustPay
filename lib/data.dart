@@ -2,10 +2,10 @@
 //
 // No demo data: the app starts empty. Agents post real listings
 // (see [Listing]) and rates come from the live feed (rates.dart).
-// Listings are priced by a *margin* ("shave") against TrustPay's
-// reference rate — the effective rate is always computed at display
-// time from the live rate, never stored, so an agent's rate moves
-// automatically when our rate moves.
+// An agent sets their OWN buy and sell prices (see [Listing]) —
+// TrustPay's reference rate is only a guide, never a constraint,
+// so an agent may price above it if they want. Prices are stored
+// as-is and used directly; nothing is computed from the reference.
 //
 // One listing covers BOTH directions (unlike a one-way merchant
 // listing): an agent both buys and sells the currency. The user
@@ -18,17 +18,23 @@ enum Market { money, game, monetized }
 
 /// An agent's money-transfer listing.
 ///
-/// [margin] is in the SAME unit as the number shown on the rate card
+/// [sellPrice] is the price at which the agent SELLS foreign
+/// currency — what a user BUYING from the agent pays per unit.
+/// [buyPrice] is the price at which the agent BUYS foreign
+/// currency — what a user SELLING to the agent gets per unit.
+/// Both are in the SAME unit as the number shown on the rate card
 /// for that currency:
-///   USD: MMK per $1        (e.g. ref 4,480, margin 10 -> rate 4,470)
-///   THB: baht per 100,000 MMK (e.g. ref ฿759, margin 9 -> ฿750)
+///   USD: MMK per $1        (e.g. sell 5,359, buy 5,253)
+///   THB: baht per 100,000 MMK (e.g. sell ฿646, buy ฿633)
 ///   KRW/MYR/SGD: MMK per 1 unit
-/// Amounts are in the foreign currency.
+/// The agent types both prices directly; either may be above
+/// TrustPay's reference rate. Amounts are in the foreign currency.
 class Listing {
   final String id;
   final String agentName;
   final String currency; // USD, THB, KRW, MYR, SGD
-  final double margin;
+  final double sellPrice;
+  final double buyPrice;
   final double minAmount;
   final double maxAmount;
   final DateTime createdAt;
@@ -37,7 +43,8 @@ class Listing {
     required this.id,
     required this.agentName,
     required this.currency,
-    required this.margin,
+    required this.sellPrice,
+    required this.buyPrice,
     required this.minAmount,
     required this.maxAmount,
     required this.createdAt,
@@ -47,26 +54,36 @@ class Listing {
         'id': id,
         'agentName': agentName,
         'currency': currency,
-        'margin': margin,
+        'sellPrice': sellPrice,
+        'buyPrice': buyPrice,
         'minAmount': minAmount,
         'maxAmount': maxAmount,
         'createdAt': createdAt.toIso8601String(),
       };
 
-  factory Listing.fromJson(Map<String, dynamic> json) => Listing(
-        id: json['id'] as String,
-        // Old listings stored 'merchantName' and a one-way 'side' —
-        // the name migrates, the side is ignored (listings are
-        // two-way now).
-        agentName: (json['agentName'] as String?) ??
-            (json['merchantName'] as String?) ??
-            'Agent',
-        currency: json['currency'] as String,
-        margin: (json['margin'] as num).toDouble(),
-        minAmount: (json['minAmount'] as num).toDouble(),
-        maxAmount: (json['maxAmount'] as num).toDouble(),
-        createdAt: DateTime.parse(json['createdAt'] as String),
-      );
+  factory Listing.fromJson(Map<String, dynamic> json) {
+    // Old listings stored 'merchantName' and a one-way 'side' —
+    // the name migrates, the side is ignored (listings are
+    // two-way now). Old margin-only listings have no prices and
+    // are dropped by the caller (see ListingsStore._load).
+    final sell = (json['sellPrice'] as num?)?.toDouble();
+    final buy = (json['buyPrice'] as num?)?.toDouble();
+    if (sell == null || buy == null) {
+      throw const FormatException('listing has no buy/sell prices');
+    }
+    return Listing(
+      id: json['id'] as String,
+      agentName: (json['agentName'] as String?) ??
+          (json['merchantName'] as String?) ??
+          'Agent',
+      currency: json['currency'] as String,
+      sellPrice: sell,
+      buyPrice: buy,
+      minAmount: (json['minAmount'] as num).toDouble(),
+      maxAmount: (json['maxAmount'] as num).toDouble(),
+      createdAt: DateTime.parse(json['createdAt'] as String),
+    );
+  }
 }
 
 /// A confirmed order: a user buying from / selling to an agent.
@@ -74,8 +91,9 @@ class Listing {
 /// [direction] is from the USER's perspective:
 /// 'buy' = user buys foreign currency from the agent,
 /// 'sell' = user sells foreign currency to the agent.
-/// Money is computed live from the reference rate (see the helpers
-/// below), so totals move when the rate moves — nothing is stored.
+/// Money is computed from the agent's STORED prices, so totals are
+/// fixed when the order is placed — the reference rate never moves
+/// them.
 class Order {
   final Listing listing;
   final String direction; // 'buy' | 'sell'
@@ -87,31 +105,28 @@ class Order {
     required this.amount,
   });
 
-  /// Effective display rate for this direction: reference minus margin.
-  /// Buyers pay the agent's sell rate; sellers get the agent's buy rate.
-  double effectiveDisplay(CurrencyRate rate) => effectiveDisplayValue(
-      rate, direction == 'buy' ? 'sell' : 'buy', listing.margin);
+  /// The agent's stored price for this direction: buyers pay the
+  /// agent's sell price; sellers get the agent's buy price.
+  double get effectiveDisplay =>
+      direction == 'buy' ? listing.sellPrice : listing.buyPrice;
 
-  /// MMK per 1 unit of foreign currency at the live effective rate.
-  double unitMmk(CurrencyRate rate) =>
-      mmkPerUnit(listing.currency, effectiveDisplay(rate));
+  /// MMK per 1 unit of foreign currency at the stored price.
+  double get unitMmk => mmkPerUnit(listing.currency, effectiveDisplay);
 
   /// MMK value of [amount] before the fee.
-  int baseMmk(CurrencyRate rate, double amount) =>
-      (amount * unitMmk(rate)).round();
+  int baseMmk(double amount) => (amount * unitMmk).round();
 
   /// TrustPay's 1% escrow fee on the base value.
-  int feeMmk(CurrencyRate rate, double amount) =>
-      (baseMmk(rate, amount) * 0.01).round();
+  int feeMmk(double amount) => (baseMmk(amount) * 0.01).round();
 
   /// Buy: user pays base + fee. Sell: user receives base - fee.
-  int totalMmk(CurrencyRate rate, double amount) => direction == 'buy'
-      ? baseMmk(rate, amount) + feeMmk(rate, amount)
-      : baseMmk(rate, amount) - feeMmk(rate, amount);
+  int totalMmk(double amount) => direction == 'buy'
+      ? baseMmk(amount) + feeMmk(amount)
+      : baseMmk(amount) - feeMmk(amount);
 
-  /// "1 USD = 4,470 MMK" style text for the live effective rate.
-  String rateText(CurrencyRate rate) => effectiveRateText(
-      rate, direction == 'buy' ? 'sell' : 'buy', listing.margin);
+  /// "1 USD = 5,359 MMK" style text for the stored price.
+  /// [rate] is only used for formatting (base label, decimals).
+  String rateText(CurrencyRate rate) => priceRateText(rate, effectiveDisplay);
 }
 
 /// An order placed against a listing (kept for the Orders tab;

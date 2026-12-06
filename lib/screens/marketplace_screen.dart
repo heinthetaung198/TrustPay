@@ -16,9 +16,9 @@ import 'post_listing_screen.dart';
 /// sorted by the best rate for the user. Tapping an agent opens an
 /// order card with amount / receive / fee / total; only confirming
 /// Buy/Sell opens the chat. One listing covers both directions:
-/// an agent both buys and sells, priced by a margin ("shave") off
-/// TrustPay's live reference rate, so rates move automatically when
-/// our rate moves. Starts empty; agents post with the button on top.
+/// an agent both buys and sells, at their OWN buy and sell prices
+/// (typed directly — TrustPay's reference rate is only a guide).
+/// Starts empty; agents post with the button on top.
 class MarketplaceScreen extends StatefulWidget {
   final L10n l10n;
   final void Function(Order order) onOpenEscrow;
@@ -43,7 +43,7 @@ class _MarketplaceScreenState extends State<MarketplaceScreen> {
     final listings = context.watch<ListingsStore>().listings;
     final rates = context.watch<RatesStore>().rates;
     final rate = rateForCode(rates.rates, _currency);
-    final shown = _sortedFor(listings, rate);
+    final shown = _sortedFor(listings);
     return Column(
       children: [
         Padding(
@@ -142,17 +142,15 @@ class _MarketplaceScreenState extends State<MarketplaceScreen> {
   }
 
   /// Agents who posted the selected currency, best rate first for
-  /// the user: Buy tab = lowest buy rate; Sell tab = highest sell rate.
-  List<Listing> _sortedFor(List<Listing> listings, CurrencyRate? rate) {
-    if (rate == null) return const [];
+  /// the user: Buy tab = lowest sell price; Sell tab = highest
+  /// buy price. Prices are the agents' own stored prices.
+  List<Listing> _sortedFor(List<Listing> listings) {
     final shown =
         listings.where((l) => l.currency == _currency).toList();
     if (_direction == 'buy') {
-      shown.sort((a, b) => userBuysDisplayValue(rate, a.margin)
-          .compareTo(userBuysDisplayValue(rate, b.margin)));
+      shown.sort((a, b) => a.sellPrice.compareTo(b.sellPrice));
     } else {
-      shown.sort((a, b) => userSellsDisplayValue(rate, b.margin)
-          .compareTo(userSellsDisplayValue(rate, a.margin)));
+      shown.sort((a, b) => b.buyPrice.compareTo(a.buyPrice));
     }
     return shown;
   }
@@ -221,18 +219,14 @@ class _MarketplaceScreenState extends State<MarketplaceScreen> {
     );
   }
 
-  /// One agent row: name + New badge, live effective rate for the
+  /// One agent row: name + New badge, the agent's own price for the
   /// selected direction, limits, and a Buy/Sell chip. Tapping opens
   /// the order card.
   Widget _agentRow(
       BuildContext context, Listing listing, CurrencyRate rate) {
     final isBuy = _direction == 'buy';
-    final effective = isBuy
-        ? userBuysDisplayValue(rate, listing.margin)
-        : userSellsDisplayValue(rate, listing.margin);
-    final effectiveText =
-        '${rate.baseLabel} ${rate.formatDisplay(effective)}'
-        '${rate.code == 'THB' ? '' : ' MMK'}';
+    final effective = isBuy ? listing.sellPrice : listing.buyPrice;
+    final effectiveText = priceRateText(rate, effective);
     final dirColor = isBuy ? TpColors.green : TpColors.red;
     return Card(
       margin: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
@@ -285,14 +279,6 @@ class _MarketplaceScreenState extends State<MarketplaceScreen> {
                         color: TpColors.blueDark,
                       ),
                     ),
-                  ),
-                  const SizedBox(width: 8),
-                  Text(
-                    // Keep the margin visible so the agent's shave
-                    // is transparent to the customer.
-                    '-${rate.formatDisplay(listing.margin)}',
-                    style:
-                        const TextStyle(fontSize: 12, color: TpColors.muted),
                   ),
                   const Spacer(),
                   Container(
@@ -384,9 +370,9 @@ class _OrderSheetState extends State<_OrderSheet> {
         context.watch<RatesStore>().rateFor(_listing.currency);
     if (rate == null) return const SizedBox.shrink();
     final order = _order;
-    final base = order.baseMmk(rate, _amount);
-    final fee = order.feeMmk(rate, _amount);
-    final total = order.totalMmk(rate, _amount);
+    final base = order.baseMmk(_amount);
+    final fee = order.feeMmk(_amount);
+    final total = order.totalMmk(_amount);
     final dirColor = _isBuy ? TpColors.green : TpColors.red;
     return Padding(
       padding: EdgeInsets.only(

@@ -24,10 +24,15 @@ class ListingsStore extends ChangeNotifier {
       final raw = _storage.load();
       if (raw == null || raw.isEmpty) return;
       final decoded = jsonDecode(raw) as List<dynamic>;
-      _listings
-        ..clear()
-        ..addAll(decoded.map(
-            (e) => Listing.fromJson(e as Map<String, dynamic>)));
+      _listings.clear();
+      for (final e in decoded) {
+        try {
+          _listings.add(Listing.fromJson(e as Map<String, dynamic>));
+        } catch (_) {
+          // An old margin-only listing (no buy/sell prices) is
+          // dropped silently; the rest still load.
+        }
+      }
       // Newest first, in case the stored order ever differs.
       _listings.sort((a, b) => b.createdAt.compareTo(a.createdAt));
     } catch (_) {

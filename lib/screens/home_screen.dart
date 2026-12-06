@@ -209,35 +209,6 @@ class HomeScreen extends StatelessWidget {
             const SizedBox(height: 10),
             Container(height: 1, color: TpColors.border),
             const SizedBox(height: 4),
-            // Buy / Sell column headers, aligned with the values.
-            Row(
-              children: [
-                const SizedBox(width: 76),
-                const Expanded(child: SizedBox()),
-                SizedBox(
-                  width: 72,
-                  child: Text(
-                    l10n('buy'),
-                    textAlign: TextAlign.end,
-                    style: const TextStyle(
-                        fontSize: 11,
-                        fontWeight: FontWeight.w700,
-                        color: TpColors.green),
-                  ),
-                ),
-                SizedBox(
-                  width: 72,
-                  child: Text(
-                    l10n('sell'),
-                    textAlign: TextAlign.end,
-                    style: const TextStyle(
-                        fontSize: 11,
-                        fontWeight: FontWeight.w700,
-                        color: TpColors.red),
-                  ),
-                ),
-              ],
-            ),
             for (var i = 0; i < rates.rates.length; i++)
               _rateRow(rates.rates[i], i == rates.rates.length - 1),
             const SizedBox(height: 8),
@@ -263,9 +234,16 @@ class HomeScreen extends StatelessWidget {
     );
   }
 
-  /// One row: currency chip + CODE + base amount = Buy (green) / Sell
-  /// (red). The THB row is highlighted gold — it is the only corridor
-  /// quoted per 100,000 MMK (တစ်သိန်း), see kRateDisplay in rates.dart.
+  /// One row: currency chip + base amount ("1 USD =" /
+  /// "100,000 MMK =") on the left, Buy and Sell stacked on the
+  /// right — each value on its own line with its unit, e.g.
+  /// "Buy 5,263 MMK" / "Sell 5,369 MMK". The values are sized by
+  /// their content (no fixed-width boxes), so the full number
+  /// always fits at phone width and nothing is clipped: the old
+  /// fixed 72px value boxes cut numbers off once the "MMK"
+  /// suffix was added. The THB row is highlighted gold — it is
+  /// the only corridor quoted per 100,000 MMK (တစ်သိန်း), see
+  /// kRateDisplay in rates.dart.
   Widget _rateRow(CurrencyRate r, bool isLast) {
     final isThb = r.code == 'THB';
     return Container(
@@ -282,14 +260,6 @@ class HomeScreen extends StatelessWidget {
         children: [
           CurrencyChip(r.code),
           const SizedBox(width: 8),
-          SizedBox(
-            width: 40,
-            child: Text(
-              r.code,
-              style: const TextStyle(
-                  fontSize: 13, fontWeight: FontWeight.w700),
-            ),
-          ),
           Expanded(
             child: Text(
               r.baseLabel,
@@ -302,30 +272,40 @@ class HomeScreen extends StatelessWidget {
               ),
             ),
           ),
-          SizedBox(
-            width: 72,
-            child: Text(
-              r.displayBuy,
-              textAlign: TextAlign.end,
-              style: const TextStyle(
-                  fontSize: 13.5,
-                  fontWeight: FontWeight.w800,
-                  color: TpColors.green),
-            ),
-          ),
-          SizedBox(
-            width: 72,
-            child: Text(
-              r.displaySell,
-              textAlign: TextAlign.end,
-              style: const TextStyle(
-                  fontSize: 13.5,
-                  fontWeight: FontWeight.w800,
-                  color: TpColors.red),
-            ),
+          const SizedBox(width: 8),
+          Column(
+            crossAxisAlignment: CrossAxisAlignment.end,
+            children: [
+              _rateValue(l10n('buy'), r.displayBuyWithUnit, TpColors.green),
+              const SizedBox(height: 2),
+              _rateValue(l10n('sell'), r.displaySellWithUnit, TpColors.red),
+            ],
           ),
         ],
       ),
+    );
+  }
+
+  /// One "Buy 5,263 MMK" value line: small caption + the number.
+  /// The line never wraps or ellipsizes — the row gives this
+  /// column the width its content needs.
+  Widget _rateValue(String caption, String value, Color color) {
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Text(
+          caption,
+          style: TextStyle(
+              fontSize: 11, fontWeight: FontWeight.w700, color: color),
+        ),
+        const SizedBox(width: 5),
+        Text(
+          value,
+          softWrap: false,
+          style: TextStyle(
+              fontSize: 13, fontWeight: FontWeight.w800, color: color),
+        ),
+      ],
     );
   }
 

@@ -88,9 +88,8 @@ class _EscrowScreenState extends State<EscrowScreen> {
         order.listing.minAmount, order.listing.maxAmount);
   }
 
-  int _feeMmk(CurrencyRate rate) => _order!.feeMmk(rate, _amount);
-  int _totalMmk(CurrencyRate rate) =>
-      _order!.totalMmk(rate, _amount);
+  int _feeMmk() => _order!.feeMmk(_amount);
+  int _totalMmk() => _order!.totalMmk(_amount);
 
   String _summaryLine(CurrencyRate rate) {
     final order = _order!;
@@ -99,7 +98,7 @@ class _EscrowScreenState extends State<EscrowScreen> {
     return '${l10n('orderSummary')}: $dir ${formatForeign(_amount)} '
         '${order.listing.currency} • '
         '${order.rateText(rate)} • '
-        '${l10n('total')} ${formatMmk(_totalMmk(rate))} MMK';
+        '${l10n('total')} ${formatMmk(_totalMmk())} MMK';
   }
 
   void _sendMessage() {
@@ -514,12 +513,12 @@ class _EscrowScreenState extends State<EscrowScreen> {
               style: const TextStyle(fontSize: 11, color: TpColors.muted),
             ),
             const SizedBox(height: 6),
-            _moneyRow(l10n('fee'), '1%', '${formatMmk(_feeMmk(rate))} MMK'),
+            _moneyRow(l10n('fee'), '1%', '${formatMmk(_feeMmk())} MMK'),
             const Divider(height: 16),
             _moneyRow(
               l10n('total'),
               isBuy ? l10n('payTo') : l10n('receiveViaKpay'),
-              '${formatMmk(_totalMmk(rate))} MMK',
+              '${formatMmk(_totalMmk())} MMK',
               bold: true,
             ),
             const SizedBox(height: 12),

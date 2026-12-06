@@ -70,6 +70,14 @@ class CurrencyRate {
   String get displayBuy => _displayValue(buy);
   String get displaySell => _displayValue(sell);
 
+  /// Display value with its unit, e.g. USD "5,263 MMK", THB "฿641".
+  /// The THB row quotes in baht — its MMK is in the row label
+  /// ("100,000 MMK ="), so no suffix there.
+  String get displayBuyWithUnit =>
+      code == 'THB' ? displayBuy : '$displayBuy MMK';
+  String get displaySellWithUnit =>
+      code == 'THB' ? displaySell : '$displaySell MMK';
+
   String _displayValue(double perUnit) {
     final d = kRateDisplay[code];
     if (d == null) return buyText;
@@ -92,46 +100,32 @@ class CurrencyRate {
   String get baseLabel => '${kRateDisplay[code]?.base ?? code} =';
 }
 
-/// The rate-card display number for [rate] and [side]:
-/// 'sell' -> the Sell column, 'buy' -> the Buy column.
-/// (USD: MMK per $1; THB: baht per 100,000 MMK; KRW/MYR/SGD: MMK
-/// per 1 unit.)
-double displayRefValue(CurrencyRate rate, String side) {
-  final perUnit = side == 'sell' ? rate.sell : rate.buy;
-  final d = kRateDisplay[rate.code];
-  if (d == null) return perUnit;
-  return d.invert ? d.factor / perUnit : perUnit * d.factor;
-}
-
-/// A listing's effective display number: reference minus the
-/// merchant's margin (shave). Computed live, never stored.
-double effectiveDisplayValue(CurrencyRate rate, String side, double margin) =>
-    displayRefValue(rate, side) - margin;
-
-/// Two-way effective display rates for an agent listing — one margin
-/// covers both directions:
-/// userBuys = what a buyer pays (the agent sells) = ref sell - margin.
-/// userSells = what a seller gets (the agent buys) = ref buy - margin.
-double userBuysDisplayValue(CurrencyRate rate, double margin) =>
-    effectiveDisplayValue(rate, 'sell', margin);
-double userSellsDisplayValue(CurrencyRate rate, double margin) =>
-    effectiveDisplayValue(rate, 'buy', margin);
-
-/// MMK per 1 unit of foreign currency for an effective display value.
+/// MMK per 1 unit of foreign currency for a display value.
 /// (THB inverts back: baht per 100,000 MMK -> MMK per ฿1.)
-double mmkPerUnit(String code, double effectiveDisplay) {
+double mmkPerUnit(String code, double displayValue) {
   final d = kRateDisplay[code];
-  if (d != null && d.invert) return d.factor / effectiveDisplay;
-  return effectiveDisplay;
+  if (d != null && d.invert) return d.factor / displayValue;
+  return displayValue;
 }
 
-/// "1 USD = 4,470 MMK" style text for a listing's effective rate.
-String effectiveRateText(CurrencyRate rate, String side, double margin) {
-  final value =
-      rate.formatDisplay(effectiveDisplayValue(rate, side, margin));
+/// "1 USD = 5,359 MMK" / "100,000 MMK = ฿646" style text for an
+/// agent's own stored price (display unit).
+String priceRateText(CurrencyRate rate, double displayValue) {
+  final value = rate.formatDisplay(displayValue);
   final suffix = rate.code == 'THB' ? '' : ' MMK';
   return '${rate.baseLabel} $value$suffix';
 }
+
+/// Unit label for an agent's own price field, e.g. USD "MMK per $1",
+/// THB "baht per 100,000 MMK", KRW "MMK per 1 KRW".
+String priceUnit(String code) => switch (code) {
+      'USD' => 'MMK per \$1',
+      'THB' => 'baht per 100,000 MMK',
+      'KRW' => 'MMK per 1 KRW',
+      'MYR' => 'MMK per 1 MYR',
+      'SGD' => 'MMK per 1 SGD',
+      _ => 'MMK per 1 $code',
+    };
 
 /// Finds the rate for [code] in [rates], or null if absent.
 CurrencyRate? rateForCode(List<CurrencyRate> rates, String code) {

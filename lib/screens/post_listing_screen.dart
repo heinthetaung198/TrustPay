@@ -8,12 +8,14 @@ import '../rates.dart';
 import '../rates_store.dart';
 import '../widgets.dart';
 
-/// Post a listing: an agent sets a *margin* ("shave") against
-/// TrustPay's live reference rate. One listing covers BOTH directions
-/// — the agent both buys and sells the currency; the user picks a
-/// direction on the Marketplace. The listing's rates are never stored
-/// — they are computed at display time as reference minus margin, so
-/// they follow our rate automatically when our rate changes.
+/// Post a listing: an agent sets their OWN buy and sell prices —
+/// typed directly, in the same unit the rate card shows for that
+/// currency. TrustPay's live reference rate is shown only as a
+/// guide; it never constrains the prices, so an agent may price
+/// above the reference if they want. One listing covers BOTH
+/// directions — the agent both buys and sells the currency; the
+/// user picks a direction on the Marketplace. Prices are stored
+/// as-is and used directly.
 class PostListingScreen extends StatefulWidget {
   final L10n l10n;
   const PostListingScreen({required this.l10n, super.key});
@@ -24,14 +26,16 @@ class PostListingScreen extends StatefulWidget {
 
 class _PostListingScreenState extends State<PostListingScreen> {
   final _nameController = TextEditingController();
-  final _marginController = TextEditingController();
+  final _sellPriceController = TextEditingController();
+  final _buyPriceController = TextEditingController();
   final _minController = TextEditingController();
   final _maxController = TextEditingController();
 
   String _currency = 'USD';
 
   String? _nameError;
-  String? _marginError;
+  String? _sellPriceError;
+  String? _buyPriceError;
   String? _amountsError;
 
   L10n get l10n => widget.l10n;
@@ -39,7 +43,8 @@ class _PostListingScreenState extends State<PostListingScreen> {
   @override
   void dispose() {
     _nameController.dispose();
-    _marginController.dispose();
+    _sellPriceController.dispose();
+    _buyPriceController.dispose();
     _minController.dispose();
     _maxController.dispose();
     super.dispose();
@@ -47,61 +52,49 @@ class _PostListingScreenState extends State<PostListingScreen> {
 
   CurrencyRate? get _rate => context.read<RatesStore>().rateFor(_currency);
 
-  /// The two reference display numbers for the chosen currency,
-  /// e.g. USD buy 4,500 / sell 4,480; THB ฿759 / ฿750 (per 100,000 MMK).
-  double? get _refBuy {
-    final r = _rate;
-    if (r == null) return null;
-    return displayRefValue(r, 'buy');
-  }
+  double? get _sellPrice =>
+      double.tryParse(_sellPriceController.text.trim());
+  double? get _buyPrice => double.tryParse(_buyPriceController.text.trim());
 
-  double? get _refSell {
-    final r = _rate;
-    if (r == null) return null;
-    return displayRefValue(r, 'sell');
-  }
-
-  double? get _margin => double.tryParse(_marginController.text.trim());
-
-  /// The margin must be smaller than BOTH reference rates, so both
-  /// effective rates stay positive.
-  bool get _marginValid {
-    final m = _margin;
-    final b = _refBuy;
-    final s = _refSell;
-    return m != null && b != null && s != null && m >= 0 && m < b && m < s;
+  /// A price is valid when it is a number above 0. There is no
+  /// upper bound and no relation to the reference rate — the agent
+  /// sets whatever price they want.
+  String? _priceError(double? price) {
+    if (price == null) return l10n('enterNumber');
+    if (price <= 0) return l10n('priceMustBePositive');
+    return null;
   }
 
   void _submit() {
     final name = _nameController.text.trim();
-    final margin = _margin;
+    final sellPrice = _sellPrice;
+    final buyPrice = _buyPrice;
     final min = double.tryParse(_minController.text.trim());
     final max = double.tryParse(_maxController.text.trim());
 
     String? nameError;
-    String? marginError;
     String? amountsError;
 
     if (name.isEmpty) nameError = l10n('enterName');
-    if (margin == null) {
-      marginError = l10n('enterNumber');
-    } else if (margin < 0) {
-      marginError = l10n('marginNegative');
-    } else if (!_marginValid) {
-      marginError = l10n('marginTooHigh');
-    }
     if (min == null || max == null) {
       amountsError = l10n('enterNumber');
     } else if (min <= 0 || max <= min) {
       amountsError = l10n('invalidAmounts');
     }
 
+    final sellPriceError = _priceError(sellPrice);
+    final buyPriceError = _priceError(buyPrice);
+
     setState(() {
       _nameError = nameError;
-      _marginError = marginError;
+      _sellPriceError = sellPriceError;
+      _buyPriceError = buyPriceError;
       _amountsError = amountsError;
     });
-    if (nameError != null || marginError != null || amountsError != null) {
+    if (nameError != null ||
+        sellPriceError != null ||
+        buyPriceError != null ||
+        amountsError != null) {
       return;
     }
 
@@ -109,7 +102,8 @@ class _PostListingScreenState extends State<PostListingScreen> {
           id: DateTime.now().millisecondsSinceEpoch.toString(),
           agentName: name,
           currency: _currency,
-          margin: margin!,
+          sellPrice: sellPrice!,
+          buyPrice: buyPrice!,
           minAmount: min!,
           maxAmount: max!,
           createdAt: DateTime.now(),
@@ -156,20 +150,40 @@ class _PostListingScreenState extends State<PostListingScreen> {
             }).toList(),
           ),
           const SizedBox(height: 16),
-          _label(l10n('margin')),
+          _label('${l10n('sellPrice')} (${priceUnit(_currency)})'),
           TextField(
-            key: const ValueKey('marginField'),
-            controller: _marginController,
+            key: const ValueKey('sellPriceField'),
+            controller: _sellPriceController,
             keyboardType:
                 const TextInputType.numberWithOptions(decimal: true),
             decoration: InputDecoration(
-              hintText: l10n('marginHint'),
-              errorText: _marginError,
+              hintText: _rate == null ? null : 'e.g. ${_rate!.displaySell}',
+              errorText: _sellPriceError,
               border: const OutlineInputBorder(),
             ),
             onChanged: (_) {
-              if (_marginError != null) {
-                setState(() => _marginError = null);
+              if (_sellPriceError != null) {
+                setState(() => _sellPriceError = null);
+              } else {
+                setState(() {});
+              }
+            },
+          ),
+          const SizedBox(height: 16),
+          _label('${l10n('buyPrice')} (${priceUnit(_currency)})'),
+          TextField(
+            key: const ValueKey('buyPriceField'),
+            controller: _buyPriceController,
+            keyboardType:
+                const TextInputType.numberWithOptions(decimal: true),
+            decoration: InputDecoration(
+              hintText: _rate == null ? null : 'e.g. ${_rate!.displayBuy}',
+              errorText: _buyPriceError,
+              border: const OutlineInputBorder(),
+            ),
+            onChanged: (_) {
+              if (_buyPriceError != null) {
+                setState(() => _buyPriceError = null);
               } else {
                 setState(() {});
               }
@@ -267,13 +281,14 @@ class _PostListingScreenState extends State<PostListingScreen> {
   }
 
   /// Live preview, updating as the agent types and when the live
-  /// rates load: reference rates, margin, and BOTH effective rates
-  /// (what buyers pay and what sellers get).
+  /// rates load: the reference rate (guide only), and the agent's
+  /// two own prices in user terms — what buyers pay them, and what
+  /// sellers get from them.
   Widget _livePreview() {
     // Watch the store so the preview refreshes when live rates arrive.
     final rate = context.watch<RatesStore>().rateFor(_currency);
-    final margin = _margin;
-    final valid = _marginValid;
+    final sellPrice = _sellPrice;
+    final buyPrice = _buyPrice;
     String display(double value) =>
         '${rate?.baseLabel ?? ''} ${rate?.formatDisplay(value) ?? value}'
         '${rate?.code == 'THB' ? '' : ' MMK'}';
@@ -285,6 +300,7 @@ class _PostListingScreenState extends State<PostListingScreen> {
         border: Border.all(color: TpColors.blue.withValues(alpha: 0.2)),
       ),
       child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           _previewRow(
             l10n('referenceRate'),
@@ -293,28 +309,28 @@ class _PostListingScreenState extends State<PostListingScreen> {
                 : '${l10n('buy')} ${rate.displayBuy} · '
                     '${l10n('sell')} ${rate.displaySell}',
           ),
-          const SizedBox(height: 6),
-          _previewRow(
-            l10n('yourMargin'),
-            margin == null ? '—' : '-${rate?.formatDisplay(margin) ?? margin}',
+          const SizedBox(height: 4),
+          Text(
+            l10n('referenceGuide'),
+            style: const TextStyle(fontSize: 11.5, color: TpColors.muted),
           ),
           const Divider(height: 14),
           _previewRow(
-            l10n('buyersPay'),
-            !valid || rate == null
+            l10n('buyersPayYou'),
+            sellPrice == null || sellPrice <= 0 || rate == null
                 ? '—'
-                : display(userBuysDisplayValue(rate, margin!)),
+                : display(sellPrice),
             bold: true,
-            valueColor: valid ? TpColors.green : TpColors.muted,
+            valueColor: TpColors.green,
           ),
           const SizedBox(height: 6),
           _previewRow(
-            l10n('sellersGet'),
-            !valid || rate == null
+            l10n('sellersGetFromYou'),
+            buyPrice == null || buyPrice <= 0 || rate == null
                 ? '—'
-                : display(userSellsDisplayValue(rate, margin!)),
+                : display(buyPrice),
             bold: true,
-            valueColor: valid ? TpColors.green : TpColors.muted,
+            valueColor: TpColors.green,
           ),
         ],
       ),

@@ -1,8 +1,42 @@
+import 'dart:io';
+
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:trustpay/main.dart';
 
+/// Loads the real fonts (Roboto + Noto Sans Myanmar + MaterialIcons)
+/// from this VM so golden tests measure text like a real phone.
+/// Only used by the rate-card golden test below.
+Future<void> _loadGoldenFonts() async {
+  Future<void> load(String family, String path) async {
+    final bytes = await File(path).readAsBytes();
+    final loader = FontLoader(family)
+      ..addFont(Future.value(ByteData.view(bytes.buffer)));
+    await loader.load();
+  }
+
+  const m = '/home/hatch/flutter/bin/cache/artifacts/material_fonts';
+  await load('Roboto', '$m/Roboto-Regular.ttf');
+  await load('Roboto', '$m/Roboto-Medium.ttf');
+  await load('Roboto', '$m/Roboto-Bold.ttf');
+  await load('Noto Sans Myanmar',
+      '/usr/share/fonts/truetype/noto/NotoSansMyanmar-Regular.ttf');
+  await load('Noto Sans Myanmar',
+      '/usr/share/fonts/truetype/noto/NotoSansMyanmar-Bold.ttf');
+  await load('MaterialIcons', '$m/MaterialIcons-Regular.otf');
+}
+
 void main() {
+  // Fonts for the golden test: loaded ONCE in setUpAll, NOT inside a
+  // testWidgets body — awaiting FontLoader.load() inside testWidgets
+  // hangs forever in the flutter_tester on this VM (verified
+  // 2026-12-06: plain test + setUpAll load fine in seconds, the
+  // same load inside testWidgets never returns).
+  setUpAll(() async {
+    await _loadGoldenFonts();
+  });
+
   Future<void> pumpApp(WidgetTester tester) async {
     // Tall viewport so the lazy ListViews build all children at once.
     tester.view.physicalSize = const Size(400, 2000);
@@ -12,9 +46,11 @@ void main() {
     await tester.pumpAndSettle();
   }
 
-  /// Posts one USD agent listing (margin 10, 10–1,000) and lands back
-  /// on the Marketplace. In tests the live rate fetch fails, so the
-  /// demo rates apply: USD buy ref 4,500, sell ref 4,480.
+  /// Posts one USD agent listing with the agent's OWN prices
+  /// (sell 5,359 / buy 5,253, 10–1,000) and lands back on the
+  /// Marketplace. In tests the live rate fetch fails, so the demo
+  /// rates apply: USD buy ref 4,500, sell ref 4,480 — but the
+  /// listing's prices are the agent's own and ignore the reference.
   Future<void> postTestListing(WidgetTester tester) async {
     await tester.tap(find.text('Marketplace'));
     await tester.pumpAndSettle();
@@ -23,7 +59,10 @@ void main() {
     await tester.enterText(
         find.byKey(const ValueKey('agentNameField')), 'Test Agent');
     await tester.tap(find.widgetWithText(ChoiceChip, 'USD'));
-    await tester.enterText(find.byKey(const ValueKey('marginField')), '10');
+    await tester.enterText(
+        find.byKey(const ValueKey('sellPriceField')), '5359');
+    await tester.enterText(
+        find.byKey(const ValueKey('buyPriceField')), '5253');
     await tester.enterText(
         find.byKey(const ValueKey('minAmountField')), '10');
     await tester.enterText(
@@ -56,6 +95,10 @@ void main() {
     ]) {
       expect(find.text(fake), findsNothing, reason: 'fake data: $fake');
     }
+
+    // No margin wording anywhere in the app anymore.
+    expect(find.textContaining('Margin'), findsNothing);
+    expect(find.textContaining('margin'), findsNothing);
 
     // Bottom nav labels.
     expect(find.text('Home'), findsOneWidget);
@@ -91,7 +134,7 @@ void main() {
   });
 
   testWidgets(
-      'Post a two-way agent listing and see it in the USD list, both ways',
+      'Post an agent listing with own prices and see it in the USD list, both ways',
       (tester) async {
     await pumpApp(tester);
     await postTestListing(tester);
@@ -103,16 +146,16 @@ void main() {
     expect(find.text('10 – 1,000 USD'), findsOneWidget);
     expect(find.text('No listings yet'), findsNothing);
 
-    // Buy tab (default): buyers pay the sell ref 4,480 minus 10.
-    expect(find.text('1 USD = 4,470 MMK'), findsOneWidget);
+    // Buy tab (default): buyers pay the agent's own sell price.
+    expect(find.text('1 USD = 5,359 MMK'), findsOneWidget);
 
-    // Sell tab: sellers get the buy ref 4,500 minus 10.
+    // Sell tab: sellers get the agent's own buy price.
     await tester.tap(find.text('Sell'));
     await tester.pumpAndSettle();
-    expect(find.text('1 USD = 4,490 MMK'), findsOneWidget);
+    expect(find.text('1 USD = 5,253 MMK'), findsOneWidget);
   });
 
-  testWidgets('Order card math: Buy 10 USD = 44,700 + 447 fee = 45,147',
+  testWidgets('Order card math: Buy 10 USD = 53,590 + 536 fee = 54,126',
       (tester) async {
     await pumpApp(tester);
     await postTestListing(tester);
@@ -122,15 +165,15 @@ void main() {
     await tester.pumpAndSettle();
 
     // Amount defaults to the listing's min (10 USD).
-    // 10 x 4,470 = 44,700 + 1% fee (447) = 45,147 MMK total.
+    // 10 x 5,359 = 53,590 + 1% fee (536) = 54,126 MMK total.
     expect(find.text('Buy USD'), findsOneWidget);
-    expect(find.text('44,700 MMK'), findsOneWidget);
-    expect(find.text('447 MMK'), findsOneWidget);
-    expect(find.text('45,147 MMK'), findsOneWidget);
+    expect(find.text('53,590 MMK'), findsOneWidget);
+    expect(find.text('536 MMK'), findsOneWidget);
+    expect(find.text('54,126 MMK'), findsOneWidget);
   });
 
   testWidgets(
-      'Order card preview shows both rates before submitting a listing',
+      'Form preview shows the agent\u2019s two typed prices, and a sell price above the reference is accepted',
       (tester) async {
     await pumpApp(tester);
 
@@ -140,12 +183,31 @@ void main() {
     await tester.pumpAndSettle();
     await tester.enterText(
         find.byKey(const ValueKey('agentNameField')), 'Test Agent');
-    await tester.enterText(find.byKey(const ValueKey('marginField')), '10');
+    // Sell 6,000 is ABOVE the demo reference sell (4,480) — the
+    // form must accept it with no error (Gary's key demand).
+    await tester.enterText(
+        find.byKey(const ValueKey('sellPriceField')), '6000');
+    await tester.enterText(
+        find.byKey(const ValueKey('buyPriceField')), '5253');
     await tester.pumpAndSettle();
 
-    // Buyers pay sell ref 4,480 − 10; sellers get buy ref 4,500 − 10.
-    expect(find.text('1 USD = 4,470 MMK'), findsOneWidget);
-    expect(find.text('1 USD = 4,490 MMK'), findsOneWidget);
+    // Preview shows the agent's own prices in user terms.
+    expect(find.text('1 USD = 6,000 MMK'), findsOneWidget);
+    expect(find.text('1 USD = 5,253 MMK'), findsOneWidget);
+    // The reference is shown only as a guide, never as an error.
+    expect(find.textContaining('less than the reference'), findsNothing);
+    expect(find.textContaining('Margin'), findsNothing);
+
+    // Submitting works — no margin error blocks it.
+    await tester.enterText(
+        find.byKey(const ValueKey('minAmountField')), '10');
+    await tester.enterText(
+        find.byKey(const ValueKey('maxAmountField')), '1000');
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('submitListingButton')));
+    await tester.pumpAndSettle();
+    expect(find.text('Listing posted!'), findsOneWidget);
+    expect(find.text('1 USD = 6,000 MMK'), findsOneWidget);
   });
 
   testWidgets(
@@ -167,7 +229,7 @@ void main() {
         find.text('Admin Gary will send the KPay number in this chat'),
         findsOneWidget);
     expect(find.textContaining('Order summary: Buy 10 USD'), findsOneWidget);
-    expect(find.text('45,147 MMK'), findsWidgets);
+    expect(find.text('54,126 MMK'), findsWidgets);
 
     // Chat starts empty apart from the summary + admin lines.
     expect(find.text('Hello! I want to buy USD 100.'), findsNothing);
@@ -181,5 +243,62 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('Notification sent to Admin & Agent'), findsOneWidget);
     expect(find.text('You notified Admin & Agent'), findsOneWidget);
+  });
+
+  testWidgets(
+      'Rate card at 390px: all five rows show MMK, no overflow (golden)',
+      (tester) async {
+    tester.view.physicalSize = const Size(390, 844);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.resetPhysicalSize);
+    await tester.pumpWidget(const TrustPayApp());
+    await tester.pumpAndSettle();
+
+    // No layout overflow anywhere on the Home screen.
+    expect(tester.takeException(), isNull);
+
+    // Demo rates in tests: USD 4,500/4,480, THB ฿755/฿759,
+    // KRW 3.412/3.397, MYR 1,075.0/1,070.3, SGD 3,474.1/3,458.6.
+    // Every row shows MMK (THB quotes in baht, MMK in its label).
+    expect(find.text('4,500 MMK'), findsOneWidget);
+    expect(find.text('4,480 MMK'), findsOneWidget);
+    expect(find.text('฿755'), findsOneWidget);
+    expect(find.text('฿759'), findsOneWidget);
+    expect(find.text('100,000 MMK ='), findsOneWidget);
+    expect(find.text('3.412 MMK'), findsOneWidget);
+    expect(find.text('3.397 MMK'), findsOneWidget);
+    expect(find.text('1,075.0 MMK'), findsOneWidget);
+    expect(find.text('1,070.3 MMK'), findsOneWidget);
+    expect(find.text('3,474.1 MMK'), findsOneWidget);
+    expect(find.text('3,458.6 MMK'), findsOneWidget);
+
+    await expectLater(
+      find.byType(MaterialApp),
+      matchesGoldenFile('goldens/ratecard_390.png'),
+    );
+  });
+
+  testWidgets(
+      'Rate card at 390px with larger system font (1.3x): still no overflow',
+      (tester) async {
+    tester.view.physicalSize = const Size(390, 844);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.resetPhysicalSize);
+    tester.platformDispatcher.textScaleFactorTestValue = 1.3;
+    addTearDown(() {
+      tester.platformDispatcher.textScaleFactorTestValue = 1.0;
+    });
+    await tester.pumpWidget(const TrustPayApp());
+    await tester.pumpAndSettle();
+
+    // No layout overflow even with a larger system font, and every
+    // row's values are still present in full.
+    expect(tester.takeException(), isNull);
+    expect(find.text('4,500 MMK'), findsOneWidget);
+    expect(find.text('4,480 MMK'), findsOneWidget);
+    expect(find.text('฿755'), findsOneWidget);
+    expect(find.text('฿759'), findsOneWidget);
+    expect(find.text('1,075.0 MMK'), findsOneWidget);
+    expect(find.text('3,474.1 MMK'), findsOneWidget);
   });
 }
