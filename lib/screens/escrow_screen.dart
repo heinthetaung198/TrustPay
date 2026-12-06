@@ -171,13 +171,18 @@ class _EscrowScreenState extends State<EscrowScreen> {
             Text(
               l10n('selectListing'),
               style: const TextStyle(
-                  fontSize: 15, fontWeight: FontWeight.w700),
+                  fontSize: 15,
+                  fontWeight: FontWeight.w700,
+                  height: kMyLineHeight),
             ),
             const SizedBox(height: 4),
             Text(
               l10n('selectListingSub'),
               textAlign: TextAlign.center,
-              style: const TextStyle(fontSize: 13, color: TpColors.muted),
+              style: const TextStyle(
+                  fontSize: 13,
+                  color: TpColors.muted,
+                  height: kMyLineHeight),
             ),
           ],
         ),
@@ -213,7 +218,9 @@ class _EscrowScreenState extends State<EscrowScreen> {
                           listing.agentName,
                           overflow: TextOverflow.ellipsis,
                           style: const TextStyle(
-                              fontSize: 14, fontWeight: FontWeight.w700),
+                              fontSize: 14,
+                              fontWeight: FontWeight.w700,
+                              height: kMyLineHeight),
                         ),
                       ),
                       const SizedBox(width: 6),
@@ -225,14 +232,19 @@ class _EscrowScreenState extends State<EscrowScreen> {
                     '${isBuy ? l10n('buy') : l10n('sell')} '
                     '${listing.currency} • ${order.rateText(rate)}',
                     style: const TextStyle(
-                        fontSize: 11, color: TpColors.muted),
+                        fontSize: 11,
+                        color: TpColors.muted,
+                        height: kMyLineHeight),
                   ),
                 ],
               ),
             ),
             Text(
-              '0 ${l10n('trades')}',
-              style: const TextStyle(fontSize: 11, color: TpColors.muted),
+              l10n.tradesCount(0),
+              style: const TextStyle(
+                  fontSize: 11,
+                  color: TpColors.muted,
+                  height: kMyLineHeight),
             ),
           ],
         ),
@@ -358,7 +370,8 @@ class _EscrowScreenState extends State<EscrowScreen> {
               style: TextStyle(
                   fontSize: 11.5,
                   fontWeight: FontWeight.w700,
-                  color: color),
+                  color: color,
+                  height: kMyLineHeight),
             ),
           ),
         ],
@@ -390,7 +403,9 @@ class _EscrowScreenState extends State<EscrowScreen> {
                     child: Text(
                       msg.text,
                       style: const TextStyle(
-                          fontSize: 12.5, color: TpColors.blueDark),
+                          fontSize: 12.5,
+                          color: TpColors.blueDark,
+                          height: kMyLineHeight),
                     ),
                   ),
                 ],
@@ -398,7 +413,9 @@ class _EscrowScreenState extends State<EscrowScreen> {
             : Text(
                 msg.text,
                 style: const TextStyle(
-                    fontSize: 12.5, color: TpColors.blueDark),
+                    fontSize: 12.5,
+                    color: TpColors.blueDark,
+                    height: kMyLineHeight),
               ),
       );
     }
@@ -425,6 +442,7 @@ class _EscrowScreenState extends State<EscrowScreen> {
               style: TextStyle(
                 fontSize: 13,
                 color: isMe ? Colors.white : TpColors.text,
+                height: kMyLineHeight,
               ),
             ),
             const SizedBox(height: 2),
@@ -476,7 +494,9 @@ class _EscrowScreenState extends State<EscrowScreen> {
               children: [
                 Text(l10n('amount'),
                     style: const TextStyle(
-                        fontSize: 13, color: TpColors.muted)),
+                        fontSize: 13,
+                        color: TpColors.muted,
+                        height: kMyLineHeight)),
                 const Spacer(),
                 SizedBox(
                   width: 140,
@@ -510,7 +530,10 @@ class _EscrowScreenState extends State<EscrowScreen> {
             Text(
               '${formatForeign(listing.minAmount)} – '
               '${formatForeign(listing.maxAmount)} ${listing.currency}',
-              style: const TextStyle(fontSize: 11, color: TpColors.muted),
+              style: const TextStyle(
+                  fontSize: 11,
+                  color: TpColors.muted,
+                  height: kMyLineHeight),
             ),
             const SizedBox(height: 6),
             _moneyRow(l10n('fee'), '1%', '${formatMmk(_feeMmk())} MMK'),
@@ -551,7 +574,9 @@ class _EscrowScreenState extends State<EscrowScreen> {
                           ? l10n('payToEscrow')
                           : l10n('sendToEscrow'),
                   style: const TextStyle(
-                      fontSize: 14, fontWeight: FontWeight.w700),
+                      fontSize: 14,
+                      fontWeight: FontWeight.w700,
+                      height: kMyLineHeight),
                 ),
               ),
             ),
@@ -570,7 +595,8 @@ class _EscrowScreenState extends State<EscrowScreen> {
           Text(label,
               style: TextStyle(
                   fontSize: 13,
-                  color: bold ? TpColors.text : TpColors.muted)),
+                  color: bold ? TpColors.text : TpColors.muted,
+                  height: kMyLineHeight)),
           const Spacer(),
           Flexible(
             child: Text(
@@ -580,14 +606,16 @@ class _EscrowScreenState extends State<EscrowScreen> {
               style: TextStyle(
                   fontSize: 12,
                   color: TpColors.muted,
-                  fontWeight: bold ? FontWeight.w700 : FontWeight.w400),
+                  fontWeight: bold ? FontWeight.w700 : FontWeight.w400,
+                  height: kMyLineHeight),
             ),
           ),
           const SizedBox(width: 8),
           Text(right,
               style: TextStyle(
                   fontSize: 13.5,
-                  fontWeight: bold ? FontWeight.w800 : FontWeight.w600)),
+                  fontWeight: bold ? FontWeight.w800 : FontWeight.w600,
+                  height: kMyLineHeight)),
         ],
       ),
     );
@@ -676,6 +704,7 @@ class _EscrowScreenState extends State<EscrowScreen> {
                 fontWeight:
                     current ? FontWeight.w700 : FontWeight.w400,
                 color: done || current ? TpColors.text : TpColors.muted,
+                height: kMyLineHeight,
               ),
             ),
           ),

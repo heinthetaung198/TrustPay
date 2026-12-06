@@ -115,9 +115,14 @@ class _PostListingScreenState extends State<PostListingScreen> {
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: AppBar(title: Text(l10n('postListing'))),
-      body: ListView(
-        padding: const EdgeInsets.fromLTRB(16, 12, 16, 24),
-        children: [
+      // Same centered max-width column as every other screen —
+      // the form used to stretch full width on desktop.
+      body: Center(
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 640),
+          child: ListView(
+            padding: const EdgeInsets.fromLTRB(16, 12, 16, 24),
+            children: [
           _label(l10n('agentName')),
           TextField(
             key: const ValueKey('agentNameField'),
@@ -138,7 +143,17 @@ class _PostListingScreenState extends State<PostListingScreen> {
             children: kRateOrder.map((code) {
               final selected = _currency == code;
               return ChoiceChip(
-                label: Text(code, style: const TextStyle(fontSize: 13)),
+                label: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    if (kCurrencyFlags[code] != null)
+                      Text(kCurrencyFlags[code]!,
+                          style: const TextStyle(fontSize: 13)),
+                    if (kCurrencyFlags[code] != null)
+                      const SizedBox(width: 4),
+                    Text(code, style: const TextStyle(fontSize: 13)),
+                  ],
+                ),
                 selected: selected,
                 onSelected: (_) => setState(() => _currency = code),
                 selectedColor: TpColors.blue,
@@ -264,10 +279,14 @@ class _PostListingScreenState extends State<PostListingScreen> {
               ),
               child: Text(l10n('postListing'),
                   style: const TextStyle(
-                      fontSize: 14, fontWeight: FontWeight.w700)),
+                      fontSize: 14,
+                      fontWeight: FontWeight.w700,
+                      height: kMyLineHeight)),
             ),
           ),
-        ],
+            ],
+          ),
+        ),
       ),
     );
   }
@@ -276,7 +295,10 @@ class _PostListingScreenState extends State<PostListingScreen> {
     return Padding(
       padding: const EdgeInsets.only(bottom: 6),
       child: Text(text,
-          style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w700)),
+          style: const TextStyle(
+              fontSize: 13,
+              fontWeight: FontWeight.w700,
+              height: kMyLineHeight)),
     );
   }
 
@@ -312,7 +334,10 @@ class _PostListingScreenState extends State<PostListingScreen> {
           const SizedBox(height: 4),
           Text(
             l10n('referenceGuide'),
-            style: const TextStyle(fontSize: 11.5, color: TpColors.muted),
+            style: const TextStyle(
+                fontSize: 11.5,
+                color: TpColors.muted,
+                height: kMyLineHeight),
           ),
           const Divider(height: 14),
           _previewRow(
@@ -337,26 +362,30 @@ class _PostListingScreenState extends State<PostListingScreen> {
     );
   }
 
+  /// Preview row: label on top, value below it — never side by
+  /// side with an ellipsis. The long Myanmar labels ("ဝယ်သူ သင့်ထံ
+  /// ပေးရမည့် နှုန်း") left no room for the value, so the old Row
+  /// clipped "100,000 MMK = ฿640" to "100,000 M…" at phone width.
+  /// A number is never cut mid-digit now: the value wraps instead.
   Widget _previewRow(String label, String value,
       {bool bold = false, Color? valueColor}) {
-    return Row(
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         Text(label,
             style: TextStyle(
                 fontSize: 13,
+                height: kMyLineHeight,
                 color: bold ? TpColors.text : TpColors.muted,
                 fontWeight: bold ? FontWeight.w700 : FontWeight.w400)),
-        const Spacer(),
-        Flexible(
-          child: Text(
-            value,
-            overflow: TextOverflow.ellipsis,
-            textAlign: TextAlign.end,
-            style: TextStyle(
-              fontSize: 13.5,
-              fontWeight: bold ? FontWeight.w800 : FontWeight.w600,
-              color: valueColor ?? TpColors.text,
-            ),
+        const SizedBox(height: 2),
+        Text(
+          value,
+          style: TextStyle(
+            fontSize: 13.5,
+            height: kMyLineHeight,
+            fontWeight: bold ? FontWeight.w800 : FontWeight.w600,
+            color: valueColor ?? TpColors.text,
           ),
         ),
       ],

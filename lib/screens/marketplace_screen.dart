@@ -57,7 +57,9 @@ class _MarketplaceScreenState extends State<MarketplaceScreen> {
               icon: const Icon(Icons.add, size: 18),
               label: Text(l10n('postListing'),
                   style: const TextStyle(
-                      fontSize: 14, fontWeight: FontWeight.w700)),
+                      fontSize: 14,
+                      fontWeight: FontWeight.w700,
+                      height: kMyLineHeight)),
               style: ElevatedButton.styleFrom(
                 backgroundColor: TpColors.blue,
                 foregroundColor: Colors.white,
@@ -79,8 +81,18 @@ class _MarketplaceScreenState extends State<MarketplaceScreen> {
                 return Padding(
                   padding: const EdgeInsets.only(right: 8),
                   child: ChoiceChip(
-                    label: Text(code,
-                        style: const TextStyle(fontSize: 13)),
+                    label: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        if (kCurrencyFlags[code] != null)
+                          Text(kCurrencyFlags[code]!,
+                              style: const TextStyle(fontSize: 13)),
+                        if (kCurrencyFlags[code] != null)
+                          const SizedBox(width: 4),
+                        Text(code,
+                            style: const TextStyle(fontSize: 13)),
+                      ],
+                    ),
                     selected: selected,
                     onSelected: (_) =>
                         setState(() => _currency = code),
@@ -105,12 +117,14 @@ class _MarketplaceScreenState extends State<MarketplaceScreen> {
                 ButtonSegment(
                   value: 'buy',
                   label: Text(l10n('buy'),
-                      style: const TextStyle(fontSize: 13)),
+                      style: const TextStyle(
+                          fontSize: 13, height: kMyLineHeight)),
                 ),
                 ButtonSegment(
                   value: 'sell',
                   label: Text(l10n('sell'),
-                      style: const TextStyle(fontSize: 13)),
+                      style: const TextStyle(
+                          fontSize: 13, height: kMyLineHeight)),
                 ),
               ],
               selected: {_direction},
@@ -205,13 +219,18 @@ class _MarketplaceScreenState extends State<MarketplaceScreen> {
             Text(
               l10n('noListings'),
               style: const TextStyle(
-                  fontSize: 15, fontWeight: FontWeight.w700),
+                  fontSize: 15,
+                  fontWeight: FontWeight.w700,
+                  height: kMyLineHeight),
             ),
             const SizedBox(height: 4),
             Text(
               l10n('noListingsSub'),
               textAlign: TextAlign.center,
-              style: const TextStyle(fontSize: 13, color: TpColors.muted),
+              style: const TextStyle(
+                  fontSize: 13,
+                  color: TpColors.muted,
+                  height: kMyLineHeight),
             ),
           ],
         ),
@@ -253,16 +272,20 @@ class _MarketplaceScreenState extends State<MarketplaceScreen> {
                     child: Text(
                       listing.agentName,
                       style: const TextStyle(
-                          fontSize: 14, fontWeight: FontWeight.w700),
+                          fontSize: 14,
+                          fontWeight: FontWeight.w700,
+                          height: kMyLineHeight),
                       overflow: TextOverflow.ellipsis,
                     ),
                   ),
                   NewBadge(l10n),
                   const SizedBox(width: 6),
                   Text(
-                    '0 ${l10n('trades')}',
-                    style:
-                        const TextStyle(fontSize: 11, color: TpColors.muted),
+                    l10n.tradesCount(0),
+                    style: const TextStyle(
+                        fontSize: 11,
+                        color: TpColors.muted,
+                        height: kMyLineHeight),
                   ),
                 ],
               ),
@@ -277,6 +300,7 @@ class _MarketplaceScreenState extends State<MarketplaceScreen> {
                         fontSize: 15,
                         fontWeight: FontWeight.w800,
                         color: TpColors.blueDark,
+                        height: kMyLineHeight,
                       ),
                     ),
                   ),
@@ -294,6 +318,7 @@ class _MarketplaceScreenState extends State<MarketplaceScreen> {
                         fontSize: 11,
                         fontWeight: FontWeight.w800,
                         color: dirColor,
+                        height: kMyLineHeight,
                       ),
                     ),
                   ),
@@ -303,7 +328,10 @@ class _MarketplaceScreenState extends State<MarketplaceScreen> {
               Text(
                 '${formatForeign(listing.minAmount)} – '
                 '${formatForeign(listing.maxAmount)} ${listing.currency}',
-                style: const TextStyle(fontSize: 12, color: TpColors.muted),
+                style: const TextStyle(
+                    fontSize: 12,
+                    color: TpColors.muted,
+                    height: kMyLineHeight),
               ),
             ],
           ),
@@ -404,7 +432,9 @@ class _OrderSheetState extends State<_OrderSheet> {
                 child: Text(
                   _listing.agentName,
                   style: const TextStyle(
-                      fontSize: 15, fontWeight: FontWeight.w700),
+                      fontSize: 15,
+                      fontWeight: FontWeight.w700,
+                      height: kMyLineHeight),
                   overflow: TextOverflow.ellipsis,
                 ),
               ),
@@ -421,6 +451,7 @@ class _OrderSheetState extends State<_OrderSheet> {
                     fontSize: 11,
                     fontWeight: FontWeight.w800,
                     color: dirColor,
+                    height: kMyLineHeight,
                   ),
                 ),
               ),
@@ -433,14 +464,17 @@ class _OrderSheetState extends State<_OrderSheet> {
               fontSize: 17,
               fontWeight: FontWeight.w800,
               color: TpColors.blueDark,
+              height: kMyLineHeight,
             ),
           ),
           const SizedBox(height: 12),
           Row(
             children: [
               Text(l10n('amount'),
-                  style:
-                      const TextStyle(fontSize: 13, color: TpColors.muted)),
+                  style: const TextStyle(
+                      fontSize: 13,
+                      color: TpColors.muted,
+                      height: kMyLineHeight)),
               const Spacer(),
               SizedBox(
                 width: 150,
@@ -473,7 +507,10 @@ class _OrderSheetState extends State<_OrderSheet> {
           Text(
             '${formatForeign(_listing.minAmount)} – '
             '${formatForeign(_listing.maxAmount)} ${_listing.currency}',
-            style: const TextStyle(fontSize: 11, color: TpColors.muted),
+            style: const TextStyle(
+                fontSize: 11,
+                color: TpColors.muted,
+                height: kMyLineHeight),
           ),
           const SizedBox(height: 12),
           _moneyRow(
@@ -504,7 +541,9 @@ class _OrderSheetState extends State<_OrderSheet> {
               child: Text(
                 '${_isBuy ? l10n('buy') : l10n('sell')} ${_listing.currency}',
                 style: const TextStyle(
-                    fontSize: 14, fontWeight: FontWeight.w700),
+                    fontSize: 14,
+                    fontWeight: FontWeight.w700,
+                    height: kMyLineHeight),
               ),
             ),
           ),
@@ -532,12 +571,14 @@ class _OrderSheetState extends State<_OrderSheet> {
               style: TextStyle(
                   fontSize: 13,
                   color: bold ? TpColors.text : TpColors.muted,
-                  fontWeight: bold ? FontWeight.w700 : FontWeight.w400)),
+                  fontWeight: bold ? FontWeight.w700 : FontWeight.w400,
+                  height: kMyLineHeight)),
           const Spacer(),
           Text(value,
               style: TextStyle(
                   fontSize: 13.5,
-                  fontWeight: bold ? FontWeight.w800 : FontWeight.w600)),
+                  fontWeight: bold ? FontWeight.w800 : FontWeight.w600,
+                  height: kMyLineHeight)),
         ],
       ),
     );

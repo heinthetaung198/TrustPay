@@ -11,6 +11,10 @@ class L10n {
   }
 
   String call(String key) => get(key);
+
+  /// Direction-neutral trade count for listing cards — the same on
+  /// the Buy and Sell tabs: EN "0 trades", Myanmar "အော်ဒါ 0".
+  String tradesCount(int n) => my ? 'အော်ဒါ $n' : '$n trades';
 }
 
 const Map<String, (String, String)> _strings = {
@@ -41,7 +45,6 @@ const Map<String, (String, String)> _strings = {
   'boost': ('BOOST', 'BOOST'),
   'online': ('Online', 'အွန်လိုင်း'),
   'offline': ('Offline', 'အော့ဖ်လိုင်း'),
-  'trades': ('trades', 'အရောင်းအဝယ်'),
   'rate': ('Rate', 'နှုန်း'),
   'escrowProtected': ('Escrow Protected', 'Escrow ကာကွယ်မှု'),
   'escrowNote': ('Your money stays with TrustPay until both sides confirm.',

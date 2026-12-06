@@ -301,4 +301,130 @@ void main() {
     expect(find.text('1,075.0 MMK'), findsOneWidget);
     expect(find.text('3,474.1 MMK'), findsOneWidget);
   });
+
+  /// Switches the app to Myanmar via the AppBar language toggle.
+  Future<void> switchToMyanmar(WidgetTester tester) async {
+    await tester.tap(find.text('EN'));
+    await tester.pumpAndSettle();
+    expect(find.text('ငွေလဲနှုန်း'), findsOneWidget);
+  }
+
+  /// Posts one THB agent listing (sell 640 / buy 630 baht per
+  /// 100,000 MMK, 10–1,000) while the app is in Myanmar.
+  Future<void> postThbListingMyanmar(WidgetTester tester) async {
+    await tester.tap(find.text('ဈေးကွက်'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('postListingButton')));
+    await tester.pumpAndSettle();
+    await tester.enterText(
+        find.byKey(const ValueKey('agentNameField')), 'Test Agent');
+    await tester.tap(find.widgetWithText(ChoiceChip, 'THB'));
+    await tester.enterText(
+        find.byKey(const ValueKey('sellPriceField')), '640');
+    await tester.enterText(
+        find.byKey(const ValueKey('buyPriceField')), '630');
+    await tester.enterText(
+        find.byKey(const ValueKey('minAmountField')), '10');
+    await tester.enterText(
+        find.byKey(const ValueKey('maxAmountField')), '1000');
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('submitListingButton')));
+    await tester.pumpAndSettle();
+  }
+
+  testWidgets('Myanmar Home at 390px: rate card, no overflow (golden)',
+      (tester) async {
+    tester.view.physicalSize = const Size(390, 844);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.resetPhysicalSize);
+    await tester.pumpWidget(const TrustPayApp());
+    await tester.pumpAndSettle();
+    await switchToMyanmar(tester);
+
+    // No layout overflow anywhere on the Myanmar Home screen.
+    expect(tester.takeException(), isNull);
+
+    // Rate card in full: THB row quotes baht per 100,000 MMK,
+    // the rest quote MMK per 1 unit.
+    expect(find.text('100,000 MMK ='), findsOneWidget);
+    expect(find.text('ဝယ်'), findsWidgets);
+    expect(find.text('ရောင်း'), findsWidgets);
+    expect(find.text('4,500 MMK'), findsOneWidget);
+    expect(find.text('4,480 MMK'), findsOneWidget);
+    expect(find.text('฿755'), findsOneWidget);
+    expect(find.text('฿759'), findsOneWidget);
+
+    await expectLater(
+      find.byType(MaterialApp),
+      matchesGoldenFile('goldens/home_my_390.png'),
+    );
+  });
+
+  testWidgets(
+      'Myanmar post form (THB) at 390px: preview values in full, no overflow (golden)',
+      (tester) async {
+    tester.view.physicalSize = const Size(390, 844);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.resetPhysicalSize);
+    await tester.pumpWidget(const TrustPayApp());
+    await tester.pumpAndSettle();
+    await switchToMyanmar(tester);
+
+    await tester.tap(find.text('ဈေးကွက်'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('postListingButton')));
+    await tester.pumpAndSettle();
+    await tester.enterText(
+        find.byKey(const ValueKey('agentNameField')), 'Test Agent');
+    await tester.tap(find.widgetWithText(ChoiceChip, 'THB'));
+    await tester.enterText(
+        find.byKey(const ValueKey('sellPriceField')), '640');
+    await tester.enterText(
+        find.byKey(const ValueKey('buyPriceField')), '630');
+    await tester.pumpAndSettle();
+
+    // No layout overflow on the form, and the preview rows show
+    // the agent's two prices in full — never cut mid-number.
+    expect(tester.takeException(), isNull);
+    expect(find.text('100,000 MMK = ฿640'), findsOneWidget);
+    expect(find.text('100,000 MMK = ฿630'), findsOneWidget);
+
+    await expectLater(
+      find.byType(MaterialApp),
+      matchesGoldenFile('goldens/postform_thb_my_390.png'),
+    );
+  });
+
+  testWidgets(
+      'Myanmar THB order card at 390px: money rows in full, no overflow (golden)',
+      (tester) async {
+    tester.view.physicalSize = const Size(390, 844);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.resetPhysicalSize);
+    await tester.pumpWidget(const TrustPayApp());
+    await tester.pumpAndSettle();
+    await switchToMyanmar(tester);
+    await postThbListingMyanmar(tester);
+
+    // The Marketplace still shows USD after posting — switch to
+    // the THB currency tab to see the THB listing.
+    await tester.tap(find.widgetWithText(ChoiceChip, 'THB'));
+    await tester.pumpAndSettle();
+
+    // Open the order card for the THB listing.
+    await tester.tap(find.text('Test Agent'));
+    await tester.pumpAndSettle();
+
+    // No layout overflow, and the order card shows its rate and
+    // money rows in full.
+    expect(tester.takeException(), isNull);
+    expect(find.text('100,000 MMK = ฿640'), findsWidgets);
+    expect(find.text('သင် ပေးရမည်'), findsOneWidget);
+    expect(find.text('စုစုပေါင်း'), findsOneWidget);
+
+    await expectLater(
+      find.byType(MaterialApp),
+      matchesGoldenFile('goldens/ordercard_thb_my_390.png'),
+    );
+  });
 }

@@ -19,6 +19,14 @@ class TpColors {
   static const Color border = Color(0xFFE5E7EB);
 }
 
+/// Line height that gives Myanmar stacked diacritics room: the
+/// vowel signs and medials stack above/below the base consonant,
+/// so at the default ~1.0–1.2 height the marks touch neighbouring
+/// glyphs and poke outside tight pills and buttons. 1.4 keeps them
+/// inside their backgrounds. Applied to the theme text styles and
+/// to every inline style that can carry Myanmar text.
+const double kMyLineHeight = 1.4;
+
 class TpTheme {
   static ThemeData light() {
     return ThemeData(
@@ -28,6 +36,11 @@ class TpTheme {
         primary: TpColors.blue,
       ),
       scaffoldBackgroundColor: TpColors.bg,
+      // Myanmar fallback for the test goldens (and any device whose
+      // default font lacks Myanmar glyphs): the engine skips a
+      // family it cannot resolve, so on phones this is a no-op —
+      // the system font already handles Myanmar there.
+      fontFamilyFallback: const ['Noto Sans Myanmar'],
       appBarTheme: const AppBarTheme(
         backgroundColor: Colors.white,
         foregroundColor: TpColors.text,
@@ -37,16 +50,26 @@ class TpTheme {
           fontSize: 16,
           fontWeight: FontWeight.w700,
           color: TpColors.text,
+          height: kMyLineHeight,
+          fontFamilyFallback: const ['Noto Sans Myanmar'],
         ),
       ),
       textTheme: const TextTheme(
         // Compact text, normal sizes — no oversized headings.
-        titleLarge: TextStyle(fontSize: 17, fontWeight: FontWeight.w700),
-        titleMedium: TextStyle(fontSize: 15, fontWeight: FontWeight.w700),
-        titleSmall: TextStyle(fontSize: 14, fontWeight: FontWeight.w600),
-        bodyMedium: TextStyle(fontSize: 13.5),
-        bodySmall: TextStyle(fontSize: 12.5, color: TpColors.muted),
-        labelMedium: TextStyle(fontSize: 13, fontWeight: FontWeight.w600),
+        // Every style carries kMyLineHeight so Myanmar stacked
+        // diacritics never touch neighbouring lines.
+        titleLarge: TextStyle(
+            fontSize: 17, fontWeight: FontWeight.w700, height: kMyLineHeight),
+        titleMedium: TextStyle(
+            fontSize: 15, fontWeight: FontWeight.w700, height: kMyLineHeight),
+        titleSmall: TextStyle(
+            fontSize: 14, fontWeight: FontWeight.w600, height: kMyLineHeight),
+        bodyMedium:
+            TextStyle(fontSize: 13.5, height: kMyLineHeight),
+        bodySmall: TextStyle(
+            fontSize: 12.5, color: TpColors.muted, height: kMyLineHeight),
+        labelMedium: TextStyle(
+            fontSize: 13, fontWeight: FontWeight.w600, height: kMyLineHeight),
       ),
     );
   }
@@ -140,6 +163,7 @@ class VerifiedBadge extends StatelessWidget {
               fontSize: 10,
               fontWeight: FontWeight.w600,
               color: TpColors.green,
+              height: kMyLineHeight,
             ),
           ),
         ],
@@ -168,7 +192,8 @@ class OnlineDot extends StatelessWidget {
         const SizedBox(width: 4),
         Text(
           online ? l10n('online') : l10n('offline'),
-          style: TextStyle(fontSize: 11, color: color),
+          style: TextStyle(
+              fontSize: 11, color: color, height: kMyLineHeight),
         ),
       ],
     );
@@ -206,7 +231,20 @@ const Map<String, ({String symbol, Color bg, Color fg})> kCurrencyChips = {
   'SGD': (symbol: 'S\$', bg: Color(0xFFFFE4E6), fg: Color(0xFFBE123C)),
 };
 
-/// Round currency symbol chip, e.g. "$" in a blue circle.
+/// Flag per currency, shown before the chip. The code text stays
+/// next to it (in the row label / price text), so the row is still
+/// readable where flags don't render.
+const Map<String, String> kCurrencyFlags = {
+  'USD': '🇺🇸',
+  'THB': '🇹🇭',
+  'KRW': '🇰🇷',
+  'MYR': '🇲🇾',
+  'SGD': '🇸🇬',
+};
+
+/// Currency chip: flag + round currency symbol, e.g. "🇺🇸 $".
+/// The flag is a separate Text so the symbol stays readable on its
+/// own; the code text (USD/THB/…) sits next to the chip in the row.
 class CurrencyChip extends StatelessWidget {
   final String code;
   const CurrencyChip(this.code, {super.key});
@@ -215,19 +253,28 @@ class CurrencyChip extends StatelessWidget {
   Widget build(BuildContext context) {
     final chip = kCurrencyChips[code] ??
         (symbol: code, bg: TpColors.blueLight, fg: TpColors.blue);
-    return Container(
-      width: 28,
-      height: 28,
-      alignment: Alignment.center,
-      decoration: BoxDecoration(color: chip.bg, shape: BoxShape.circle),
-      child: Text(
-        chip.symbol,
-        style: TextStyle(
-          fontSize: chip.symbol.length > 1 ? 10 : 14,
-          fontWeight: FontWeight.w800,
-          color: chip.fg,
+    final flag = kCurrencyFlags[code];
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        if (flag != null)
+          Text(flag, style: const TextStyle(fontSize: 16)),
+        if (flag != null) const SizedBox(width: 4),
+        Container(
+          width: 28,
+          height: 28,
+          alignment: Alignment.center,
+          decoration: BoxDecoration(color: chip.bg, shape: BoxShape.circle),
+          child: Text(
+            chip.symbol,
+            style: TextStyle(
+              fontSize: chip.symbol.length > 1 ? 10 : 14,
+              fontWeight: FontWeight.w800,
+              color: chip.fg,
+            ),
+          ),
         ),
-      ),
+      ],
     );
   }
 }
@@ -251,6 +298,7 @@ class NewBadge extends StatelessWidget {
           fontSize: 10,
           fontWeight: FontWeight.w800,
           color: TpColors.blue,
+          height: kMyLineHeight,
         ),
       ),
     );

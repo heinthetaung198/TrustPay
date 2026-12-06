@@ -86,7 +86,7 @@ class _TrustPayAppState extends State<TrustPayApp> {
                 onPressed: () => setState(() => _myanmar = !_myanmar),
                 style: TextButton.styleFrom(
                   padding:
-                      const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                      const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
                   minimumSize: const Size(0, 0),
                   tapTargetSize: MaterialTapTargetSize.shrinkWrap,
                   backgroundColor: TpColors.blueLight,
@@ -100,6 +100,7 @@ class _TrustPayAppState extends State<TrustPayApp> {
                     fontSize: 12,
                     fontWeight: FontWeight.w700,
                     color: TpColors.blue,
+                    height: kMyLineHeight,
                   ),
                 ),
               ),
@@ -124,6 +125,10 @@ class _TrustPayAppState extends State<TrustPayApp> {
           unselectedItemColor: TpColors.muted,
           selectedFontSize: 11,
           unselectedFontSize: 11,
+          selectedLabelStyle:
+              const TextStyle(height: kMyLineHeight),
+          unselectedLabelStyle:
+              const TextStyle(height: kMyLineHeight),
           items: [
             BottomNavigationBarItem(
                 icon: const Icon(Icons.home_outlined),

@@ -112,12 +112,15 @@ class HomeScreen extends StatelessWidget {
                           fontSize: 19,
                           fontWeight: FontWeight.w800,
                           color: Colors.white,
+                          height: kMyLineHeight,
                         ),
                       ),
                       Text(
                         l10n('advertiseSub'),
                         style: const TextStyle(
-                            fontSize: 14, color: Colors.white),
+                            fontSize: 14,
+                            color: Colors.white,
+                            height: kMyLineHeight),
                       ),
                     ],
                   ),
@@ -201,7 +204,9 @@ class HomeScreen extends StatelessWidget {
                     textAlign: TextAlign.end,
                     overflow: TextOverflow.ellipsis,
                     style: const TextStyle(
-                        fontSize: 11, color: TpColors.muted),
+                        fontSize: 11,
+                        color: TpColors.muted,
+                        height: kMyLineHeight),
                   ),
                 ),
               ],
@@ -223,7 +228,9 @@ class HomeScreen extends StatelessWidget {
                         ? l10n('rateLiveNote')
                         : l10n('rateDemoNote'),
                     style: const TextStyle(
-                        fontSize: 11, color: TpColors.muted),
+                        fontSize: 11,
+                        color: TpColors.muted,
+                        height: kMyLineHeight),
                   ),
                 ),
               ],
@@ -266,6 +273,7 @@ class HomeScreen extends StatelessWidget {
               overflow: TextOverflow.ellipsis,
               style: TextStyle(
                 fontSize: 11.5,
+                height: kMyLineHeight,
                 fontWeight:
                     isThb ? FontWeight.w700 : FontWeight.w400,
                 color: isThb ? TpColors.gold : TpColors.muted,
@@ -296,14 +304,20 @@ class HomeScreen extends StatelessWidget {
         Text(
           caption,
           style: TextStyle(
-              fontSize: 11, fontWeight: FontWeight.w700, color: color),
+              fontSize: 11,
+              fontWeight: FontWeight.w700,
+              color: color,
+              height: kMyLineHeight),
         ),
         const SizedBox(width: 5),
         Text(
           value,
           softWrap: false,
           style: TextStyle(
-              fontSize: 13, fontWeight: FontWeight.w800, color: color),
+              fontSize: 13,
+              fontWeight: FontWeight.w800,
+              color: color,
+              height: kMyLineHeight),
         ),
       ],
     );
@@ -339,7 +353,9 @@ class HomeScreen extends StatelessWidget {
                       item.$2,
                       textAlign: TextAlign.center,
                       style: const TextStyle(
-                          fontSize: 11.5, fontWeight: FontWeight.w600),
+                          fontSize: 11.5,
+                          fontWeight: FontWeight.w600,
+                          height: kMyLineHeight),
                     ),
                   ],
                 ),
@@ -369,9 +385,14 @@ class HomeScreen extends StatelessWidget {
               children: [
                 Text(l10n('escrowProtected'),
                     style: const TextStyle(
-                        fontSize: 13, fontWeight: FontWeight.w700)),
+                        fontSize: 13,
+                        fontWeight: FontWeight.w700,
+                        height: kMyLineHeight)),
                 Text(l10n('escrowNote'),
-                    style: const TextStyle(fontSize: 12, color: TpColors.muted)),
+                    style: const TextStyle(
+                        fontSize: 12,
+                        color: TpColors.muted,
+                        height: kMyLineHeight)),
               ],
             ),
           ),

@@ -51,7 +51,10 @@ class ProfileScreen extends StatelessWidget {
                 ),
                 const SizedBox(height: 2),
                 Text(l10n('memberSince'),
-                    style: const TextStyle(fontSize: 12, color: TpColors.muted)),
+                    style: const TextStyle(
+                        fontSize: 12,
+                        color: TpColors.muted,
+                        height: kMyLineHeight)),
               ],
             ),
           ),
@@ -82,7 +85,9 @@ class ProfileScreen extends StatelessWidget {
           return ListTile(
             dense: true,
             leading: Icon(item.$1, size: 20, color: TpColors.blue),
-            title: Text(item.$2, style: const TextStyle(fontSize: 13.5)),
+            title: Text(item.$2,
+                style: const TextStyle(
+                    fontSize: 13.5, height: kMyLineHeight)),
             trailing:
                 const Icon(Icons.chevron_right, size: 18, color: TpColors.muted),
             onTap: () {},
@@ -111,12 +116,17 @@ class ProfileScreen extends StatelessWidget {
             Text(
               l10n('noOrders'),
               style: const TextStyle(
-                  fontSize: 14, fontWeight: FontWeight.w700),
+                  fontSize: 14,
+                  fontWeight: FontWeight.w700,
+                  height: kMyLineHeight),
             ),
             const SizedBox(height: 4),
             Text(
               l10n('noOrdersSub'),
-              style: const TextStyle(fontSize: 12.5, color: TpColors.muted),
+              style: const TextStyle(
+                  fontSize: 12.5,
+                  color: TpColors.muted,
+                  height: kMyLineHeight),
             ),
           ],
         ),
