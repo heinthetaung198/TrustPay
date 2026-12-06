@@ -670,12 +670,26 @@ class _ListingFormSheetState extends State<_ListingFormSheet> {
             ),
           ),
           const SizedBox(height: 12),
-          Text(
-            editing ? l10n('editListing') : l10n('newListing'),
-            style: const TextStyle(
-                fontSize: 15,
-                fontWeight: FontWeight.w800,
-                height: kMyLineHeight),
+          Row(
+            children: [
+              Expanded(
+                child: Text(
+                  editing ? l10n('editListing') : l10n('newListing'),
+                  style: const TextStyle(
+                      fontSize: 15,
+                      fontWeight: FontWeight.w800,
+                      height: kMyLineHeight),
+                ),
+              ),
+              // Bottom sheets have no AppBar back arrow — an
+              // explicit close affordance so the agent can dismiss
+              // the form without saving.
+              IconButton(
+                key: const ValueKey('listingFormCloseButton'),
+                icon: const Icon(Icons.close),
+                onPressed: () => Navigator.of(context).pop(),
+              ),
+            ],
           ),
           const SizedBox(height: 12),
           _label(l10n('currency')),

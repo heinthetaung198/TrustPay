@@ -155,8 +155,8 @@ const Map<String, (String, String)> _strings = {
   'youNotified': ('You notified Admin & Agent',
       'သင် Admin နှင့် Agent ကို အကြောင်းကြားလိုက်ပြီ'),
   // Dashboard / agent application / admin panel / agent dashboard
-  'dashboard': ('Dashboard', 'ဒက်ရှ်ဘုတ်'),
   'agentDashboard': ('Agent Dashboard', 'Agent ဒက်ရှ်ဘုတ်'),
+  'back': ('Back', 'နောက်သို့'),
   'adminPanel': ('Admin Panel', 'Admin Panel'),
   'applyToBeAgent': ('Apply to be an agent', 'Agent အဖြစ် လျှောက်ထားရန်'),
   'becomeAgent': ('Become an agent', 'Agent ဖြစ်ရန်'),

@@ -144,7 +144,8 @@ class _TrustPayAppState extends State<TrustPayApp> {
       MarketplaceScreen(l10n: l10n, onOpenEscrow: _openEscrow),
       EscrowScreen(l10n: l10n, order: _activeOrder, orderId: _activeOrderId),
       ProfileScreen(l10n: l10n),
-      DashboardScreen(l10n: l10n),
+      DashboardScreen(
+          l10n: l10n, onBack: () => setState(() => _index = 0)),
     ];
     return MultiProvider(
       providers: [
@@ -259,9 +260,9 @@ class _TrustPayAppState extends State<TrustPayApp> {
                 activeIcon: const Icon(Icons.person),
                 label: l10n('profile')),
             BottomNavigationBarItem(
-                icon: const Icon(Icons.dashboard_outlined),
-                activeIcon: const Icon(Icons.dashboard),
-                label: l10n('dashboard')),
+                icon: const Icon(Icons.badge_outlined),
+                activeIcon: const Icon(Icons.badge),
+                label: l10n('roleAgent')),
           ],
         ),
         ),

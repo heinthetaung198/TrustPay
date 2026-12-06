@@ -127,7 +127,7 @@ void main() {
     // Bottom nav labels (scoped to the nav bar: the Profile tab
     // itself also shows a 'Profile' section title).
     for (final label in
-        ['Home', 'Marketplace', 'Orders', 'Dashboard', 'Profile']) {
+        ['Home', 'Marketplace', 'Orders', 'Agent', 'Profile']) {
       expect(
           find.descendant(
               of: find.byType(BottomNavigationBar),

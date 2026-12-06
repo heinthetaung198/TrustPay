@@ -234,6 +234,25 @@ class _AgentApplicationScreenState extends State<AgentApplicationScreen> {
                   color: TpColors.muted,
                   height: kMyLineHeight),
             ),
+            const SizedBox(height: 20),
+            // The pending view has no AppBar (it replaces the form
+            // body), so it gets its own explicit way back.
+            TextButton.icon(
+              key: const ValueKey('applicationPendingBackButton'),
+              onPressed: () => Navigator.of(context).pop(),
+              icon: const Icon(Icons.arrow_back, size: 18),
+              label: Text(l10n('back'),
+                  style: const TextStyle(
+                      fontSize: 13,
+                      fontWeight: FontWeight.w700,
+                      height: kMyLineHeight)),
+              style: TextButton.styleFrom(
+                foregroundColor: TpColors.blue,
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+              ),
+            ),
           ],
         ),
       ),

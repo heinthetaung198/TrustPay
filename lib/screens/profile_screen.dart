@@ -218,8 +218,8 @@ class ProfileScreen extends StatelessWidget {
     final signedIn = auth != null && auth.isSignedIn;
     final items = <(IconData, String, VoidCallback)>[
       (
-        Icons.dashboard_outlined,
-        l10n('dashboard'),
+        Icons.badge_outlined,
+        l10n('roleAgent'),
         () => Navigator.of(context).push(
           MaterialPageRoute(
             builder: (_) => DashboardScreen(l10n: l10n),

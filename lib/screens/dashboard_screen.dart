@@ -9,7 +9,7 @@ import 'agent_application_screen.dart';
 import 'agent_apply_intro_screen.dart';
 import 'agent_dashboard_screen.dart';
 
-/// Dashboard tab (5th bottom-nav tab): routes by role.
+/// Agent tab (5th bottom-nav tab): routes by role.
 ///
 /// - signed out -> sign-in prompt
 /// - role 'user' -> agent application intro (explains what an
@@ -23,7 +23,14 @@ import 'agent_dashboard_screen.dart';
 /// every failure shows a friendly error state instead of crashing.
 class DashboardScreen extends StatelessWidget {
   final L10n l10n;
-  const DashboardScreen({required this.l10n, super.key});
+
+  /// Back action for the agent intro (tab body). The app shell
+  /// passes a "go to the Home tab" callback; when this screen is
+  /// pushed from Profile instead, no callback is passed and Back
+  /// pops the route.
+  final VoidCallback? onBack;
+
+  const DashboardScreen({required this.l10n, this.onBack, super.key});
 
   @override
   Widget build(BuildContext context) {
@@ -46,6 +53,7 @@ class DashboardScreen extends StatelessWidget {
           'admin' => _adminView(context),
           _ => AgentApplyIntro(
               l10n: l10n,
+              onBack: onBack ?? () => Navigator.of(context).pop(),
               onApply: () => Navigator.of(context).push(
                 MaterialPageRoute(
                   builder: (_) => AgentApplicationScreen(l10n: l10n),
@@ -156,12 +164,12 @@ class DashboardScreen extends StatelessWidget {
                 color: TpColors.blueLight,
                 borderRadius: BorderRadius.circular(32),
               ),
-              child: const Icon(Icons.dashboard_outlined,
+              child: const Icon(Icons.badge_outlined,
                   size: 32, color: TpColors.blue),
             ),
             const SizedBox(height: 12),
             Text(
-              l10n('dashboard'),
+              l10n('roleAgent'),
               style: const TextStyle(
                   fontSize: 15,
                   fontWeight: FontWeight.w700,

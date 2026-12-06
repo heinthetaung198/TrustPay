@@ -8,6 +8,7 @@ import 'package:trustpay/data.dart';
 import 'package:trustpay/l10n.dart';
 import 'package:trustpay/rates_store.dart';
 import 'package:trustpay/screens/agent_application_screen.dart';
+import 'package:trustpay/screens/agent_apply_intro_screen.dart';
 import 'package:trustpay/screens/agent_dashboard_screen.dart';
 import 'package:trustpay/screens/dashboard_screen.dart';
 import 'package:trustpay/screens/marketplace_screen.dart';
@@ -208,6 +209,9 @@ void main() {
       expect(apps.submitted?.currencies, ['USD']);
       expect(find.byKey(const ValueKey('applicationPendingState')),
           findsOneWidget);
+      // The submitted (pending) view has its own way back.
+      expect(find.byKey(const ValueKey('applicationPendingBackButton')),
+          findsOneWidget);
     });
   });
 
@@ -246,10 +250,104 @@ void main() {
       expect(find.text(_l10n('agentIntroNoNeed')), findsOneWidget);
       expect(find.byKey(const ValueKey('applicationNameField')),
           findsNothing);
-      await tester.tap(find.byKey(const ValueKey('introApplyButton')));
+      // Compact Apply: an outlined 220px button, not the old
+      // full-width solid-blue slab.
+      final applyFinder = find.byKey(const ValueKey('introApplyButton'));
+      expect(tester.widget(applyFinder), isA<OutlinedButton>());
+      final applyButton = tester.widget<OutlinedButton>(applyFinder);
+      expect(applyButton.style?.backgroundColor?.resolve({}), Colors.white);
+      expect(applyButton.style?.side?.resolve({}),
+          const BorderSide(color: TpColors.blue));
+      expect(tester.getSize(applyFinder).width, 220);
+      expect(
+          find.descendant(
+              of: find.byKey(const ValueKey('agentApplyIntro')),
+              matching: find.byType(ElevatedButton)),
+          findsNothing);
+      // Explicit Back control on the intro.
+      expect(find.byKey(const ValueKey('agentIntroBackButton')),
+          findsOneWidget);
+      await tester.tap(applyFinder);
       await tester.pumpAndSettle();
       expect(find.byKey(const ValueKey('applicationNameField')),
           findsOneWidget);
+    });
+
+    testWidgets('intro Back calls the onBack callback (goes Home)',
+        (tester) async {
+      var backCalls = 0;
+      await _pump(
+          tester,
+          _wrap(DashboardScreen(l10n: _l10n, onBack: () => backCalls++),
+              auth: FakeAuthService(signedIn: true, role: 'user'),
+              apps: FakeApplicationsService()));
+      expect(find.byKey(const ValueKey('agentIntroBackButton')),
+          findsOneWidget);
+      await tester.tap(find.byKey(const ValueKey('agentIntroBackButton')));
+      await tester.pumpAndSettle();
+      expect(backCalls, 1);
+    });
+
+    testWidgets('application form AppBar back button pops the route',
+        (tester) async {
+      await _pump(
+          tester,
+          _wrap(
+              Builder(
+                builder: (context) => TextButton(
+                  key: const ValueKey('openFormButton'),
+                  onPressed: () => Navigator.of(context).push(
+                    MaterialPageRoute(
+                      builder: (_) => AgentApplicationScreen(l10n: _l10n),
+                    ),
+                  ),
+                  child: const Text('open'),
+                ),
+              ),
+              apps: FakeApplicationsService(),
+              auth: FakeAuthService(signedIn: true)));
+      await tester.tap(find.byKey(const ValueKey('openFormButton')));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('applicationNameField')),
+          findsOneWidget);
+      // The pushed form's AppBar renders an automatic back arrow.
+      expect(find.byType(BackButton), findsOneWidget);
+      await tester.tap(find.byType(BackButton));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('applicationNameField')),
+          findsNothing);
+      expect(find.byKey(const ValueKey('openFormButton')), findsOneWidget);
+    });
+
+    testWidgets('pushed intro screen back controls pop the route',
+        (tester) async {
+      await _pump(
+          tester,
+          _wrap(
+              Builder(
+                builder: (context) => TextButton(
+                  key: const ValueKey('openIntroButton'),
+                  onPressed: () => Navigator.of(context).push(
+                    MaterialPageRoute(
+                      builder: (_) => AgentApplyIntroScreen(l10n: _l10n),
+                    ),
+                  ),
+                  child: const Text('open'),
+                ),
+              ),
+              auth: FakeAuthService(signedIn: true, role: 'user'),
+              apps: FakeApplicationsService()));
+      await tester.tap(find.byKey(const ValueKey('openIntroButton')));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('agentApplyIntro')), findsOneWidget);
+      // AppBar back arrow + the intro's own Back control both exist.
+      expect(find.byType(BackButton), findsOneWidget);
+      expect(find.byKey(const ValueKey('agentIntroBackButton')),
+          findsOneWidget);
+      await tester.tap(find.byKey(const ValueKey('agentIntroBackButton')));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('agentApplyIntro')), findsNothing);
+      expect(find.byKey(const ValueKey('openIntroButton')), findsOneWidget);
     });
 
     testWidgets('role agent-pending sees the pending state',
@@ -424,6 +522,26 @@ void main() {
       expect(listings.added.length, 1);
       expect(listings.added.single.sellPrice, 6000);
       expect(listings.added.single.buyPrice, 5253);
+    });
+
+    testWidgets('listing form sheet has a close button that dismisses it',
+        (tester) async {
+      final listings = FakeListingsStore();
+      await _pump(
+          tester,
+          _wrap(AgentDashboardScreen(l10n: _l10n),
+              auth: FakeAuthService(signedIn: true, role: 'agent'),
+              listings: listings,
+              orders: FakeOrdersService()));
+      await tester.tap(find.byKey(const ValueKey('newListingButton')));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('listingFormCloseButton')),
+          findsOneWidget);
+      await tester.tap(find.byKey(const ValueKey('listingFormCloseButton')));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('listingSellPriceField')),
+          findsNothing);
+      expect(listings.added, isEmpty);
     });
 
     testWidgets('admin can open the dashboard and create a listing',

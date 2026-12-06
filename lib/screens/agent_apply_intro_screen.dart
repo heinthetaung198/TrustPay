@@ -14,7 +14,17 @@ class AgentApplyIntro extends StatelessWidget {
   final L10n l10n;
   final VoidCallback onApply;
 
-  const AgentApplyIntro({required this.l10n, required this.onApply, super.key});
+  /// Explicit back action: the tab body returns to the Home tab,
+  /// the pushed intro screen pops its route. The intro sits on a
+  /// tab root (or under an AppBar whose back arrow is easy to
+  /// miss), so users get a visible "← Back" control either way.
+  final VoidCallback onBack;
+
+  const AgentApplyIntro(
+      {required this.l10n,
+      required this.onApply,
+      required this.onBack,
+      super.key});
 
   @override
   Widget build(BuildContext context) {
@@ -26,6 +36,26 @@ class AgentApplyIntro extends StatelessWidget {
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
+              Align(
+                alignment: Alignment.centerLeft,
+                child: TextButton.icon(
+                  key: const ValueKey('agentIntroBackButton'),
+                  onPressed: onBack,
+                  icon: const Icon(Icons.arrow_back, size: 18),
+                  label: Text(l10n('back'),
+                      style: const TextStyle(
+                          fontSize: 13,
+                          fontWeight: FontWeight.w700,
+                          height: kMyLineHeight)),
+                  style: TextButton.styleFrom(
+                    foregroundColor: TpColors.blue,
+                    padding: const EdgeInsets.symmetric(
+                        horizontal: 8, vertical: 4),
+                    tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                  ),
+                ),
+              ),
+              const SizedBox(height: 8),
               Container(
                 width: 64,
                 height: 64,
@@ -65,15 +95,18 @@ class AgentApplyIntro extends StatelessWidget {
                     height: kMyLineHeight),
               ),
               const SizedBox(height: 20),
+              // Compact outlined action, centred at 220px — not a
+              // full-width solid-blue slab (Gary's feedback).
               SizedBox(
-                width: double.infinity,
+                width: 220,
                 height: 44,
-                child: ElevatedButton(
+                child: OutlinedButton(
                   key: const ValueKey('introApplyButton'),
                   onPressed: onApply,
-                  style: ElevatedButton.styleFrom(
-                    backgroundColor: TpColors.blue,
-                    foregroundColor: Colors.white,
+                  style: OutlinedButton.styleFrom(
+                    backgroundColor: Colors.white,
+                    foregroundColor: TpColors.blue,
+                    side: const BorderSide(color: TpColors.blue),
                     shape: RoundedRectangleBorder(
                       borderRadius: BorderRadius.circular(10),
                     ),
@@ -106,6 +139,7 @@ class AgentApplyIntroScreen extends StatelessWidget {
       appBar: AppBar(title: Text(l10n('applyToBeAgent'))),
       body: AgentApplyIntro(
         l10n: l10n,
+        onBack: () => Navigator.of(context).pop(),
         onApply: () => Navigator.of(context).push(
           MaterialPageRoute(
             builder: (_) => AgentApplicationScreen(l10n: l10n),
