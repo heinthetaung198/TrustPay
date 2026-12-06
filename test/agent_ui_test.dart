@@ -655,6 +655,77 @@ void main() {
       expect(newerTop, lessThan(olderTop));
     });
   });
+
+  group('AgentDashboardScreen back button (pushed vs tab)', () {
+    // Pushed usage: a home screen with a button that pushes the
+    // dashboard as a route, exactly like the Admin Panel "View
+    // Agent Dashboard" and Marketplace "Agent Dashboard" buttons.
+    Widget pushed({required FakeAuthService auth}) {
+      return MultiProvider(
+        providers: [
+          ChangeNotifierProvider<AuthService>.value(value: auth),
+          ChangeNotifierProvider<ListingsStore>.value(
+              value: FakeListingsStore()),
+          Provider<OrdersService>.value(value: FakeOrdersService()),
+          ChangeNotifierProvider<RatesStore>(create: (_) => RatesStore()),
+        ],
+        child: MaterialApp(
+          home: Builder(
+            builder: (context) => Scaffold(
+              body: Center(
+                child: ElevatedButton(
+                  key: const ValueKey('openDashboardButton'),
+                  onPressed: () => Navigator.of(context).push(
+                    MaterialPageRoute(
+                      builder: (_) => AgentDashboardScreen(
+                          l10n: _l10n, showAppBar: true),
+                    ),
+                  ),
+                  child: const Text('Open dashboard'),
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+    }
+
+    testWidgets('pushed dashboard shows a back button that pops the route',
+        (tester) async {
+      await _pump(
+          tester,
+          pushed(auth: FakeAuthService(signedIn: true, role: 'agent')));
+      await tester.tap(find.byKey(const ValueKey('openDashboardButton')));
+      await tester.pumpAndSettle();
+      // AppBar with the automatic back arrow; the title appears
+      // once (AppBar) — no duplicate in-content title.
+      expect(find.byType(AppBar), findsOneWidget);
+      expect(find.byType(BackButton), findsOneWidget);
+      expect(find.text(_l10n('agentDashboard')), findsOneWidget);
+      expect(find.byKey(const ValueKey('newListingButton')), findsOneWidget);
+      await tester.tap(find.byType(BackButton));
+      await tester.pumpAndSettle();
+      // Popped back to the home screen.
+      expect(find.byKey(const ValueKey('openDashboardButton')),
+          findsOneWidget);
+      expect(find.byKey(const ValueKey('newListingButton')), findsNothing);
+    });
+
+    testWidgets('tab-body dashboard shows no back button and no AppBar',
+        (tester) async {
+      await _pump(
+          tester,
+          _wrap(AgentDashboardScreen(l10n: _l10n),
+              auth: FakeAuthService(signedIn: true, role: 'agent'),
+              listings: FakeListingsStore(),
+              orders: FakeOrdersService()));
+      expect(find.byType(AppBar), findsNothing);
+      expect(find.byType(BackButton), findsNothing);
+      // The in-content title is still the tab body's header.
+      expect(find.text(_l10n('agentDashboard')), findsOneWidget);
+      expect(find.byKey(const ValueKey('newListingButton')), findsOneWidget);
+    });
+  });
 }
 
 // Fakes for the My Listings load tests. The fake query serves a

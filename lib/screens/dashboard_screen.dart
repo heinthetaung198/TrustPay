@@ -80,7 +80,8 @@ class DashboardScreen extends StatelessWidget {
               key: const ValueKey('viewAgentDashboardButton'),
               onPressed: () => Navigator.of(context).push(
                 MaterialPageRoute(
-                  builder: (_) => AgentDashboardScreen(l10n: l10n),
+                  builder: (_) => AgentDashboardScreen(
+                      l10n: l10n, showAppBar: true),
                 ),
               ),
               icon: const Icon(Icons.storefront_outlined, size: 18),

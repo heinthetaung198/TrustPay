@@ -15,9 +15,19 @@ import '../widgets.dart';
 /// (status / request only — NO payment flow in v1; there is no
 /// backend field for Boost, so requesting only shows a
 /// "coming soon — contact Admin Gary" note).
+///
+/// Shown two ways: as the Agent tab body (a tab root — no AppBar,
+/// no back control) and as a PUSHED route from the Admin Panel
+/// "View Agent Dashboard" button and the Marketplace "Agent
+/// Dashboard" button. [showAppBar] is true only for the pushed
+/// usages, where it adds a Scaffold + AppBar whose automatic back
+/// arrow pops the route. A back control on a tab root would pop
+/// the app, not a screen — so it must never appear there.
 class AgentDashboardScreen extends StatefulWidget {
   final L10n l10n;
-  const AgentDashboardScreen({required this.l10n, super.key});
+  final bool showAppBar;
+  const AgentDashboardScreen(
+      {required this.l10n, this.showAppBar = false, super.key});
 
   @override
   State<AgentDashboardScreen> createState() => _AgentDashboardScreenState();
@@ -33,7 +43,7 @@ class _AgentDashboardScreenState extends State<AgentDashboardScreen> {
     final auth = context.watch<AuthService?>();
     final role = auth?.currentRole ?? 'user';
     if (auth == null || !auth.isSignedIn || (role != 'agent' && role != 'admin')) {
-      return _accessDenied();
+      return _maybeScaffold(_accessDenied());
     }
     // Signed in via Firebase always carries a uid; the '' fallback
     // only matters for tests, where the fake auth has no User object
@@ -42,20 +52,25 @@ class _AgentDashboardScreenState extends State<AgentDashboardScreen> {
     final listingsStore = context.watch<ListingsStore?>();
     final ordersService = context.watch<OrdersService?>();
     if (listingsStore == null || ordersService == null) {
-      return _centered(Text(l10n('servicesUnavailable'),
+      return _maybeScaffold(_centered(Text(l10n('servicesUnavailable'),
           textAlign: TextAlign.center,
           style: const TextStyle(
-              fontSize: 13, color: TpColors.muted, height: kMyLineHeight)));
+              fontSize: 13, color: TpColors.muted, height: kMyLineHeight))));
     }
-    return ListView(
+    return _maybeScaffold(ListView(
       padding: const EdgeInsets.fromLTRB(16, 12, 16, 24),
       children: [
-        Text(l10n('agentDashboard'),
-            style: const TextStyle(
-                fontSize: 16,
-                fontWeight: FontWeight.w800,
-                height: kMyLineHeight)),
-        const SizedBox(height: 12),
+        // The in-content title is the tab body's header. On a pushed
+        // route the AppBar already shows "Agent Dashboard", so the
+        // duplicate heading is dropped there.
+        if (!widget.showAppBar) ...[
+          Text(l10n('agentDashboard'),
+              style: const TextStyle(
+                  fontSize: 16,
+                  fontWeight: FontWeight.w800,
+                  height: kMyLineHeight)),
+          const SizedBox(height: 12),
+        ],
         SectionTitle(l10n('myListings')),
         _myListings(listingsStore, uid, auth),
         const SizedBox(height: 8),
@@ -88,6 +103,18 @@ class _AgentDashboardScreenState extends State<AgentDashboardScreen> {
         SectionTitle(l10n('boost')),
         _boost(),
       ],
+    ));
+  }
+
+  /// Pushed usage only: a Scaffold + AppBar around the content,
+  /// whose automatic back arrow pops the route. The tab body
+  /// (showAppBar false) stays a bare ListView — a back control on
+  /// a tab root would pop the app, not a screen.
+  Widget _maybeScaffold(Widget child) {
+    if (!widget.showAppBar) return child;
+    return Scaffold(
+      appBar: AppBar(title: Text(l10n('agentDashboard'))),
+      body: child,
     );
   }
 
