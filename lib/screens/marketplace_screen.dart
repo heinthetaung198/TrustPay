@@ -431,8 +431,11 @@ class _OrderSheetState extends State<_OrderSheet> {
   }
 
   /// Amount clamped to the listing's [min, max] range (Sell only).
+  /// Commas from the live thousands-separator formatter are
+  /// stripped first, so "1,000" still parses to 1000.
   double get _amount {
-    final parsed = double.tryParse(_amountController.text.trim());
+    final parsed = double.tryParse(
+        _amountController.text.replaceAll(',', '').trim());
     if (parsed == null) return _listing.minAmount;
     return parsed.clamp(_listing.minAmount, _listing.maxAmount);
   }
@@ -562,8 +565,12 @@ class _OrderSheetState extends State<_OrderSheet> {
           ] else ...[
             ..._sellInput(),
             const SizedBox(height: 12),
+            // The gross line is the EXCHANGE VALUE, not what the
+            // user receives — the old "သင် ရရှိမည်" label showed
+            // this pre-fee amount and looked like the payout.
+            // The net total below is what they actually receive.
             _moneyRow(
-              l10n('youReceive'),
+              l10n('exchangeValue'),
               '${formatMmk(order.exchangeMmk)} MMK',
             ),
             _moneyRow(
@@ -572,7 +579,7 @@ class _OrderSheetState extends State<_OrderSheet> {
             ),
             const Divider(height: 16),
             _moneyRow(
-              l10n('total'),
+              l10n('totalYouWillReceive'),
               '${formatMmk(order.totalMmkValue)} MMK',
               bold: true,
             ),
@@ -641,6 +648,7 @@ class _OrderSheetState extends State<_OrderSheet> {
               key: const ValueKey('orderPayMmkField'),
               controller: _payController,
               keyboardType: TextInputType.number,
+              inputFormatters: [ThousandsSeparatorFormatter()],
               textAlign: TextAlign.end,
               style: const TextStyle(
                   fontSize: 14, fontWeight: FontWeight.w700),
@@ -700,6 +708,7 @@ class _OrderSheetState extends State<_OrderSheet> {
               controller: _amountController,
               keyboardType:
                   const TextInputType.numberWithOptions(decimal: true),
+              inputFormatters: [ThousandsSeparatorFormatter()],
               textAlign: TextAlign.end,
               style: const TextStyle(
                   fontSize: 14, fontWeight: FontWeight.w700),

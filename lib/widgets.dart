@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
 import 'l10n.dart';
 
@@ -424,4 +425,61 @@ String formatForeign(double value) {
     (m) => '${m[1]},',
   );
   return parts.length > 1 ? '$intPart.${parts[1]}' : intPart;
+}
+
+/// Live thousands-separator formatter for amount inputs: "100000"
+/// becomes "100,000" as the user types, decimals preserved
+/// ("10000.5" -> "10,000.5"). Non-numeric input is rejected
+/// (the previous value is kept). The cursor is kept after the same
+/// digit it was after before formatting, so typing at the end
+/// feels normal and editing in the middle does not jump.
+class ThousandsSeparatorFormatter extends TextInputFormatter {
+  @override
+  TextEditingValue formatEditUpdate(
+      TextEditingValue oldValue, TextEditingValue newValue) {
+    // Strip separators the previous format inserted, then validate
+    // what is left: digits with at most one decimal point.
+    final raw = newValue.text.replaceAll(',', '');
+    if (raw.isEmpty) return newValue;
+    if (!RegExp(r'^\d*\.?\d*$').hasMatch(raw)) return oldValue;
+    final dot = raw.indexOf('.');
+    final intPart = dot == -1 ? raw : raw.substring(0, dot);
+    final fracPart = dot == -1 ? null : raw.substring(dot + 1);
+    final formatted =
+        fracPart == null ? _group(intPart) : '${_group(intPart)}.$fracPart';
+    if (formatted == newValue.text) return newValue;
+    // Digits before the cursor in what the user typed (commas
+    // don't count) -> put the cursor after that many digits in
+    // the formatted text.
+    final cursor = newValue.selection.baseOffset < 0
+        ? newValue.text.length
+        : newValue.selection.baseOffset;
+    var digitsBefore = 0;
+    for (var i = 0; i < cursor && i < newValue.text.length; i++) {
+      final c = newValue.text.codeUnitAt(i);
+      if (c >= 48 && c <= 57) digitsBefore++;
+    }
+    var newOffset = 0;
+    var seen = 0;
+    while (newOffset < formatted.length && seen < digitsBefore) {
+      final c = formatted.codeUnitAt(newOffset);
+      if (c >= 48 && c <= 57) seen++;
+      newOffset++;
+    }
+    return TextEditingValue(
+      text: formatted,
+      selection: TextSelection.collapsed(offset: newOffset),
+    );
+  }
+
+  /// "1000000" -> "1,000,000"; leading zeros collapse to one.
+  String _group(String digits) {
+    final s = digits.replaceFirst(RegExp(r'^0+(?=\d)'), '');
+    final buf = StringBuffer();
+    for (var i = 0; i < s.length; i++) {
+      if (i > 0 && (s.length - i) % 3 == 0) buf.write(',');
+      buf.write(s[i]);
+    }
+    return buf.toString();
+  }
 }

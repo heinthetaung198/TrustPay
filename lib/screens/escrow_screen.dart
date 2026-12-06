@@ -112,7 +112,8 @@ class _EscrowScreenState extends State<EscrowScreen> {
 
   double get _sellAmount {
     final order = _order!;
-    final parsed = double.tryParse(_amountController.text.trim());
+    final parsed = double.tryParse(
+        _amountController.text.replaceAll(',', '').trim());
     if (parsed == null) return order.amount;
     return parsed.clamp(
         order.listing.minAmount, order.listing.maxAmount);
@@ -156,7 +157,10 @@ class _EscrowScreenState extends State<EscrowScreen> {
     return '${l10n('orderSummary')}: $dir $amountText '
         '${order.listing.currency} • '
         '${order.rateText(rate)} • '
-        '${l10n('total')} ${formatMmk(order.totalMmkValue)} MMK';
+        // Sell: the total is the NET amount the user receives
+        // (fee already deducted), so it is labelled as such.
+        '${order.direction == 'sell' ? l10n('totalYouWillReceive') : l10n('total')} '
+        '${formatMmk(order.totalMmkValue)} MMK';
   }
 
   void _sendMessage() {
@@ -569,6 +573,7 @@ class _EscrowScreenState extends State<EscrowScreen> {
                         ? TextInputType.number
                         : const TextInputType.numberWithOptions(
                             decimal: true),
+                    inputFormatters: [ThousandsSeparatorFormatter()],
                     textAlign: TextAlign.end,
                     style: const TextStyle(
                         fontSize: 13.5, fontWeight: FontWeight.w700),
@@ -615,7 +620,11 @@ class _EscrowScreenState extends State<EscrowScreen> {
               ),
             const Divider(height: 16),
             _moneyRow(
-              l10n('total'),
+              // Sell: the net total is what the user RECEIVES, so
+              // it is labelled as such (the old "စုစုပေါင်း" sat
+              // under the gross and read like the payout). Buy
+              // keeps "စုစုပေါင်း" — that total is what they pay.
+              isBuy ? l10n('total') : l10n('totalYouWillReceive'),
               isBuy ? l10n('payTo') : l10n('receiveViaKpay'),
               '${formatMmk(_totalMmk())} MMK',
               bold: true,

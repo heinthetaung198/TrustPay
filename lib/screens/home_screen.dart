@@ -343,8 +343,12 @@ class HomeScreen extends StatelessWidget {
                 side: const BorderSide(color: TpColors.border),
               ),
               child: Padding(
+                // Tight horizontal padding: at 11px "Monetized
+                // အကောင့်" is 97px and the tile gives ~103px, so
+                // the label fits on one line instead of splitting
+                // the Myanmar word across two lines.
                 padding:
-                    const EdgeInsets.symmetric(vertical: 12, horizontal: 6),
+                    const EdgeInsets.symmetric(vertical: 12, horizontal: 4),
                 child: Column(
                   children: [
                     Icon(item.$1, size: 24, color: TpColors.blue),
@@ -353,7 +357,7 @@ class HomeScreen extends StatelessWidget {
                       item.$2,
                       textAlign: TextAlign.center,
                       style: const TextStyle(
-                          fontSize: 11.5,
+                          fontSize: 11,
                           fontWeight: FontWeight.w600,
                           height: kMyLineHeight),
                     ),

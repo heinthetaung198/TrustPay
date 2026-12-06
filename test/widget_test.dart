@@ -192,6 +192,12 @@ void main() {
         find.byKey(const ValueKey('orderPayMmkField')), '100000');
     await tester.pumpAndSettle();
 
+    // The input itself shows the thousands separator while
+    // typing — "100000" becomes "100,000" in the box.
+    final payField = tester.widget<TextField>(
+        find.byKey(const ValueKey('orderPayMmkField')));
+    expect(payField.controller!.text, '100,000');
+
     // 100,000 / 1.01 = 99,009.9 -> 99,010 exchanged; fee is the
     // 990 left over; 99,010 / 5,348 = 18.51 USD received.
     expect(find.text('100,000 MMK'), findsOneWidget);
@@ -249,6 +255,37 @@ void main() {
                 find.byKey(const ValueKey('orderConfirmButton')))
             .onPressed,
         isNotNull);
+  });
+
+  testWidgets(
+      'Sell order card amount input shows thousands separators while typing',
+      (tester) async {
+    await pumpApp(tester);
+    await postTestListing(tester);
+
+    // Switch to the Sell tab and open the card.
+    await tester.tap(find.text('Sell'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Test Agent'));
+    await tester.pumpAndSettle();
+
+    // Type 1000 in the foreign-amount box: it shows "1,000"
+    // while typing, and the breakdown still uses 1000.
+    await tester.enterText(
+        find.byKey(const ValueKey('orderAmountField')), '1000');
+    await tester.pumpAndSettle();
+    final amountField = tester.widget<TextField>(
+        find.byKey(const ValueKey('orderAmountField')));
+    expect(amountField.controller!.text, '1,000');
+
+    // 1000 USD x 5,253 = 5,253,000 exchanged; fee 52,530;
+    // net total 5,200,470 MMK received.
+    expect(find.text('5,253,000 MMK'), findsOneWidget);
+    expect(find.text('52,530 MMK'), findsOneWidget);
+    expect(find.text('5,200,470 MMK'), findsOneWidget);
+    // The net total is labelled as what the user receives.
+    expect(find.text('Total you will receive'), findsOneWidget);
+    expect(find.text('Exchange value'), findsOneWidget);
   });
 
   testWidgets(
@@ -432,6 +469,9 @@ void main() {
     expect(find.text('4,480 MMK'), findsOneWidget);
     expect(find.text('฿755'), findsOneWidget);
     expect(find.text('฿759'), findsOneWidget);
+    // The Monetized tile label fits on one line now (the old
+    // "Monetized အကောင့်များ" split the Myanmar word in two).
+    expect(find.text('Monetized အကောင့်'), findsOneWidget);
 
     await expectLater(
       find.byType(MaterialApp),
@@ -616,11 +656,15 @@ void main() {
 
     // No layout overflow, and the Sell card shows its rate and
     // money rows in full: 10 THB x 158.73 = 1,587 MMK, fee 16,
-    // total 1,571 MMK received.
+    // total 1,571 MMK received. The gross row is labelled
+    // "လဲလှယ်မည့် တန်ဖိုး" (exchange value) — the old
+    // "သင် ရရှိမည်" showed this pre-fee amount as if it were
+    // the payout — and the net total is "သင် ရရှိမည့် စုစုပေါင်း".
     expect(tester.takeException(), isNull);
     expect(find.text('100,000 MMK = ฿630'), findsWidgets);
-    expect(find.text('သင် ရရှိမည်'), findsOneWidget);
-    expect(find.text('စုစုပေါင်း'), findsOneWidget);
+    expect(find.text('လဲလှယ်မည့် တန်ဖိုး'), findsOneWidget);
+    expect(find.text('သင် ရရှိမည့် စုစုပေါင်း'), findsOneWidget);
+    expect(find.text('သင် ရရှိမည်'), findsNothing);
     expect(find.text('1,587 MMK'), findsOneWidget);
     expect(find.text('16 MMK'), findsOneWidget);
     expect(find.text('1,571 MMK'), findsOneWidget);

@@ -61,7 +61,7 @@ const Map<String, (String, String)> _strings = {
   'categories': ('Categories', 'အမျိုးအစားများ'),
   'moneyTransfer': ('Money Transfer', 'ငွေလွှဲ'),
   'gameAccounts': ('Game Accounts', 'ဂိမ်းအကောင့်များ'),
-  'monetizedAccounts': ('Monetized Accounts', 'Monetized အကောင့်များ'),
+  'monetizedAccounts': ('Monetized Accounts', 'Monetized အကောင့်'),
   'boost': ('BOOST', 'BOOST'),
   'online': ('Online', 'အွန်လိုင်း'),
   'offline': ('Offline', 'အော့ဖ်လိုင်း'),
@@ -118,6 +118,10 @@ const Map<String, (String, String)> _strings = {
   'amount': ('Amount', 'ပမာဏ'),
   'fee': ('Fee (1%)', 'အခ (1%)'),
   'total': ('Total', 'စုစုပေါင်း'),
+  // Net total the user RECEIVES (Sell): the gross "သင် ရရှိမည်"
+  // label was misleading — it showed the amount BEFORE the fee.
+  'totalYouWillReceive': (
+      'Total you will receive', 'သင် ရရှိမည့် စုစုပေါင်း'),
   'payToEscrow': ('Pay to Escrow', 'Escrow သို့ ပေးချေရန်'),
   'sendToEscrow': ('Send to Escrow', 'Escrow သို့ ပို့ရန်'),
   'payTo': ('Pay to KPay (Escrow)', 'KPay (Escrow) သို့ ပေးချေရန်'),
