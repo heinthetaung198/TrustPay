@@ -335,7 +335,7 @@ class HomeScreen extends StatelessWidget {
         children: items.map((item) {
           return Expanded(
             child: Card(
-              margin: const EdgeInsets.only(right: 8),
+              margin: const EdgeInsets.only(right: 6),
               elevation: 0,
               color: TpColors.card,
               shape: RoundedRectangleBorder(
@@ -343,12 +343,15 @@ class HomeScreen extends StatelessWidget {
                 side: const BorderSide(color: TpColors.border),
               ),
               child: Padding(
-                // Tight horizontal padding: at 11px "Monetized
-                // အကောင့်" is 97px and the tile gives ~103px, so
-                // the label fits on one line instead of splitting
-                // the Myanmar word across two lines.
+                // Roomy on purpose: the live system font is WIDER
+                // than the tester's Noto, and at 11px/4px padding the
+                // label rendered 101px in a 103px box (~2px spare)
+                // and wrapped on a real phone ("Monetized အကော" /
+                // "င့်"). At 10px the label renders ~92px in a
+                // ~109px box (~17px spare in the tester), so it
+                // stays on one line on the wider live font too.
                 padding:
-                    const EdgeInsets.symmetric(vertical: 12, horizontal: 4),
+                    const EdgeInsets.symmetric(vertical: 12, horizontal: 2),
                 child: Column(
                   children: [
                     Icon(item.$1, size: 24, color: TpColors.blue),
@@ -357,7 +360,7 @@ class HomeScreen extends StatelessWidget {
                       item.$2,
                       textAlign: TextAlign.center,
                       style: const TextStyle(
-                          fontSize: 11,
+                          fontSize: 10,
                           fontWeight: FontWeight.w600,
                           height: kMyLineHeight),
                     ),
