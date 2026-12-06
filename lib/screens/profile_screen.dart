@@ -4,7 +4,7 @@ import 'package:provider/provider.dart';
 import '../l10n.dart';
 import '../services/auth_service.dart';
 import '../widgets.dart';
-import 'agent_application_screen.dart';
+import 'agent_apply_intro_screen.dart';
 import 'dashboard_screen.dart';
 
 /// Profile tab: account header, menu, and order history.
@@ -128,8 +128,9 @@ class ProfileScreen extends StatelessWidget {
                             fontWeight: FontWeight.w700,
                             height: kMyLineHeight)),
                   )
-                : ElevatedButton(
+                : GoogleSignInButton(
                     key: const ValueKey('profileSignInButton'),
+                    label: l10n('signInWithGoogle'),
                     onPressed: auth == null
                         ? () {
                             ScaffoldMessenger.of(context).showSnackBar(
@@ -151,18 +152,6 @@ class ProfileScreen extends StatelessWidget {
                               }
                             }
                           },
-                    style: ElevatedButton.styleFrom(
-                      backgroundColor: TpColors.blue,
-                      foregroundColor: Colors.white,
-                      shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(10),
-                      ),
-                    ),
-                    child: Text(l10n('signInWithGoogle'),
-                        style: const TextStyle(
-                            fontSize: 14,
-                            fontWeight: FontWeight.w700,
-                            height: kMyLineHeight)),
                   ),
           ),
         ],
@@ -243,7 +232,7 @@ class ProfileScreen extends StatelessWidget {
           l10n('applyToBeAgent'),
           () => Navigator.of(context).push(
             MaterialPageRoute(
-              builder: (_) => AgentApplicationScreen(l10n: l10n),
+              builder: (_) => AgentApplyIntroScreen(l10n: l10n),
             ),
           ),
         ),

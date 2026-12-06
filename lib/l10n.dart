@@ -160,6 +160,12 @@ const Map<String, (String, String)> _strings = {
   'adminPanel': ('Admin Panel', 'Admin Panel'),
   'applyToBeAgent': ('Apply to be an agent', 'Agent အဖြစ် လျှောက်ထားရန်'),
   'becomeAgent': ('Become an agent', 'Agent ဖြစ်ရန်'),
+  'agentIntroBody': (
+      'Agents post their own listings and trade as merchants on TrustPay.',
+      'Agent တွေက TrustPay မှာ ကိုယ့် Listing ကိုယ်တင်ပြီး merchant အနေနဲ့ ရောင်းဝယ်ကြပါတယ်။'),
+  'agentIntroNoNeed': (
+      'You don\'t need to apply to buy or sell — apply only if you want to trade as a merchant.',
+      'ဝယ်ရောင်းလုပ်ဖို့ လျှောက်စရာ မလိုပါဘူး — merchant အနေနဲ့ ရောင်းဝယ်ချင်မှသာ လျှောက်ပါ။'),
   'agentApplication': ('Agent application', 'Agent လျှောက်လွှာ'),
   'yourName': ('Your name', 'သင့်အမည်'),
   'contactPhoneTelegram': ('Contact (phone / Telegram)',
@@ -226,7 +232,6 @@ const Map<String, (String, String)> _strings = {
   'boostRequestedNote': (
       'Boost requested. Admin Gary will contact you.',
       'Boost တောင်းပြီးပြီ။ Admin Gary က ဆက်သွယ်ပါမယ်။'),
-  'signIn': ('Sign in', 'ဝင်ရောက်ရန်'),
   'signInWithGoogle': ('Sign in with Google', 'Google ဖြင့် ဝင်ရောက်ရန်'),
   'signInToContinue': ('Sign in to continue',
       'ဆက်လုပ်ရန် ဝင်ရောက်ပေးပါ'),

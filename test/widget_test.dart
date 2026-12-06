@@ -540,13 +540,13 @@ void main() {
     await tester.tap(find.text('ဈေးကွက်'));
     await tester.pumpAndSettle();
 
-    // No layout overflow, and the top action is the Sign in
+    // No layout overflow, and the top action is the Google sign-in
     // button (the public post button is gone) with its label
     // present in full.
     expect(tester.takeException(), isNull);
     expect(find.byKey(const ValueKey('marketplaceSignInButton')),
         findsOneWidget);
-    expect(find.text('ဝင်ရောက်ရန်'), findsOneWidget);
+    expect(find.text('Google ဖြင့် ဝင်ရောက်ရန်'), findsOneWidget);
 
     await expectLater(
       find.byType(MaterialApp),

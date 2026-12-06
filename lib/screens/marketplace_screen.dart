@@ -8,7 +8,7 @@ import '../rates_store.dart';
 import '../services/auth_service.dart';
 import '../services/listings_store.dart';
 import '../widgets.dart';
-import 'agent_application_screen.dart';
+import 'agent_apply_intro_screen.dart';
 import 'agent_dashboard_screen.dart';
 
 /// Marketplace tab, Binance P2P style.
@@ -203,7 +203,7 @@ class _MarketplaceScreenState extends State<MarketplaceScreen> {
         key: const ValueKey('applyAgentButton'),
         onPressed: () => Navigator.of(context).push(
           MaterialPageRoute(
-            builder: (_) => AgentApplicationScreen(l10n: l10n),
+            builder: (_) => AgentApplyIntroScreen(l10n: l10n),
           ),
         ),
         icon: const Icon(Icons.person_add_outlined, size: 18),
@@ -221,8 +221,9 @@ class _MarketplaceScreenState extends State<MarketplaceScreen> {
         ),
       );
     }
-    return ElevatedButton.icon(
+    return GoogleSignInButton(
       key: const ValueKey('marketplaceSignInButton'),
+      label: l10n('signInWithGoogle'),
       onPressed: () async {
         if (auth == null) {
           ScaffoldMessenger.of(context).showSnackBar(
@@ -240,19 +241,6 @@ class _MarketplaceScreenState extends State<MarketplaceScreen> {
           }
         }
       },
-      icon: const Icon(Icons.login, size: 18),
-      label: Text(l10n('signIn'),
-          style: const TextStyle(
-              fontSize: 14,
-              fontWeight: FontWeight.w700,
-              height: kMyLineHeight)),
-      style: ElevatedButton.styleFrom(
-        backgroundColor: TpColors.blue,
-        foregroundColor: Colors.white,
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(10),
-        ),
-      ),
     );
   }
 

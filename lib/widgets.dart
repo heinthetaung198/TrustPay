@@ -483,3 +483,94 @@ class ThousandsSeparatorFormatter extends TextInputFormatter {
     return buf.toString();
   }
 }
+
+/// The four-colour Google "G" mark, drawn in code — the project
+/// has no Google logo asset and adds no dependency for one. Arcs
+/// are clockwise from 3 o'clock (canvas angles): red top-right,
+/// yellow bottom-right, green bottom, blue the rest (left + top).
+/// The gap on the right is where the horizontal blue bar joins
+/// the ring, as in the real mark.
+class GoogleGMark extends StatelessWidget {
+  const GoogleGMark({this.size = 18, super.key});
+
+  final double size;
+
+  @override
+  Widget build(BuildContext context) {
+    return CustomPaint(size: Size(size, size), painter: _GoogleGPainter());
+  }
+}
+
+class _GoogleGPainter extends CustomPainter {
+  static const _blue = Color(0xFF4285F4);
+  static const _red = Color(0xFFEA4335);
+  static const _yellow = Color(0xFFFBBC05);
+  static const _green = Color(0xFF34A853);
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final stroke = size.width * 0.20;
+    final radius = (size.width - stroke) / 2;
+    final center = Offset(size.width / 2, size.height / 2);
+    final rect = Rect.fromCircle(center: center, radius: radius);
+    const deg = 3.141592653589793 / 180;
+    Paint arc(Color color) => Paint()
+      ..color = color
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = stroke
+      ..strokeCap = StrokeCap.butt;
+    canvas.drawArc(rect, -70 * deg, 50 * deg, false, arc(_red));
+    canvas.drawArc(rect, 10 * deg, 50 * deg, false, arc(_yellow));
+    canvas.drawArc(rect, 60 * deg, 40 * deg, false, arc(_green));
+    canvas.drawArc(rect, 100 * deg, 190 * deg, false, arc(_blue));
+    // Horizontal bar: blue, from the centre to the ring's right edge.
+    canvas.drawRect(
+      Rect.fromLTRB(center.dx, center.dy - stroke / 2,
+          center.dx + radius + stroke / 2, center.dy + stroke / 2),
+      Paint()..color = _blue,
+    );
+  }
+
+  @override
+  bool shouldRepaint(covariant CustomPainter oldDelegate) => false;
+}
+
+/// Google-style sign-in button: white background, 1px border, the
+/// four-colour Google "G" mark, dark label. Replaces the old
+/// full-width solid-blue slab. Style-only: callers keep their own
+/// sizing (Dashboard / Profile wrap it in 44px, Marketplace in
+/// 56px) and their own onPressed behaviour.
+class GoogleSignInButton extends StatelessWidget {
+  const GoogleSignInButton(
+      {required this.label, required this.onPressed, super.key});
+
+  final String label;
+  final VoidCallback? onPressed;
+
+  @override
+  Widget build(BuildContext context) {
+    return OutlinedButton(
+      onPressed: onPressed,
+      style: OutlinedButton.styleFrom(
+        backgroundColor: Colors.white,
+        foregroundColor: TpColors.text,
+        side: const BorderSide(color: TpColors.border),
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(10),
+        ),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          const GoogleGMark(size: 18),
+          const SizedBox(width: 10),
+          Text(label,
+              style: const TextStyle(
+                  fontSize: 14,
+                  fontWeight: FontWeight.w700,
+                  height: kMyLineHeight)),
+        ],
+      ),
+    );
+  }
+}

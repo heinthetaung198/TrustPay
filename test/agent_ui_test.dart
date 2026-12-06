@@ -16,6 +16,7 @@ import 'package:trustpay/services/applications_service.dart';
 import 'package:trustpay/services/auth_service.dart';
 import 'package:trustpay/services/listings_store.dart';
 import 'package:trustpay/services/orders_service.dart';
+import 'package:trustpay/widgets.dart';
 
 /// Fakes for the data-layer services. The real services hit
 /// Firebase; these record calls and serve canned streams so the
@@ -211,23 +212,42 @@ void main() {
   });
 
   group('DashboardScreen routing', () {
-    testWidgets('signed out shows the sign-in prompt', (tester) async {
+    testWidgets('signed out shows the Google-style sign-in prompt',
+        (tester) async {
       final auth = FakeAuthService(signedIn: false);
       await _pump(tester,
           _wrap(DashboardScreen(l10n: _l10n), auth: auth));
-      expect(find.byKey(const ValueKey('dashboardSignInButton')),
+      const buttonKey = ValueKey('dashboardSignInButton');
+      expect(find.byKey(buttonKey), findsOneWidget);
+      // Google style: white background, 1px border, G mark, same label.
+      final button = tester.widget<OutlinedButton>(find.descendant(
+          of: find.byKey(buttonKey), matching: find.byType(OutlinedButton)));
+      expect(button.style?.backgroundColor?.resolve({}), Colors.white);
+      expect(button.style?.side?.resolve({}),
+          const BorderSide(color: TpColors.border));
+      expect(
+          find.descendant(
+              of: find.byKey(buttonKey), matching: find.byType(GoogleGMark)),
           findsOneWidget);
-      await tester.tap(find.byKey(const ValueKey('dashboardSignInButton')));
+      expect(find.text(_l10n('signInWithGoogle')), findsOneWidget);
+      await tester.tap(find.byKey(buttonKey));
       await tester.pumpAndSettle();
       expect(auth.signInCalls, 1);
     });
 
-    testWidgets('role user sees the application form', (tester) async {
+    testWidgets('role user sees the agent intro, not the bare form',
+        (tester) async {
       await _pump(
           tester,
           _wrap(DashboardScreen(l10n: _l10n),
               auth: FakeAuthService(signedIn: true, role: 'user'),
               apps: FakeApplicationsService()));
+      expect(find.byKey(const ValueKey('agentApplyIntro')), findsOneWidget);
+      expect(find.text(_l10n('agentIntroNoNeed')), findsOneWidget);
+      expect(find.byKey(const ValueKey('applicationNameField')),
+          findsNothing);
+      await tester.tap(find.byKey(const ValueKey('introApplyButton')));
+      await tester.pumpAndSettle();
       expect(find.byKey(const ValueKey('applicationNameField')),
           findsOneWidget);
     });
@@ -270,7 +290,7 @@ void main() {
   });
 
   group('Marketplace post-button removal', () {
-    testWidgets('no public post button; signed-out user sees sign in',
+    testWidgets('no public post button; signed-out user sees Google sign in',
         (tester) async {
       await _pump(
           tester,
@@ -279,11 +299,21 @@ void main() {
               auth: FakeAuthService(signedIn: false),
               listings: FakeListingsStore()));
       expect(find.byKey(const ValueKey('postListingButton')), findsNothing);
-      expect(find.byKey(const ValueKey('marketplaceSignInButton')),
+      const buttonKey = ValueKey('marketplaceSignInButton');
+      expect(find.byKey(buttonKey), findsOneWidget);
+      final button = tester.widget<OutlinedButton>(find.descendant(
+          of: find.byKey(buttonKey), matching: find.byType(OutlinedButton)));
+      expect(button.style?.backgroundColor?.resolve({}), Colors.white);
+      expect(button.style?.side?.resolve({}),
+          const BorderSide(color: TpColors.border));
+      expect(
+          find.descendant(
+              of: find.byKey(buttonKey), matching: find.byType(GoogleGMark)),
           findsOneWidget);
+      expect(find.text(_l10n('signInWithGoogle')), findsOneWidget);
     });
 
-    testWidgets('signed-in non-agent sees apply button',
+    testWidgets('signed-in non-agent sees apply button, intro first',
         (tester) async {
       await _pump(
           tester,
@@ -293,6 +323,15 @@ void main() {
               listings: FakeListingsStore()));
       expect(find.byKey(const ValueKey('postListingButton')), findsNothing);
       expect(find.byKey(const ValueKey('applyAgentButton')), findsOneWidget);
+      await tester.tap(find.byKey(const ValueKey('applyAgentButton')));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('agentApplyIntro')), findsOneWidget);
+      expect(find.byKey(const ValueKey('applicationNameField')),
+          findsNothing);
+      await tester.tap(find.byKey(const ValueKey('introApplyButton')));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('applicationNameField')),
+          findsOneWidget);
     });
 
     testWidgets('agent sees the dashboard button', (tester) async {
@@ -313,7 +352,35 @@ void main() {
           tester,
           _wrap(ProfileScreen(l10n: _l10n),
               auth: FakeAuthService(signedIn: false)));
-      expect(find.byKey(const ValueKey('profileSignInButton')),
+      const buttonKey = ValueKey('profileSignInButton');
+      expect(find.byKey(buttonKey), findsOneWidget);
+      final button = tester.widget<OutlinedButton>(find.descendant(
+          of: find.byKey(buttonKey), matching: find.byType(OutlinedButton)));
+      expect(button.style?.backgroundColor?.resolve({}), Colors.white);
+      expect(button.style?.side?.resolve({}),
+          const BorderSide(color: TpColors.border));
+      expect(
+          find.descendant(
+              of: find.byKey(buttonKey), matching: find.byType(GoogleGMark)),
+          findsOneWidget);
+      expect(find.text(_l10n('signInWithGoogle')), findsOneWidget);
+    });
+
+    testWidgets('apply menu entry shows the intro first, then the form',
+        (tester) async {
+      await _pump(
+          tester,
+          _wrap(ProfileScreen(l10n: _l10n),
+              auth: FakeAuthService(signedIn: true, role: 'user'),
+              apps: FakeApplicationsService()));
+      await tester.tap(find.text(_l10n('applyToBeAgent')));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('agentApplyIntro')), findsOneWidget);
+      expect(find.byKey(const ValueKey('applicationNameField')),
+          findsNothing);
+      await tester.tap(find.byKey(const ValueKey('introApplyButton')));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('applicationNameField')),
           findsOneWidget);
     });
 

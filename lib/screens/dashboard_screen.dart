@@ -6,12 +6,14 @@ import '../services/auth_service.dart';
 import '../widgets.dart';
 import 'admin_panel_screen.dart';
 import 'agent_application_screen.dart';
+import 'agent_apply_intro_screen.dart';
 import 'agent_dashboard_screen.dart';
 
 /// Dashboard tab (5th bottom-nav tab): routes by role.
 ///
 /// - signed out -> sign-in prompt
-/// - role 'user' -> agent application form
+/// - role 'user' -> agent application intro (explains what an
+///   agent is; the form opens only on "Apply to be an agent")
 /// - role 'agent-pending' -> "application pending" state
 /// - role 'agent' -> Agent Dashboard
 /// - role 'admin' -> Admin Panel (with a link to the Agent
@@ -42,7 +44,14 @@ class DashboardScreen extends StatelessWidget {
           'agent' => AgentDashboardScreen(l10n: l10n),
           'agent-pending' => _pendingState(context, auth),
           'admin' => _adminView(context),
-          _ => AgentApplicationScreen(l10n: l10n),
+          _ => AgentApplyIntro(
+              l10n: l10n,
+              onApply: () => Navigator.of(context).push(
+                MaterialPageRoute(
+                  builder: (_) => AgentApplicationScreen(l10n: l10n),
+                ),
+              ),
+            ),
         };
       },
     );
@@ -171,8 +180,9 @@ class DashboardScreen extends StatelessWidget {
             SizedBox(
               width: double.infinity,
               height: 44,
-              child: ElevatedButton(
+              child: GoogleSignInButton(
                 key: const ValueKey('dashboardSignInButton'),
+                label: l10n('signInWithGoogle'),
                 onPressed: () async {
                   try {
                     await auth.signInWithGoogle();
@@ -186,18 +196,6 @@ class DashboardScreen extends StatelessWidget {
                     }
                   }
                 },
-                style: ElevatedButton.styleFrom(
-                  backgroundColor: TpColors.blue,
-                  foregroundColor: Colors.white,
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(10),
-                  ),
-                ),
-                child: Text(l10n('signInWithGoogle'),
-                    style: const TextStyle(
-                        fontSize: 14,
-                        fontWeight: FontWeight.w700,
-                        height: kMyLineHeight)),
               ),
             ),
           ],
