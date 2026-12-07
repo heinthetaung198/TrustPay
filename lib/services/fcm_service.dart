@@ -5,18 +5,27 @@
 // Functions — see fcm.md §3; until then, test pushes come
 // from the Firebase console.
 //
-// API NOTE — firebase_messaging 17.x (the pinned version) changed
-// the registration flow: getToken()/onTokenRefresh are DEPRECATED
-// (onTokenRefresh is even a no-op stream on web). The current
-// flow is register(vapidKey:) + onRegistered, and what
-// onRegistered emits is the Firebase Installation ID (FID), not
-// the old FCM registration token. The FID is what is stored in
-// fcmTokens/{uid}.token (backend-schema.md §2.6): FCM's HTTP v1
-// API accepts an FID as the direct-send target in the same
-// `token` field the Cloud Function will use, so the stored shape
-// is unchanged — only the value's kind changed. If a future
-// Firebase version restores classic tokens, swap [register] back
-// to getToken() here; nothing else changes.
+// API NOTE — registration tokens, not FIDs (changed 2026-12-07).
+// firebase_messaging 17.x (the pinned version) deprecated
+// getToken()/onTokenRefresh in favour of register(vapidKey:) +
+// onRegistered, which emits only the 22-char Firebase
+// Installation ID (FID). The app originally stored that FID in
+// fcmTokens/{uid}.token (backend-schema.md §2.6) on the strength
+// of the FCM docs saying the HTTP v1 `token` field accepts an
+// FID during the transition. In practice it did NOT deliver:
+// two Firebase console test sends to the stored FIDs
+// (2026-12-07 10:58 and 12:23) were accepted with no errors and
+// nothing arrived on Gary's phone, while the service worker,
+// the permission/register flow and the VAPID key were all
+// verified correct. So this service now calls getToken() —
+// deprecated in 17.x but still implemented in
+// firebase_messaging_web 4.3.1, where it calls the JS SDK's
+// getToken and returns the classic FCM registration token,
+// the proven send target. The stored shape is unchanged —
+// only the value's kind changes back from FID to registration
+// token. If a future Firebase version removes getToken(),
+// revisit register()/FID then; until then, do NOT switch back
+// to the FID path without a live delivery test.
 //
 // Permission flow (fcm.md §1): NEVER ask on first load. The
 // permission prompt is requested once, after the first successful
@@ -27,8 +36,9 @@
 // bell again.
 //
 // Token storage: fcmTokens/{uid} {token, platform, updatedAt}
-// (backend-schema.md §2.6). A new registration id re-stores the
-// token. Foreground messages arrive on [foregroundMessages] (and
+// (backend-schema.md §2.6). The token is the classic FCM
+// registration token from getToken() (see the API NOTE above).
+// A new token re-stores the token. Foreground messages arrive on [foregroundMessages] (and
 // in [lastMessage]); the service shows no UI itself — the UI
 // decides what to do with them (in-app banner/snackbar).
 //
@@ -63,10 +73,6 @@ class FcmService extends ChangeNotifier {
   bool _permissionGranted = false;
   String? _lastError;
   bool _initialized = false;
-
-  /// Completed by the onRegistered listener with the installation
-  /// id when a register() call finishes. Re-created per call.
-  Completer<String>? _registrationCompleter;
 
   StreamSubscription<dynamic>? _authSub;
   final _messageController = StreamController<RemoteMessage>.broadcast();
@@ -104,9 +110,9 @@ class FcmService extends ChangeNotifier {
   Stream<RemoteMessage> get foregroundMessages =>
       _messageController.stream;
 
-  /// The push target id (Firebase Installation ID in
-  /// firebase_messaging 17.x — see the file doc comment), if one
-  /// was obtained. Stored in fcmTokens/{uid}.token.
+  /// The FCM registration token from getToken() (see the file
+  /// doc comment), if one was obtained. Stored in
+  /// fcmTokens/{uid}.token.
   String? get token => _token;
 
   /// True once the user has granted notification permission.
@@ -138,9 +144,9 @@ class FcmService extends ChangeNotifier {
     }
   }
 
-  /// Sets up the foreground-message and registration listeners,
-  /// then requests permission and registers for push. Safe to call
-  /// more than once — only the first call does anything. Never
+  /// Sets up the foreground-message listener, then requests
+  /// permission and fetches the FCM registration token. Safe to
+  /// call more than once — only the first call does anything. Never
   /// throws. (The _initialized flag is set only once a messaging
   /// instance exists, so a call made before Firebase is ready
   /// can be retried later instead of silently never running.)
@@ -150,19 +156,13 @@ class FcmService extends ChangeNotifier {
     if (messaging == null) return;
     _initialized = true;
     try {
-      // onMessage is a static stream on FirebaseMessaging;
-      // onRegistered fires with the installation id whenever this
-      // app instance (re-)registers — including token rotation.
+      // onMessage is a static stream on FirebaseMessaging; it
+      // fires for foreground messages only (the service worker
+      // handles background ones).
       FirebaseMessaging.onMessage.listen((msg) {
         lastMessage.value = msg;
         _messageController.add(msg);
         notifyListeners();
-      });
-      messaging.onRegistered.listen((id) {
-        _token = id;
-        _registrationCompleter?.complete(id);
-        _registrationCompleter = null;
-        unawaited(_storeToken(id));
       });
     } catch (e) {
       _lastError = e.toString();
@@ -170,9 +170,9 @@ class FcmService extends ChangeNotifier {
     await requestPermissionAndStoreToken(vapidKey: vapidKey);
   }
 
-  /// Requests notification permission and, when granted, registers
-  /// for push and stores the installation id under the signed-in
-  /// user. Returns true when an id was obtained (and stored, when
+  /// Requests notification permission and, when granted, fetches
+  /// the FCM registration token and stores it under the signed-in
+  /// user. Returns true when a token was obtained (and stored, when
   /// signed in). Returns false on denial or any failure — never
   /// throws. A denied permission can only be re-granted by the
   /// user in the browser's site settings; re-asking silently
@@ -193,26 +193,25 @@ class FcmService extends ChangeNotifier {
         return false;
       }
       _permissionGranted = true;
-      // The installation id arrives on onRegistered after
-      // register() — wait for it briefly rather than assuming
-      // register() returns it.
-      _registrationCompleter = Completer<String>();
-      await messaging.register(vapidKey: vapidKey ?? kFcmVapidKey);
-      final id = await _registrationCompleter!.future.timeout(
-        const Duration(seconds: 10),
-        onTimeout: () => '',
-      );
-      if (id.isEmpty) {
-        // Previously silent: a registration that never fires
-        // onRegistered left no trace of why no token was stored
-        // (e.g. headless browsers, where permission is denied
-        // without a prompt). Record it so it is diagnosable.
-        _lastError = 'FCM registration timed out (no installation id '
+      // getToken() (deprecated in firebase_messaging 17.x but
+      // still implemented in firebase_messaging_web 4.3.1) returns
+      // the classic registration token — the proven send target.
+      // The register()/onRegistered flow stored only the 22-char
+      // FID, and console test sends to it never arrived
+      // (2026-12-07), so the FID path is not used. A getToken that
+      // returns null/empty or never resolves is recorded in
+      // _lastError, same as the old registration-timeout path.
+      final token = await messaging
+          // ignore: deprecated_member_use
+          .getToken(vapidKey: vapidKey ?? kFcmVapidKey)
+          .timeout(const Duration(seconds: 10), onTimeout: () => null);
+      if (token == null || token.isEmpty) {
+        _lastError = 'FCM token fetch failed (no registration token '
             'in 10s).';
         return false;
       }
-      _token = id;
-      if (_uid != null) await _storeToken(id);
+      _token = token;
+      if (_uid != null) await _storeToken(token);
       notifyListeners();
       return true;
     } catch (e) {
