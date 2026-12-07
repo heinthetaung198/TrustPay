@@ -225,7 +225,12 @@ class _TrustPayAppState extends State<TrustPayApp> {
         title: 'TrustPay',
         debugShowCheckedModeBanner: false,
         theme: TpTheme.light(),
-        home: Scaffold(
+        // Banner overlays the whole screen (AppBar included):
+        // it lives in this outer Stack, not the body Stack, so
+        // it sits at the very top over the logo — Gary's call.
+        home: Stack(
+          children: [
+            Scaffold(
         appBar: AppBar(
           title: Row(
             mainAxisSize: MainAxisSize.min,
@@ -288,40 +293,11 @@ class _TrustPayAppState extends State<TrustPayApp> {
             ),
           ],
         ),
-        body: Stack(
-          children: [
-            Center(
-              child: ConstrainedBox(
-                constraints: const BoxConstraints(maxWidth: 640),
-                child: IndexedStack(index: _index, children: screens),
-              ),
-            ),
-            // Foreground-notification banner: overlays the top of
-            // whatever tab is showing, so a push is seen even
-            // with the app open. Only present while a message is
-            // being shown, so the layout is unchanged otherwise.
-            if (_bannerMessage != null)
-              Positioned(
-                top: 0,
-                left: 0,
-                right: 0,
-                child: Center(
-                  child: ConstrainedBox(
-                    constraints: const BoxConstraints(maxWidth: 640),
-                    child: Padding(
-                      padding: const EdgeInsets.fromLTRB(12, 8, 12, 0),
-                      child: ForegroundNotificationBanner(
-                        key: ValueKey(_bannerMessage),
-                        title: _bannerTitle,
-                        body: _bannerBody,
-                        onTap: _onBannerTap,
-                        onDismiss: _dismissBanner,
-                      ),
-                    ),
-                  ),
-                ),
-              ),
-          ],
+        body: Center(
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 640),
+            child: IndexedStack(index: _index, children: screens),
+          ),
         ),
         bottomNavigationBar: BottomNavigationBar(
           currentIndex: _index,
@@ -358,6 +334,34 @@ class _TrustPayAppState extends State<TrustPayApp> {
                 label: l10n('roleAgent')),
           ],
         ),
+            ),
+            // Foreground-notification banner: overlays the very
+            // top of the screen (AppBar/logo included), so a push
+            // is seen even with the app open. Only present while
+            // a message is being shown, so the layout is
+            // unchanged otherwise.
+            if (_bannerMessage != null)
+              Positioned(
+                top: 0,
+                left: 0,
+                right: 0,
+                child: Center(
+                  child: ConstrainedBox(
+                    constraints: const BoxConstraints(maxWidth: 640),
+                    child: Padding(
+                      padding: const EdgeInsets.fromLTRB(12, 8, 12, 0),
+                      child: ForegroundNotificationBanner(
+                        key: ValueKey(_bannerMessage),
+                        title: _bannerTitle,
+                        body: _bannerBody,
+                        onTap: _onBannerTap,
+                        onDismiss: _dismissBanner,
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+          ],
         ),
       ),
     );
