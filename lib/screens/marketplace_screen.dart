@@ -9,7 +9,6 @@ import '../services/auth_service.dart';
 import '../services/listings_store.dart';
 import '../widgets.dart';
 import 'agent_apply_intro_screen.dart';
-import 'agent_dashboard_screen.dart';
 
 /// Marketplace tab, Binance P2P style.
 ///
@@ -20,7 +19,7 @@ import 'agent_dashboard_screen.dart';
 /// Buy/Sell opens the chat. One listing covers both directions:
 /// an agent both buys and sells, at their OWN buy and sell prices
 /// (typed directly — TrustPay's reference rate is only a guide).
-/// Starts empty; agents post with the button on top.
+/// Starts empty; agents post from the Agent tab.
 class MarketplaceScreen extends StatefulWidget {
   final L10n l10n;
   final void Function(Order order) onOpenEscrow;
@@ -46,25 +45,29 @@ class _MarketplaceScreenState extends State<MarketplaceScreen> {
     final rates = context.watch<RatesStore>().rates;
     final rate = rateForCode(rates.rates, _currency);
     final shown = _sortedFor(listings);
+    final actionButton = _roleActionButton(context);
     return Column(
       children: [
         // Role-aware action instead of the old public post button
         // (removed: only approved agents post, from their dashboard).
-        // Agent -> open Agent Dashboard; signed-in non-agent -> apply
-        // to be an agent; signed out -> sign-in prompt.
-        Padding(
-          padding: const EdgeInsets.fromLTRB(16, 12, 16, 4),
-          child: SizedBox(
-            width: double.infinity,
-            // Tall enough for Myanmar stacked glyphs: at 14px the
-            // "တင်ရန်" subscript tail hangs ~10px below the line
-            // box, so the old 44px button left only ~3px under it
-            // (and system fonts with taller stacks overflowed).
-            // 56px keeps the full glyphs inside with room.
-            height: 56,
-            child: _roleActionButton(context),
+        // Agents/admins get no button here — they reach the
+        // dashboard via the Agent tab (admin: Admin Panel's "View
+        // Agent Dashboard"). Signed-in non-agent -> apply to be an
+        // agent; signed out -> sign-in prompt.
+        if (actionButton != null)
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 12, 16, 4),
+            child: SizedBox(
+              width: double.infinity,
+              // Tall enough for Myanmar stacked glyphs: at 14px the
+              // "တင်ရန်" subscript tail hangs ~10px below the line
+              // box, so the old 44px button left only ~3px under it
+              // (and system fonts with taller stacks overflowed).
+              // 56px keeps the full glyphs inside with room.
+              height: 56,
+              child: actionButton,
+            ),
           ),
-        ),
         // Currency selector.
         Padding(
           padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
@@ -164,41 +167,21 @@ class _MarketplaceScreenState extends State<MarketplaceScreen> {
     return shown;
   }
 
-  /// The top action button, by role. The public "+ Listing တင်ရန်"
-  /// button is gone: only approved agents post listings, from
-  /// their dashboard. Auth is read nullable so the Marketplace
-  /// still renders if the auth provider is not wired yet.
-  Widget _roleActionButton(BuildContext context) {
+  /// The top action button, by role — null when there is none.
+  /// The public "+ Listing တင်ရန်" button is gone: only approved
+  /// agents post listings, from their dashboard (Agent tab).
+  /// Agents/admins get no button here: the "Agent Dashboard"
+  /// button was removed 2026-12-07 as redundant with the Agent
+  /// tab. Auth is read nullable so the Marketplace still renders
+  /// if the auth provider is not wired yet.
+  Widget? _roleActionButton(BuildContext context) {
     final auth = context.watch<AuthService?>();
-    final isAgent =
-        auth != null && auth.isSignedIn && auth.currentRole == 'agent';
-    final isAdmin =
-        auth != null && auth.isSignedIn && auth.currentRole == 'admin';
     final signedIn = auth != null && auth.isSignedIn;
-    if (isAgent || isAdmin) {
-      return ElevatedButton.icon(
-        key: const ValueKey('agentDashboardButton'),
-        onPressed: () => Navigator.of(context).push(
-          MaterialPageRoute(
-            builder: (_) =>
-                AgentDashboardScreen(l10n: l10n, showAppBar: true),
-          ),
-        ),
-        icon: const Icon(Icons.dashboard_outlined, size: 18),
-        label: Text(l10n('agentDashboard'),
-            style: const TextStyle(
-                fontSize: 14,
-                fontWeight: FontWeight.w700,
-                height: kMyLineHeight)),
-        style: ElevatedButton.styleFrom(
-          backgroundColor: TpColors.blue,
-          foregroundColor: Colors.white,
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(10),
-          ),
-        ),
-      );
-    }
+    final isAgentOrAdmin = auth != null &&
+        auth.isSignedIn &&
+        (auth.currentRole == 'agent' || auth.currentRole == 'admin');
+    // Agents/admins reach the dashboard via the Agent tab.
+    if (isAgentOrAdmin) return null;
     if (signedIn) {
       return OutlinedButton.icon(
         key: const ValueKey('applyAgentButton'),

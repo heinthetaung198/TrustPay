@@ -386,6 +386,13 @@ void main() {
       expect(find.text(_l10n('pendingApplications')), findsOneWidget);
       expect(find.byKey(const ValueKey('viewAgentDashboardButton')),
           findsOneWidget);
+      // The link still works: tapping opens the pushed Agent
+      // Dashboard (with its AppBar back arrow).
+      await tester.tap(find.byKey(const ValueKey('viewAgentDashboardButton')));
+      await tester.pumpAndSettle();
+      expect(find.byType(AppBar), findsOneWidget);
+      expect(find.byType(BackButton), findsOneWidget);
+      expect(find.byKey(const ValueKey('newListingButton')), findsOneWidget);
     });
   });
 
@@ -434,15 +441,41 @@ void main() {
           findsOneWidget);
     });
 
-    testWidgets('agent sees the dashboard button', (tester) async {
+    testWidgets('agent sees no dashboard button on the Marketplace',
+        (tester) async {
       await _pump(
           tester,
           _wrap(
               MarketplaceScreen(l10n: _l10n, onOpenEscrow: (_) {}),
               auth: FakeAuthService(signedIn: true, role: 'agent'),
               listings: FakeListingsStore()));
+      // Removed 2026-12-07: the Agent tab is the dashboard entry
+      // point, so the Marketplace button was redundant.
       expect(find.byKey(const ValueKey('agentDashboardButton')),
-          findsOneWidget);
+          findsNothing);
+      expect(find.byKey(const ValueKey('applyAgentButton')), findsNothing);
+      // Currency filters + Buy/Sell toggle + empty state still show.
+      expect(find.text('USD'), findsOneWidget);
+      expect(find.text(_l10n('buy')), findsOneWidget);
+      expect(find.text(_l10n('sell')), findsOneWidget);
+      expect(find.text(_l10n('noListings')), findsOneWidget);
+      expect(find.text(_l10n('noListingsSub')), findsOneWidget);
+    });
+
+    testWidgets('admin sees no dashboard button on the Marketplace',
+        (tester) async {
+      await _pump(
+          tester,
+          _wrap(
+              MarketplaceScreen(l10n: _l10n, onOpenEscrow: (_) {}),
+              auth: FakeAuthService(
+                  signedIn: true, role: 'admin', admin: true),
+              listings: FakeListingsStore()));
+      expect(find.byKey(const ValueKey('agentDashboardButton')),
+          findsNothing);
+      expect(find.byKey(const ValueKey('applyAgentButton')), findsNothing);
+      expect(find.text('USD'), findsOneWidget);
+      expect(find.text(_l10n('noListings')), findsOneWidget);
     });
   });
 
@@ -659,7 +692,8 @@ void main() {
   group('AgentDashboardScreen back button (pushed vs tab)', () {
     // Pushed usage: a home screen with a button that pushes the
     // dashboard as a route, exactly like the Admin Panel "View
-    // Agent Dashboard" and Marketplace "Agent Dashboard" buttons.
+    // Agent Dashboard" button. (The Marketplace button was removed
+    // 2026-12-07 — the Agent tab is the entry point there.)
     Widget pushed({required FakeAuthService auth}) {
       return MultiProvider(
         providers: [

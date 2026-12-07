@@ -18,11 +18,11 @@ import '../widgets.dart';
 ///
 /// Shown two ways: as the Agent tab body (a tab root — no AppBar,
 /// no back control) and as a PUSHED route from the Admin Panel
-/// "View Agent Dashboard" button and the Marketplace "Agent
-/// Dashboard" button. [showAppBar] is true only for the pushed
-/// usages, where it adds a Scaffold + AppBar whose automatic back
-/// arrow pops the route. A back control on a tab root would pop
-/// the app, not a screen — so it must never appear there.
+/// "View Agent Dashboard" button. [showAppBar] is true only for
+/// the pushed usage, where it adds a Scaffold + AppBar whose
+/// automatic back arrow pops the route. A back control on a tab
+/// root would pop the app, not a screen — so it must never
+/// appear there.
 class AgentDashboardScreen extends StatefulWidget {
   final L10n l10n;
   final bool showAppBar;
