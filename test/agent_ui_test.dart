@@ -449,7 +449,7 @@ void main() {
               MarketplaceScreen(l10n: _l10n, onOpenEscrow: (_) {}),
               auth: FakeAuthService(signedIn: true, role: 'agent'),
               listings: FakeListingsStore()));
-      // Removed 2026-12-07: the Agent tab is the dashboard entry
+      // Removed 2026-12-07: Profile is the dashboard entry
       // point, so the Marketplace button was redundant.
       expect(find.byKey(const ValueKey('agentDashboardButton')),
           findsNothing);
@@ -524,6 +524,77 @@ void main() {
               auth: FakeAuthService(signedIn: true, role: 'agent')));
       expect(find.byKey(const ValueKey('signOutButton')), findsOneWidget);
       expect(find.text(_l10n('roleAgent')), findsWidgets);
+      // Profile is the single home for agent actions (the Agent
+      // tab is gone): an agent's menu shows "Agent Dashboard",
+      // not the old bare "Agent" entry.
+      expect(find.text(_l10n('agentDashboard')), findsOneWidget);
+      expect(find.text(_l10n('applyToBeAgent')), findsNothing);
+    });
+  });
+
+  // 2026-12-07 — the Agent tab is gone; Profile is the single
+  // home for agent actions, with ONE role-conditional menu entry.
+  group('ProfileScreen agent menu entry (role-conditional)', () {
+    testWidgets('signed out shows no agent entry', (tester) async {
+      await _pump(
+          tester,
+          _wrap(ProfileScreen(l10n: _l10n),
+              auth: FakeAuthService(signedIn: false)));
+      expect(find.text(_l10n('applyToBeAgent')), findsNothing);
+      expect(find.text(_l10n('agentDashboard')), findsNothing);
+      expect(find.text(_l10n('adminPanel')), findsNothing);
+      expect(find.text(_l10n('applicationPending')), findsNothing);
+      // The other menu items are still there.
+      expect(find.text(_l10n('myOrders')), findsOneWidget);
+      expect(find.text(_l10n('settings')), findsOneWidget);
+    });
+
+    testWidgets('agent taps Agent Dashboard and reaches the dashboard',
+        (tester) async {
+      await _pump(
+          tester,
+          _wrap(ProfileScreen(l10n: _l10n),
+              auth: FakeAuthService(signedIn: true, role: 'agent'),
+              listings: FakeListingsStore(),
+              orders: FakeOrdersService()));
+      await tester.tap(find.text(_l10n('agentDashboard')));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('newListingButton')), findsOneWidget);
+    });
+
+    testWidgets('pending shows the pending entry and opens the pending view',
+        (tester) async {
+      await _pump(
+          tester,
+          _wrap(ProfileScreen(l10n: _l10n),
+              auth: FakeAuthService(signedIn: true, role: 'agent-pending')));
+      expect(find.text(_l10n('applicationPending')), findsOneWidget);
+      expect(find.text(_l10n('applyToBeAgent')), findsNothing);
+      expect(find.text(_l10n('agentDashboard')), findsNothing);
+      await tester.tap(find.text(_l10n('applicationPending')));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('applicationPendingState')),
+          findsOneWidget);
+    });
+
+    testWidgets('admin shows Admin Panel and opens the admin panel',
+        (tester) async {
+      await _pump(
+          tester,
+          _wrap(ProfileScreen(l10n: _l10n),
+              auth: FakeAuthService(
+                  signedIn: true, role: 'admin', admin: true),
+              listings: FakeListingsStore(),
+              orders: FakeOrdersService()));
+      expect(find.text(_l10n('adminPanel')), findsOneWidget);
+      expect(find.text(_l10n('applyToBeAgent')), findsNothing);
+      expect(find.text(_l10n('agentDashboard')), findsNothing);
+      await tester.tap(find.text(_l10n('adminPanel')));
+      await tester.pumpAndSettle();
+      // The Admin Panel's "View Agent Dashboard" button proves
+      // the panel is showing.
+      expect(find.byKey(const ValueKey('viewAgentDashboardButton')),
+          findsOneWidget);
     });
   });
 
@@ -689,11 +760,11 @@ void main() {
     });
   });
 
-  group('AgentDashboardScreen back button (pushed vs tab)', () {
+  group('AgentDashboardScreen back button (pushed vs embedded)', () {
     // Pushed usage: a home screen with a button that pushes the
     // dashboard as a route, exactly like the Admin Panel "View
     // Agent Dashboard" button. (The Marketplace button was removed
-    // 2026-12-07 — the Agent tab is the entry point there.)
+    // 2026-12-07 — Profile is the entry point there.)
     Widget pushed({required FakeAuthService auth}) {
       return MultiProvider(
         providers: [
@@ -745,8 +816,10 @@ void main() {
       expect(find.byKey(const ValueKey('newListingButton')), findsNothing);
     });
 
-    testWidgets('tab-body dashboard shows no back button and no AppBar',
+    testWidgets('embedded dashboard shows no back button and no AppBar',
         (tester) async {
+      // showAppBar false (the embedded variant — the Agent tab
+      // that used it is gone, but the widget still supports it).
       await _pump(
           tester,
           _wrap(AgentDashboardScreen(l10n: _l10n),
@@ -755,7 +828,7 @@ void main() {
               orders: FakeOrdersService()));
       expect(find.byType(AppBar), findsNothing);
       expect(find.byType(BackButton), findsNothing);
-      // The in-content title is still the tab body's header.
+      // The in-content title is still the embedded header.
       expect(find.text(_l10n('agentDashboard')), findsOneWidget);
       expect(find.byKey(const ValueKey('newListingButton')), findsOneWidget);
     });

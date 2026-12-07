@@ -125,9 +125,10 @@ void main() {
     expect(find.textContaining('margin'), findsNothing);
 
     // Bottom nav labels (scoped to the nav bar: the Profile tab
-    // itself also shows a 'Profile' section title).
-    for (final label in
-        ['Home', 'Marketplace', 'Orders', 'Agent', 'Profile']) {
+    // itself also shows a 'Profile' section title). Four tabs —
+    // the Agent tab is gone (2026-12-07); agent actions live in
+    // Profile.
+    for (final label in ['Home', 'Marketplace', 'Orders', 'Profile']) {
       expect(
           find.descendant(
               of: find.byType(BottomNavigationBar),

@@ -19,7 +19,7 @@ import 'agent_apply_intro_screen.dart';
 /// Buy/Sell opens the chat. One listing covers both directions:
 /// an agent both buys and sells, at their OWN buy and sell prices
 /// (typed directly — TrustPay's reference rate is only a guide).
-/// Starts empty; agents post from the Agent tab.
+/// Starts empty; agents post from their dashboard (Profile menu).
 class MarketplaceScreen extends StatefulWidget {
   final L10n l10n;
   final void Function(Order order) onOpenEscrow;
@@ -51,8 +51,8 @@ class _MarketplaceScreenState extends State<MarketplaceScreen> {
         // Role-aware action instead of the old public post button
         // (removed: only approved agents post, from their dashboard).
         // Agents/admins get no button here — they reach the
-        // dashboard via the Agent tab (admin: Admin Panel's "View
-        // Agent Dashboard"). Signed-in non-agent -> apply to be an
+        // dashboard via the Profile menu (admin: Admin Panel's
+        // "View Agent Dashboard"). Signed-in non-agent -> apply to be an
         // agent; signed out -> sign-in prompt.
         if (actionButton != null)
           Padding(
@@ -169,10 +169,10 @@ class _MarketplaceScreenState extends State<MarketplaceScreen> {
 
   /// The top action button, by role — null when there is none.
   /// The public "+ Listing တင်ရန်" button is gone: only approved
-  /// agents post listings, from their dashboard (Agent tab).
+  /// agents post listings, from their dashboard (Profile menu).
   /// Agents/admins get no button here: the "Agent Dashboard"
-  /// button was removed 2026-12-07 as redundant with the Agent
-  /// tab. Auth is read nullable so the Marketplace still renders
+  /// button was removed 2026-12-07 as redundant with the Profile
+  /// menu entry. Auth is read nullable so the Marketplace still renders
   /// if the auth provider is not wired yet.
   Widget? _roleActionButton(BuildContext context) {
     final auth = context.watch<AuthService?>();
@@ -180,7 +180,7 @@ class _MarketplaceScreenState extends State<MarketplaceScreen> {
     final isAgentOrAdmin = auth != null &&
         auth.isSignedIn &&
         (auth.currentRole == 'agent' || auth.currentRole == 'admin');
-    // Agents/admins reach the dashboard via the Agent tab.
+    // Agents/admins reach the dashboard via the Profile menu.
     if (isAgentOrAdmin) return null;
     if (signedIn) {
       return OutlinedButton.icon(

@@ -10,14 +10,15 @@ import '../services/orders_service.dart';
 import '../widgets.dart';
 
 /// Agent Dashboard — approved agents only (admin may also open it
-/// from the Dashboard tab). Sections: My Listings (create / edit /
-/// pause), Incoming Orders, Earnings (1% fee accounting), Boost
-/// (status / request only — NO payment flow in v1; there is no
-/// backend field for Boost, so requesting only shows a
-/// "coming soon — contact Admin Gary" note).
+/// from the Admin Panel's "View Agent Dashboard" button). Sections:
+/// My Listings (create / edit / pause), Incoming Orders, Earnings
+/// (1% fee accounting), Boost (status / request only — NO payment
+/// flow in v1; there is no backend field for Boost, so requesting
+/// only shows a "coming soon — contact Admin Gary" note).
 ///
-/// Shown two ways: as the Agent tab body (a tab root — no AppBar,
-/// no back control) and as a PUSHED route from the Admin Panel
+/// Shown two ways: embedded (no AppBar, no back control — the
+/// Agent tab that used it is gone, but the widget still supports
+/// it) and as a PUSHED route from the Admin Panel
 /// "View Agent Dashboard" button. [showAppBar] is true only for
 /// the pushed usage, where it adds a Scaffold + AppBar whose
 /// automatic back arrow pops the route. A back control on a tab

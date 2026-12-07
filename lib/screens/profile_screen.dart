@@ -214,28 +214,20 @@ class ProfileScreen extends StatelessWidget {
     );
   }
 
+  /// Profile menu. The agent entry is ONE role-conditional row
+  /// (reactive via roleStream, like _statusCard, so it changes
+  /// when the role changes — e.g. after approval — without a
+  /// rebuild from above). The Agent tab is gone (2026-12-07), so
+  /// Profile is the single home for agent actions:
+  ///   signed out    -> no agent entry
+  ///   role 'user'   -> "Apply to be an agent" (intro, then form)
+  ///   'agent-pending' -> pending state (opens the pending view)
+  ///   'agent'       -> "Agent Dashboard"
+  ///   'admin'       -> "Admin Panel"
+  /// The other menu items are unchanged.
   Widget _menu(BuildContext context, AuthService? auth) {
     final signedIn = auth != null && auth.isSignedIn;
-    final items = <(IconData, String, VoidCallback)>[
-      (
-        Icons.badge_outlined,
-        l10n('roleAgent'),
-        () => Navigator.of(context).push(
-          MaterialPageRoute(
-            builder: (_) => DashboardScreen(l10n: l10n),
-          ),
-        ),
-      ),
-      if (signedIn)
-        (
-          Icons.person_add_outlined,
-          l10n('applyToBeAgent'),
-          () => Navigator.of(context).push(
-            MaterialPageRoute(
-              builder: (_) => AgentApplyIntroScreen(l10n: l10n),
-            ),
-          ),
-        ),
+    final staticItems = <(IconData, String, VoidCallback)>[
       (Icons.receipt_long, l10n('myOrders'), () {}),
       (Icons.rocket_launch, l10n('boostListing'), () {}),
       (Icons.account_balance_wallet, l10n('wallet'), () {}),
@@ -251,19 +243,70 @@ class ProfileScreen extends StatelessWidget {
         side: const BorderSide(color: TpColors.border),
       ),
       child: Column(
-        children: items.map((item) {
-          return ListTile(
-            dense: true,
-            leading: Icon(item.$1, size: 20, color: TpColors.blue),
-            title: Text(item.$2,
-                style: const TextStyle(
-                    fontSize: 13.5, height: kMyLineHeight)),
-            trailing:
-                const Icon(Icons.chevron_right, size: 18, color: TpColors.muted),
-            onTap: item.$3,
-          );
-        }).toList(),
+        children: [
+          if (signedIn) _agentMenuEntry(context, auth),
+          ...staticItems.map((item) => _menuTile(item.$1, item.$2, item.$3)),
+        ],
       ),
+    );
+  }
+
+  Widget _agentMenuEntry(BuildContext context, AuthService auth) {
+    return StreamBuilder<String>(
+      stream: auth.roleStream,
+      initialData: auth.currentRole,
+      builder: (context, snapshot) {
+        final role = snapshot.data ?? auth.currentRole;
+        final (IconData icon, String label, VoidCallback onTap) =
+            switch (role) {
+          'agent' => (
+              Icons.badge_outlined,
+              l10n('agentDashboard'),
+              () => _openDashboard(context),
+            ),
+          'agent-pending' => (
+              Icons.hourglass_top_outlined,
+              l10n('applicationPending'),
+              () => _openDashboard(context),
+            ),
+          'admin' => (
+              Icons.admin_panel_settings_outlined,
+              l10n('adminPanel'),
+              () => _openDashboard(context),
+            ),
+          _ => (
+              Icons.person_add_outlined,
+              l10n('applyToBeAgent'),
+              () => Navigator.of(context).push(
+                MaterialPageRoute(
+                  builder: (_) => AgentApplyIntroScreen(l10n: l10n),
+                ),
+              ),
+            ),
+        };
+        return _menuTile(icon, label, onTap);
+      },
+    );
+  }
+
+  void _openDashboard(BuildContext context) {
+    Navigator.of(context).push(
+      MaterialPageRoute(
+        builder: (_) => DashboardScreen(l10n: l10n),
+      ),
+    );
+  }
+
+  Widget _menuTile(IconData icon, String label, VoidCallback onTap) {
+    return ListTile(
+      dense: true,
+      leading: Icon(icon, size: 20, color: TpColors.blue),
+      title: Text(label,
+          style:
+              const TextStyle(fontSize: 13.5, height: kMyLineHeight)),
+      trailing:
+          const Icon(Icons.chevron_right, size: 18, color: TpColors.muted),
+      onTap: onTap,
     );
   }
 

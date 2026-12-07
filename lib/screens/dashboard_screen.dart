@@ -9,7 +9,9 @@ import 'agent_application_screen.dart';
 import 'agent_apply_intro_screen.dart';
 import 'agent_dashboard_screen.dart';
 
-/// Agent tab (5th bottom-nav tab): routes by role.
+/// Agent actions, reached from the Profile menu (the Agent tab
+/// is gone — 2026-12-07, Profile is the single home for agent
+/// actions). Routes by role:
 ///
 /// - signed out -> sign-in prompt
 /// - role 'user' -> agent application intro (explains what an
@@ -24,10 +26,8 @@ import 'agent_dashboard_screen.dart';
 class DashboardScreen extends StatelessWidget {
   final L10n l10n;
 
-  /// Back action for the agent intro (tab body). The app shell
-  /// passes a "go to the Home tab" callback; when this screen is
-  /// pushed from Profile instead, no callback is passed and Back
-  /// pops the route.
+  /// Back action for the agent intro. When this screen is pushed
+  /// from Profile, no callback is passed and Back pops the route.
   final VoidCallback? onBack;
 
   const DashboardScreen({required this.l10n, this.onBack, super.key});

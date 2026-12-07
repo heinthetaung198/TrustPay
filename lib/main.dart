@@ -11,7 +11,6 @@ import 'l10n.dart';
 import 'language_storage.dart';
 import 'notification_banner.dart';
 import 'rates_store.dart';
-import 'screens/dashboard_screen.dart';
 import 'screens/escrow_screen.dart';
 import 'screens/home_screen.dart';
 import 'screens/marketplace_screen.dart';
@@ -208,8 +207,6 @@ class _TrustPayAppState extends State<TrustPayApp> {
       MarketplaceScreen(l10n: l10n, onOpenEscrow: _openEscrow),
       EscrowScreen(l10n: l10n, order: _activeOrder, orderId: _activeOrderId),
       ProfileScreen(l10n: l10n),
-      DashboardScreen(
-          l10n: l10n, onBack: () => setState(() => _index = 0)),
     ];
     return MultiProvider(
       providers: [
@@ -328,10 +325,6 @@ class _TrustPayAppState extends State<TrustPayApp> {
                 icon: const Icon(Icons.person_outline),
                 activeIcon: const Icon(Icons.person),
                 label: l10n('profile')),
-            BottomNavigationBarItem(
-                icon: const Icon(Icons.badge_outlined),
-                activeIcon: const Icon(Icons.badge),
-                label: l10n('roleAgent')),
           ],
         ),
             ),
