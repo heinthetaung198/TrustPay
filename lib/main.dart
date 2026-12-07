@@ -1,4 +1,7 @@
+import 'dart:async';
+
 import 'package:firebase_core/firebase_core.dart';
+import 'package:firebase_messaging/firebase_messaging.dart';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
@@ -6,6 +9,7 @@ import 'data.dart';
 import 'firebase_options.dart';
 import 'l10n.dart';
 import 'language_storage.dart';
+import 'notification_banner.dart';
 import 'rates_store.dart';
 import 'screens/dashboard_screen.dart';
 import 'screens/escrow_screen.dart';
@@ -96,15 +100,75 @@ class _TrustPayAppState extends State<TrustPayApp> {
       widget.languageStorage ?? createLanguageStorage();
   Order? _activeOrder;
   String? _activeOrderId;
+  // Foreground-notification banner (see _onForegroundMessage):
+  // the message being shown, with its resolved title/body.
+  RemoteMessage? _bannerMessage;
+  String _bannerTitle = '';
+  String _bannerBody = '';
+  Timer? _bannerTimer;
 
   L10n get l10n => L10n(_myanmar);
 
   @override
+  void initState() {
+    super.initState();
+    // Foreground push: the service worker does not fire while the
+    // app is open, so a foreground message arrives on
+    // FcmService.lastMessage (set by FirebaseMessaging.onMessage)
+    // and would otherwise be silently swallowed — nothing on
+    // screen listened to it before the banner. Show it on any tab.
+    _fcmService.lastMessage.addListener(_onForegroundMessage);
+  }
+
+  @override
   void dispose() {
+    _fcmService.lastMessage.removeListener(_onForegroundMessage);
+    _bannerTimer?.cancel();
     _authService.dispose();
     _listingsStore.dispose();
     _fcmService.dispose();
     super.dispose();
+  }
+
+  /// A foreground FCM message arrived (FcmService.lastMessage was
+  /// set by FirebaseMessaging.onMessage): show it as a banner.
+  /// Messages with no title and no body to show are skipped. A
+  /// new message replaces the current banner and restarts the
+  /// auto-dismiss timer.
+  void _onForegroundMessage() {
+    final msg = _fcmService.lastMessage.value;
+    if (msg == null) return;
+    final title = msg.notification?.title ??
+        (msg.data['title'] as String?) ??
+        'TrustPay';
+    final body =
+        msg.notification?.body ?? (msg.data['body'] as String?) ?? '';
+    if (title == 'TrustPay' && body.isEmpty) return;
+    _bannerTimer?.cancel();
+    setState(() {
+      _bannerMessage = msg;
+      _bannerTitle = title;
+      _bannerBody = body;
+    });
+    _bannerTimer = Timer(const Duration(seconds: 6), () {
+      if (mounted) setState(() => _bannerMessage = null);
+    });
+  }
+
+  void _dismissBanner() {
+    _bannerTimer?.cancel();
+    if (_bannerMessage != null) setState(() => _bannerMessage = null);
+  }
+
+  /// Banner tap: navigate when the message carries a valid
+  /// in-app data.url (e.g. '/#/escrow' → Orders tab), otherwise
+  /// just dismiss.
+  void _onBannerTap() {
+    final msg = _bannerMessage;
+    if (msg == null) return;
+    final tab = tabIndexForNotificationUrl(msg.data['url'] as String?);
+    _dismissBanner();
+    if (tab != null && tab != _index) setState(() => _index = tab);
   }
 
   /// Marketplace order-card confirm: persist the order in
@@ -224,11 +288,40 @@ class _TrustPayAppState extends State<TrustPayApp> {
             ),
           ],
         ),
-        body: Center(
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 640),
-            child: IndexedStack(index: _index, children: screens),
-          ),
+        body: Stack(
+          children: [
+            Center(
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 640),
+                child: IndexedStack(index: _index, children: screens),
+              ),
+            ),
+            // Foreground-notification banner: overlays the top of
+            // whatever tab is showing, so a push is seen even
+            // with the app open. Only present while a message is
+            // being shown, so the layout is unchanged otherwise.
+            if (_bannerMessage != null)
+              Positioned(
+                top: 0,
+                left: 0,
+                right: 0,
+                child: Center(
+                  child: ConstrainedBox(
+                    constraints: const BoxConstraints(maxWidth: 640),
+                    child: Padding(
+                      padding: const EdgeInsets.fromLTRB(12, 8, 12, 0),
+                      child: ForegroundNotificationBanner(
+                        key: ValueKey(_bannerMessage),
+                        title: _bannerTitle,
+                        body: _bannerBody,
+                        onTap: _onBannerTap,
+                        onDismiss: _dismissBanner,
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+          ],
         ),
         bottomNavigationBar: BottomNavigationBar(
           currentIndex: _index,
