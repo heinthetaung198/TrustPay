@@ -47,7 +47,11 @@ class ForegroundNotificationBanner extends StatelessWidget {
       onDismissed: (_) => onDismiss(),
       child: Material(
         elevation: 4,
-        color: Colors.white,
+        // Dark box (near-black) with white text — Gary's call
+        // 2026-12-07: the white box rendered white-on-white on his
+        // phone, so the banner is dark now. Keep the blue left
+        // accent as the brand mark.
+        color: TpColors.text,
         borderRadius: BorderRadius.circular(12),
         clipBehavior: Clip.antiAlias,
         child: InkWell(
@@ -66,7 +70,7 @@ class ForegroundNotificationBanner extends StatelessWidget {
                 const Padding(
                   padding: EdgeInsets.only(top: 2),
                   child: Icon(Icons.notifications,
-                      size: 20, color: TpColors.blue),
+                      size: 20, color: Colors.white),
                 ),
                 const SizedBox(width: 10),
                 Expanded(
@@ -79,7 +83,7 @@ class ForegroundNotificationBanner extends StatelessWidget {
                         style: const TextStyle(
                           fontSize: 14,
                           fontWeight: FontWeight.w700,
-                          color: TpColors.text,
+                          color: Colors.white,
                           height: kMyLineHeight,
                         ),
                       ),
@@ -91,7 +95,7 @@ class ForegroundNotificationBanner extends StatelessWidget {
                           overflow: TextOverflow.ellipsis,
                           style: const TextStyle(
                             fontSize: 13,
-                            color: TpColors.muted,
+                            color: Colors.white70,
                             height: kMyLineHeight,
                           ),
                         ),
@@ -105,7 +109,7 @@ class ForegroundNotificationBanner extends StatelessWidget {
                   child: const Padding(
                     padding: EdgeInsets.all(4),
                     child: Icon(Icons.close,
-                        size: 18, color: TpColors.muted),
+                        size: 18, color: Colors.white70),
                   ),
                 ),
               ],
