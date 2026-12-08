@@ -108,6 +108,64 @@ class SectionTitle extends StatelessWidget {
   }
 }
 
+/// Small white info card: a compact title + body, used by the
+/// Settings / Help / Boost / Wallet screens. Same card style as
+/// the rest of the app (white, 1px border, radius 12). `highlight`
+/// tints the card (e.g. gold for the Boost next step) when set.
+class InfoCard extends StatelessWidget {
+  final String title;
+  final String body;
+  final IconData? icon;
+  final Color? highlight;
+  const InfoCard({
+    required this.title,
+    required this.body,
+    this.icon,
+    this.highlight,
+    super.key,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return Card(
+      margin: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
+      elevation: 0,
+      color: highlight ?? TpColors.card,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(12),
+        side: const BorderSide(color: TpColors.border),
+      ),
+      child: Padding(
+        padding: const EdgeInsets.all(16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                if (icon != null) ...[
+                  Icon(icon, size: 18, color: TpColors.blue),
+                  const SizedBox(width: 8),
+                ],
+                Expanded(
+                  child: Text(title,
+                      style: const TextStyle(
+                          fontSize: 14,
+                          fontWeight: FontWeight.w700,
+                          height: kMyLineHeight)),
+                ),
+              ],
+            ),
+            const SizedBox(height: 6),
+            Text(body,
+                style: const TextStyle(
+                    fontSize: 13.5, height: kMyLineHeight)),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
 /// Gold BOOST badge.
 class BoostBadge extends StatelessWidget {
   final L10n l10n;

@@ -82,6 +82,19 @@ class FcmService extends ChangeNotifier {
   final ValueNotifier<RemoteMessage?> lastMessage =
       ValueNotifier<RemoteMessage?>(null);
 
+  /// History of received foreground messages, newest first
+  /// (capped at 50). The bell button opens a screen that lists
+  /// these, so a notification that arrived while the app was
+  /// open — or a banner that already auto-dismissed — can still
+  /// be seen. Background messages are delivered by the system
+  /// tray, not this list. Appended by [recordMessage], the
+  /// single ingestion point for foreground messages.
+  final ValueNotifier<List<RemoteMessage>> messageHistory =
+      ValueNotifier<List<RemoteMessage>>(const []);
+
+  /// Maximum messages kept in [messageHistory].
+  static const int kMaxMessageHistory = 50;
+
   FcmService({
     FirebaseMessaging? messaging,
     FirebaseFirestore? firestore,
@@ -109,6 +122,23 @@ class FcmService extends ChangeNotifier {
   /// here and shows an in-app alert.
   Stream<RemoteMessage> get foregroundMessages =>
       _messageController.stream;
+
+  /// Records a received foreground message: the single ingestion
+  /// point. Sets [lastMessage] (the banner listens to it),
+  /// prepends to [messageHistory] (the bell screen lists it,
+  /// newest first, capped at [kMaxMessageHistory]) and emits on
+  /// [foregroundMessages]. Tests inject messages through this
+  /// method — the same path the real onMessage listener uses.
+  void recordMessage(RemoteMessage msg) {
+    lastMessage.value = msg;
+    final updated = <RemoteMessage>[msg, ...messageHistory.value];
+    if (updated.length > kMaxMessageHistory) {
+      updated.removeRange(kMaxMessageHistory, updated.length);
+    }
+    messageHistory.value = updated;
+    _messageController.add(msg);
+    notifyListeners();
+  }
 
   /// The FCM registration token from getToken() (see the file
   /// doc comment), if one was obtained. Stored in
@@ -160,9 +190,7 @@ class FcmService extends ChangeNotifier {
       // fires for foreground messages only (the service worker
       // handles background ones).
       FirebaseMessaging.onMessage.listen((msg) {
-        lastMessage.value = msg;
-        _messageController.add(msg);
-        notifyListeners();
+        recordMessage(msg);
       });
     } catch (e) {
       _lastError = e.toString();
@@ -260,6 +288,7 @@ class FcmService extends ChangeNotifier {
     _authSub?.cancel();
     _messageController.close();
     lastMessage.dispose();
+    messageHistory.dispose();
     super.dispose();
   }
 }

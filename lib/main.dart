@@ -14,6 +14,7 @@ import 'rates_store.dart';
 import 'screens/escrow_screen.dart';
 import 'screens/home_screen.dart';
 import 'screens/marketplace_screen.dart';
+import 'screens/notifications_screen.dart';
 import 'screens/profile_screen.dart';
 import 'services/applications_service.dart';
 import 'services/auth_service.dart';
@@ -107,6 +108,13 @@ class _TrustPayAppState extends State<TrustPayApp> {
   Timer? _bannerTimer;
 
   L10n get l10n => L10n(_myanmar);
+
+  /// Language switch (AppBar toggle + Settings screen share it):
+  /// save the choice and rebuild with the new L10n.
+  void _setLanguage(bool next) {
+    _languageStorage.saveMyanmar(next);
+    setState(() => _myanmar = next);
+  }
 
   @override
   void initState() {
@@ -206,7 +214,11 @@ class _TrustPayAppState extends State<TrustPayApp> {
       HomeScreen(l10n: l10n),
       MarketplaceScreen(l10n: l10n, onOpenEscrow: _openEscrow),
       EscrowScreen(l10n: l10n, order: _activeOrder, orderId: _activeOrderId),
-      ProfileScreen(l10n: l10n),
+      ProfileScreen(
+        l10n: l10n,
+        onOpenOrders: () => setState(() => _index = 2),
+        onLanguageChanged: _setLanguage,
+      ),
     ];
     return MultiProvider(
       providers: [
@@ -252,11 +264,7 @@ class _TrustPayAppState extends State<TrustPayApp> {
             Padding(
               padding: const EdgeInsets.only(right: 4),
               child: TextButton(
-                onPressed: () {
-                  final next = !_myanmar;
-                  _languageStorage.saveMyanmar(next);
-                  setState(() => _myanmar = next);
-                },
+                onPressed: () => _setLanguage(!_myanmar),
                 style: TextButton.styleFrom(
                   padding:
                       const EdgeInsets.symmetric(horizontal: 10, vertical: 10),
@@ -284,9 +292,23 @@ class _TrustPayAppState extends State<TrustPayApp> {
                 ),
               ),
             ),
-            IconButton(
-              icon: const Icon(Icons.notifications_outlined, size: 22),
-              onPressed: () {},
+            // Bell opens the notifications list: the foreground
+            // messages received this session, newest first
+            // (FcmService.messageHistory). It used to do nothing
+            // (onPressed: () {}) — a dead button on every screen.
+            // Builder: the AppBar is built from the State's
+            // context (above MaterialApp), so Navigator.of needs
+            // a context from below the Navigator.
+            Builder(
+              builder: (innerContext) => IconButton(
+                icon: const Icon(Icons.notifications_outlined, size: 22),
+                onPressed: () => Navigator.of(innerContext).push(
+                  MaterialPageRoute(
+                    builder: (_) =>
+                        NotificationsScreen(l10n: l10n, fcm: _fcmService),
+                  ),
+                ),
+              ),
             ),
           ],
         ),

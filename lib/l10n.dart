@@ -268,4 +268,74 @@ const Map<String, (String, String)> _strings = {
   'noOrders': ('No orders yet', 'အော်ဒါ မရှိသေးပါ'),
   'noOrdersSub': ('Your orders will appear here',
       'သင့်အော်ဒါများ ဒီမှာ ပေါ်လာပါမယ်'),
+  // Settings
+  'language': ('Language', 'ဘာသာစကား'),
+  'languageEnglish': ('English', 'English'),
+  'languageMyanmar': ('Myanmar', 'မြန်မာ'),
+  'notifications': ('Notifications', 'အကြောင်းကြားချက်များ'),
+  'notificationsOn': ('On', 'ဖွင့်ထားသည်'),
+  'notificationsOff': ('Off', 'ပိတ်ထားသည်'),
+  'notificationsNote': (
+      'Allow notifications in your browser to get order updates. While the app is open they appear as a banner at the top; otherwise they arrive as a phone notification.',
+      'အော်ဒါ အပ်ဒိတ်များ ရရန် browser မှာ notification ခွင့်ပြုထားပါ။ App ဖွင့်ထားချိန် အပေါ်မှာ banner အနေနဲ့ ပေါ်ပြီး၊ မဟုတ်ရင် ဖုန်း notification အနေနဲ့ ရောက်လာပါမယ်။'),
+  // Notifications screen (bell button)
+  'noNotifications': ('No notifications yet', 'အကြောင်းကြားချက် မရှိသေးပါ'),
+  'noNotificationsSub': ('Notifications you receive will appear here',
+      'လက်ခံရရှိတဲ့ အကြောင်းကြားချက်တွေ ဒီမှာ ပေါ်လာမယ်'),
+  'about': ('About', 'အကြောင်း'),
+  'aboutBody': (
+      'TrustPay is a P2P escrow platform. Your money stays with Admin Gary, the escrow holder, until the trade is confirmed — so you cannot be scammed.',
+      'TrustPay က P2P escrow platform ဖြစ်ပါတယ်။ အရောင်းအဝယ် အတည်ပြုပြီးမှသာ ငွေကို လွှဲပေးတာမို့ လိမ်မခံရပါဘူး — အဲဒီအချိန်အထိ ငွေက escrow ကိုင်သူ Admin Gary ထံမှာ ရှိနေပါတယ်။'),
+  'appVersion': ('Version 0.1.0', 'ဗားရှင်း 0.1.0'),
+  // Help
+  'howEscrowWorks': ('How escrow works', 'Escrow က ဘယ်လို အလုပ်လုပ်လဲ'),
+  'howEscrowWorksBody': (
+      '1. Pick a listing and place an order.\n2. Send the payment to Admin Gary with KPay — Admin Gary will send the KPay number in the chat.\n3. Admin Gary confirms the payment and tells the agent to send the money.\n4. You receive the money. If anything goes wrong, Admin Gary holds the money until it is sorted out.',
+      '၁။ Listing ရွေးပြီး အော်ဒါ တင်ပါ။\n၂။ Admin Gary ထံ KPay နဲ့ ပေးချေပါ — KPay နံပါတ်ကို Admin Gary က chat ထဲမှာ ပို့ပေးပါမယ်။\n၃။ Admin Gary က ငွေရတာ အတည်ပြုပြီး agent ကို ငွေပို့ခိုင်းပါမယ်။\n၄။ သင် ငွေ လက်ခံရရှိပါမယ်။ တစ်ခုခု မှားယွင်းရင် Admin Gary က ငွေ ကိုင်ထားပြီး ဖြေရှင်းပေးပါမယ်။'),
+  'howToBuy': ('How to buy', 'ဘယ်လို ဝယ်မလဲ'),
+  'howToBuyBody': (
+      'Go to Marketplace, pick a currency and a listing, enter the amount and confirm. The order opens a chat with the agent and Admin Gary.',
+      'Marketplace မှာ ငွေကြေးနဲ့ Listing ရွေးပြီး ပမာဏ ထည့်ကာ အတည်ပြုပါ။ အော်ဒါက agent နဲ့ Admin Gary ပါတဲ့ chat ကို ဖွင့်ပေးပါမယ်။'),
+  'howToSell': ('How to sell', 'ဘယ်လို ရောင်းမလဲ'),
+  'howToSellBody': (
+      'Go to Marketplace, switch to Sell, pick a listing, enter the amount and confirm. The agent sends you the money after Admin Gary confirms the trade.',
+      'Marketplace မှာ Sell ကို ပြောင်းပြီး Listing ရွေးကာ ပမာဏ ထည့်ပြီး အတည်ပြုပါ။ Admin Gary က အရောင်းအဝယ် အတည်ပြုပြီးမှ agent က သင့်ကို ငွေပို့ပါမယ်။'),
+  'escrowFeeTitle': ('The 1% fee', '1% အခ'),
+  'escrowFeeBody': (
+      'Every trade costs a 1% escrow fee on the exchange value. You always see the fee and the total before you confirm.',
+      'အရောင်းအဝယ်တိုင်းမှာ လဲလှယ်တန်ဖိုးရဲ့ 1% အခ ကောက်ပါတယ်။ အတည်ပြုခင် အခနဲ့ စုစုပေါင်းကို အမြဲ မြင်ရပါမယ်။'),
+  'paymentsManualTitle': ('Payments are manual', 'ပေးချေမှုက လူကိုယ်တိုင် လုပ်ရပါတယ်'),
+  'paymentsManualBody': (
+      'There is no automatic payment inside the app. You pay Admin Gary with KPay, and the agent sends the money the same way. Admin Gary will send the KPay number in the chat — never send money to a KPay number from anyone else.',
+      'App ထဲမှာ အလိုအလျောက် ပေးချေမှု မရှိပါ။ Admin Gary ကို KPay နဲ့ ပေးချေပြီး agent ကလည်း အဲဒီလိုပဲ ငွေပို့ပါတယ်။ KPay နံပါတ်ကို Admin Gary က chat ထဲမှာ ပို့ပေးပါမယ် — တခြားသူ့ရဲ့ KPay နံပါတ်ကို ငွေ လုံးဝ မပို့ပါနဲ့။'),
+  'needMoreHelp': ('Still need help?', 'နောက်ထပ် အကူအညီ လိုသေးလား'),
+  'needMoreHelpBody': (
+      'Message Admin Gary in any order chat.',
+      'အော်ဒါ chat တစ်ခုခုမှာ Admin Gary ကို စာပို့ပါ။'),
+  // Boost
+  'whatIsBoost': ('What is Boost?', 'Boost ဆိုတာ ဘာလဲ'),
+  'whatIsBoostBody': (
+      'Boost is paid promotion for merchants. A boosted merchant\'s listings appear at the top of the homepage, so buyers see them first and the merchant sells more easily.',
+      'Boost ဆိုတာ merchant တွေအတွက် ငွေပေးကြော်ငြာခြင်း ဖြစ်ပါတယ်။ Boost လုပ်ထားတဲ့ merchant ရဲ့ Listing တွေက ပင်မစာမျက်နှာရဲ့ အပေါ်ဆုံးမှာ ပေါ်ပြီး ဝယ်သူတွေ အရင်ဆုံး မြင်ရတာမို့ merchant က ပိုလွယ်လွယ်ရောင်းရပါတယ်။'),
+  'boostPriceTitle': ('How much does Boost cost?', 'Boost က ဘယ်လောက် ကျလဲ'),
+  'boostPriceBody': (
+      'Boost pricing is set by Admin Gary. There is no fixed price in the app — message Admin Gary to ask about the current Boost price.',
+      'Boost ဈေးကို Admin Gary က သတ်မှတ်ပါတယ်။ App ထဲမှာ သတ်မှတ်ဈေး မရှိပါ — လက်ရှိ Boost ဈေးကို Admin Gary ကို မေးပေးပါ။'),
+  'boostNextStep': ('How to get Boost', 'Boost ဘယ်လို ရမလဲ'),
+  'boostNextStepBody': (
+      'Message Admin Gary in any order chat and ask about Boost. He will tell you the current price and turn it on for your listings.',
+      'အော်ဒါ chat တစ်ခုခုမှာ Admin Gary ကို စာပို့ပြီး Boost အကြောင်း မေးပါ။ လက်ရှိဈေးကို ပြောပြပြီး သင့် Listing တွေအတွက် ဖွင့်ပေးပါမယ်။'),
+  // Wallet
+  'walletNoBalance': ('No in-app balance', 'App ထဲမှာ လက်ကျန်ငွေ မရှိပါ'),
+  'walletNoBalanceBody': (
+      'TrustPay does not hold a balance for you in the app. Every payment is made manually with KPay to Admin Gary, who holds the money in escrow until the trade is confirmed.',
+      'TrustPay က App ထဲမှာ သင့်အတွက် လက်ကျန်ငွေ မကိုင်ထားပါ။ ပေးချေမှုတိုင်းကို Admin Gary ထံ KPay နဲ့ လူကိုယ်တိုင် ပေးချေရပြီး၊ အရောင်းအဝယ် အတည်ပြုပြီးမှ ငွေ လွှဲပေးပါတယ်။'),
+  'walletFeeTitle': ('Escrow fee: 1%', 'Escrow အခ: 1%'),
+  'walletFeeBody': (
+      'Every trade costs a 1% fee on the exchange value. The fee and the total are shown before you confirm any order.',
+      'အရောင်းအဝယ်တိုင်းမှာ လဲလှယ်တန်ဖိုးရဲ့ 1% အခ ကောက်ပါတယ်။ အော်ဒါ အတည်ပြုခင် အခနဲ့ စုစုပေါင်းကို ပြပေးပါတယ်။'),
+  'walletHowToPay': ('How to pay', 'ဘယ်လို ပေးချေမလဲ'),
+  'walletHowToPayBody': (
+      'Place an order in the Marketplace. Admin Gary will send the KPay number in the order chat — send the exact total shown on the order, then confirm in the chat.',
+      'Marketplace မှာ အော်ဒါ တင်ပါ။ Admin Gary က KPay နံပါတ်ကို အော်ဒါ chat ထဲမှာ ပို့ပေးပါမယ် — အော်ဒါမှာ ပြထားတဲ့ စုစုပေါင်း အတိအကျကို ပို့ပြီး chat မှာ အတည်ပြုပေးပါ။'),
 };

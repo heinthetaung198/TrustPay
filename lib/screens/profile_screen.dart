@@ -5,7 +5,11 @@ import '../l10n.dart';
 import '../services/auth_service.dart';
 import '../widgets.dart';
 import 'agent_apply_intro_screen.dart';
+import 'boost_screen.dart';
 import 'dashboard_screen.dart';
+import 'help_screen.dart';
+import 'settings_screen.dart';
+import 'wallet_screen.dart';
 
 /// Profile tab: account header, menu, and order history.
 /// No orders exist yet — the history shows an empty state, and there
@@ -15,7 +19,20 @@ import 'dashboard_screen.dart';
 /// from the role, and links to the Dashboard / Apply form.
 class ProfileScreen extends StatelessWidget {
   final L10n l10n;
-  const ProfileScreen({required this.l10n, super.key});
+
+  /// My Orders: main.dart switches to the Orders tab (index 2).
+  final VoidCallback onOpenOrders;
+
+  /// Language switch: main.dart owns the language, saves the
+  /// choice and rebuilds the app.
+  final ValueChanged<bool> onLanguageChanged;
+
+  const ProfileScreen({
+    required this.l10n,
+    required this.onOpenOrders,
+    required this.onLanguageChanged,
+    super.key,
+  });
 
   String _roleLabel(String role) => switch (role) {
         'agent' => l10n('roleAgent'),
@@ -224,15 +241,41 @@ class ProfileScreen extends StatelessWidget {
   ///   'agent-pending' -> pending state (opens the pending view)
   ///   'agent'       -> "Agent Dashboard"
   ///   'admin'       -> "Admin Panel"
-  /// The other menu items are unchanged.
+  /// Every other menu item does something real too — no dead
+  /// buttons: My Orders opens the Orders tab, the rest push their
+  /// own screen. Hairline dividers between rows, like the rate
+  /// card.
   Widget _menu(BuildContext context, AuthService? auth) {
     final signedIn = auth != null && auth.isSignedIn;
-    final staticItems = <(IconData, String, VoidCallback)>[
-      (Icons.receipt_long, l10n('myOrders'), () {}),
-      (Icons.rocket_launch, l10n('boostListing'), () {}),
-      (Icons.account_balance_wallet, l10n('wallet'), () {}),
-      (Icons.settings, l10n('settings'), () {}),
-      (Icons.help_outline, l10n('help'), () {}),
+    final items = <(IconData, String, VoidCallback)>[
+      (Icons.receipt_long, l10n('myOrders'), onOpenOrders),
+      (
+        Icons.rocket_launch,
+        l10n('boostListing'),
+        () => _openScreen(context, BoostScreen(l10n: l10n)),
+      ),
+      (
+        Icons.account_balance_wallet,
+        l10n('wallet'),
+        () => _openScreen(context, WalletScreen(l10n: l10n)),
+      ),
+      (
+        Icons.settings,
+        l10n('settings'),
+        () => _openScreen(
+          context,
+          SettingsScreen(
+            l10n: l10n,
+            myanmar: l10n.my,
+            onLanguageChanged: onLanguageChanged,
+          ),
+        ),
+      ),
+      (
+        Icons.help_outline,
+        l10n('help'),
+        () => _openScreen(context, HelpScreen(l10n: l10n)),
+      ),
     ];
     return Card(
       margin: const EdgeInsets.symmetric(horizontal: 16),
@@ -243,11 +286,27 @@ class ProfileScreen extends StatelessWidget {
         side: const BorderSide(color: TpColors.border),
       ),
       child: Column(
-        children: [
+        children: _withDividers([
           if (signedIn) _agentMenuEntry(context, auth),
-          ...staticItems.map((item) => _menuTile(item.$1, item.$2, item.$3)),
-        ],
+          ...items.map((item) => _menuTile(item.$1, item.$2, item.$3)),
+        ]),
       ),
+    );
+  }
+
+  /// Hairline dividers between rows (not after the last one).
+  List<Widget> _withDividers(List<Widget> rows) {
+    final out = <Widget>[];
+    for (var i = 0; i < rows.length; i++) {
+      if (i > 0) out.add(const Divider(height: 1, color: TpColors.border));
+      out.add(rows[i]);
+    }
+    return out;
+  }
+
+  void _openScreen(BuildContext context, Widget screen) {
+    Navigator.of(context).push(
+      MaterialPageRoute(builder: (_) => screen),
     );
   }
 

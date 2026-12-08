@@ -483,7 +483,7 @@ void main() {
     testWidgets('signed out shows Google sign-in', (tester) async {
       await _pump(
           tester,
-          _wrap(ProfileScreen(l10n: _l10n),
+          _wrap(ProfileScreen(l10n: _l10n, onOpenOrders: () {}, onLanguageChanged: (_) {}),
               auth: FakeAuthService(signedIn: false)));
       const buttonKey = ValueKey('profileSignInButton');
       expect(find.byKey(buttonKey), findsOneWidget);
@@ -503,7 +503,7 @@ void main() {
         (tester) async {
       await _pump(
           tester,
-          _wrap(ProfileScreen(l10n: _l10n),
+          _wrap(ProfileScreen(l10n: _l10n, onOpenOrders: () {}, onLanguageChanged: (_) {}),
               auth: FakeAuthService(signedIn: true, role: 'user'),
               apps: FakeApplicationsService()));
       await tester.tap(find.text(_l10n('applyToBeAgent')));
@@ -520,7 +520,7 @@ void main() {
     testWidgets('signed in shows role and sign out', (tester) async {
       await _pump(
           tester,
-          _wrap(ProfileScreen(l10n: _l10n),
+          _wrap(ProfileScreen(l10n: _l10n, onOpenOrders: () {}, onLanguageChanged: (_) {}),
               auth: FakeAuthService(signedIn: true, role: 'agent')));
       expect(find.byKey(const ValueKey('signOutButton')), findsOneWidget);
       expect(find.text(_l10n('roleAgent')), findsWidgets);
@@ -538,7 +538,7 @@ void main() {
     testWidgets('signed out shows no agent entry', (tester) async {
       await _pump(
           tester,
-          _wrap(ProfileScreen(l10n: _l10n),
+          _wrap(ProfileScreen(l10n: _l10n, onOpenOrders: () {}, onLanguageChanged: (_) {}),
               auth: FakeAuthService(signedIn: false)));
       expect(find.text(_l10n('applyToBeAgent')), findsNothing);
       expect(find.text(_l10n('agentDashboard')), findsNothing);
@@ -553,7 +553,7 @@ void main() {
         (tester) async {
       await _pump(
           tester,
-          _wrap(ProfileScreen(l10n: _l10n),
+          _wrap(ProfileScreen(l10n: _l10n, onOpenOrders: () {}, onLanguageChanged: (_) {}),
               auth: FakeAuthService(signedIn: true, role: 'agent'),
               listings: FakeListingsStore(),
               orders: FakeOrdersService()));
@@ -566,7 +566,7 @@ void main() {
         (tester) async {
       await _pump(
           tester,
-          _wrap(ProfileScreen(l10n: _l10n),
+          _wrap(ProfileScreen(l10n: _l10n, onOpenOrders: () {}, onLanguageChanged: (_) {}),
               auth: FakeAuthService(signedIn: true, role: 'agent-pending')));
       expect(find.text(_l10n('applicationPending')), findsOneWidget);
       expect(find.text(_l10n('applyToBeAgent')), findsNothing);
@@ -581,7 +581,7 @@ void main() {
         (tester) async {
       await _pump(
           tester,
-          _wrap(ProfileScreen(l10n: _l10n),
+          _wrap(ProfileScreen(l10n: _l10n, onOpenOrders: () {}, onLanguageChanged: (_) {}),
               auth: FakeAuthService(
                   signedIn: true, role: 'admin', admin: true),
               listings: FakeListingsStore(),
