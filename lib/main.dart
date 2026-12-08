@@ -22,6 +22,7 @@ import 'services/chat_service.dart';
 import 'services/fcm_service.dart';
 import 'services/listings_store.dart';
 import 'services/orders_service.dart';
+import 'tp_app_bar.dart';
 import 'widgets.dart';
 
 Future<void> main() async {
@@ -212,7 +213,12 @@ class _TrustPayAppState extends State<TrustPayApp> {
   Widget build(BuildContext context) {
     final screens = [
       HomeScreen(l10n: l10n),
-      MarketplaceScreen(l10n: l10n, onOpenEscrow: _openEscrow),
+      MarketplaceScreen(
+        l10n: l10n,
+        onOpenEscrow: _openEscrow,
+        myanmar: _myanmar,
+        onLanguageChanged: _setLanguage,
+      ),
       EscrowScreen(l10n: l10n, order: _activeOrder, orderId: _activeOrderId),
       ProfileScreen(
         l10n: l10n,
@@ -234,83 +240,37 @@ class _TrustPayAppState extends State<TrustPayApp> {
         title: 'TrustPay',
         debugShowCheckedModeBanner: false,
         theme: TpTheme.light(),
+        // The bell in TpAppBar navigates here by name, so the
+        // AppBar never imports the Notifications screen (no
+        // import cycle). The route is built with the current
+        // language and services.
+        onGenerateRoute: (settings) {
+          if (settings.name == '/notifications') {
+            return MaterialPageRoute(
+              builder: (_) => NotificationsScreen(
+                l10n: l10n,
+                fcm: _fcmService,
+                myanmar: _myanmar,
+                onLanguageChanged: _setLanguage,
+              ),
+            );
+          }
+          return null;
+        },
         // Banner overlays the whole screen (AppBar included):
         // it lives in this outer Stack, not the body Stack, so
         // it sits at the very top over the logo — Gary's call.
         home: Stack(
           children: [
             Scaffold(
-        appBar: AppBar(
-          title: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Container(
-                width: 28,
-                height: 28,
-                decoration: BoxDecoration(
-                  color: TpColors.blue,
-                  borderRadius: BorderRadius.circular(8),
-                ),
-                child: const Icon(Icons.shield,
-                    size: 16, color: Colors.white),
-              ),
-              const SizedBox(width: 8),
-              const Text('TrustPay'),
-            ],
-          ),
-          actions: [
-            // English / Myanmar toggle — compact single button.
-            // The choice is saved, so a reload restores it.
-            Padding(
-              padding: const EdgeInsets.only(right: 4),
-              child: TextButton(
-                onPressed: () => _setLanguage(!_myanmar),
-                style: TextButton.styleFrom(
-                  padding:
-                      const EdgeInsets.symmetric(horizontal: 10, vertical: 10),
-                  // Genuinely tall box for Myanmar stacked glyphs:
-                  // at 12px the "မြန်မာ" ink spans ~19px in Noto and
-                  // more in system fonts, and the pill's rounded
-                  // corners leave almost no flat edge at the ends, so
-                  // the previous 28px pill let the marks poke out
-                  // above/below. 40px keeps them inside with room.
-                  minimumSize: const Size(0, 40),
-                  tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                  backgroundColor: TpColors.blueLight,
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(16),
-                  ),
-                ),
-                child: Text(
-                  _myanmar ? 'မြန်မာ' : 'EN',
-                  style: const TextStyle(
-                    fontSize: 12,
-                    fontWeight: FontWeight.w700,
-                    color: TpColors.blue,
-                    height: kMyLineHeight,
-                  ),
-                ),
-              ),
-            ),
-            // Bell opens the notifications list: the foreground
-            // messages received this session, newest first
-            // (FcmService.messageHistory). It used to do nothing
-            // (onPressed: () {}) — a dead button on every screen.
-            // Builder: the AppBar is built from the State's
-            // context (above MaterialApp), so Navigator.of needs
-            // a context from below the Navigator.
-            Builder(
-              builder: (innerContext) => IconButton(
-                icon: const Icon(Icons.notifications_outlined, size: 22),
-                onPressed: () => Navigator.of(innerContext).push(
-                  MaterialPageRoute(
-                    builder: (_) =>
-                        NotificationsScreen(l10n: l10n, fcm: _fcmService),
-                  ),
-                ),
-              ),
-            ),
-          ],
+        // The shared top bar (TrustPay + language + bell): the
+        // same TpAppBar every pushed screen uses, so the bar
+        // never disappears when a sub-screen opens.
+        appBar: TpAppBar(
+          l10n: l10n,
+          myanmar: _myanmar,
+          onLanguageChanged: _setLanguage,
+          showBack: false,
         ),
         body: Center(
           child: ConstrainedBox(

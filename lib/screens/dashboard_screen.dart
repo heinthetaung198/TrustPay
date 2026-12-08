@@ -3,6 +3,7 @@ import 'package:provider/provider.dart';
 
 import '../l10n.dart';
 import '../services/auth_service.dart';
+import '../tp_app_bar.dart';
 import '../widgets.dart';
 import 'admin_panel_screen.dart';
 import 'agent_application_screen.dart';
@@ -23,23 +24,36 @@ import 'agent_dashboard_screen.dart';
 ///
 /// Firebase calls can fail (e.g. Firebase unavailable), so
 /// every failure shows a friendly error state instead of crashing.
+///
+/// This is a PUSHED route from Profile, so it has its own
+/// Scaffold with the shared TpAppBar (TrustPay + language +
+/// bell, blue back arrow) — before, it returned bare content
+/// with no Scaffold at all, so the whole top bar vanished when
+/// it opened. The back arrow is the single consistent way back;
+/// the intro's old in-content "← Back" button is gone.
 class DashboardScreen extends StatelessWidget {
   final L10n l10n;
 
-  /// Back action for the agent intro. When this screen is pushed
-  /// from Profile, no callback is passed and Back pops the route.
-  final VoidCallback? onBack;
+  /// Current language (true = Myanmar) — the shared AppBar's
+  /// toggle needs it, and the toggle calls this back.
+  final bool myanmar;
+  final ValueChanged<bool> onLanguageChanged;
 
-  const DashboardScreen({required this.l10n, this.onBack, super.key});
+  const DashboardScreen({
+    required this.l10n,
+    required this.myanmar,
+    required this.onLanguageChanged,
+    super.key,
+  });
 
   @override
   Widget build(BuildContext context) {
     final auth = context.watch<AuthService?>();
     if (auth == null) {
-      return _errorState(l10n('servicesUnavailable'));
+      return _scaffold(_errorState(l10n('servicesUnavailable')));
     }
-    if (!auth.isSignedIn) return _signInPrompt(context, auth);
-    return StreamBuilder<String>(
+    if (!auth.isSignedIn) return _scaffold(_signInPrompt(context, auth));
+    return _scaffold(StreamBuilder<String>(
       stream: auth.roleStream,
       initialData: auth.currentRole,
       builder: (context, snapshot) {
@@ -48,20 +62,37 @@ class DashboardScreen extends StatelessWidget {
         }
         final role = snapshot.data ?? auth.currentRole;
         return switch (role) {
-          'agent' => AgentDashboardScreen(l10n: l10n),
+          'agent' => AgentDashboardScreen(
+              l10n: l10n,
+              myanmar: myanmar,
+              onLanguageChanged: onLanguageChanged),
           'agent-pending' => _pendingState(context, auth),
           'admin' => _adminView(context),
           _ => AgentApplyIntro(
               l10n: l10n,
-              onBack: onBack ?? () => Navigator.of(context).pop(),
               onApply: () => Navigator.of(context).push(
                 MaterialPageRoute(
-                  builder: (_) => AgentApplicationScreen(l10n: l10n),
+                  builder: (_) => AgentApplicationScreen(
+                      l10n: l10n,
+                      myanmar: myanmar,
+                      onLanguageChanged: onLanguageChanged),
                 ),
               ),
             ),
         };
       },
+    ));
+  }
+
+  /// The shared top bar around the role content.
+  Widget _scaffold(Widget child) {
+    return Scaffold(
+      appBar: TpAppBar(
+        l10n: l10n,
+        myanmar: myanmar,
+        onLanguageChanged: onLanguageChanged,
+      ),
+      body: child,
     );
   }
 
@@ -81,7 +112,10 @@ class DashboardScreen extends StatelessWidget {
               onPressed: () => Navigator.of(context).push(
                 MaterialPageRoute(
                   builder: (_) => AgentDashboardScreen(
-                      l10n: l10n, showAppBar: true),
+                      l10n: l10n,
+                      showAppBar: true,
+                      myanmar: myanmar,
+                      onLanguageChanged: onLanguageChanged),
                 ),
               ),
               icon: const Icon(Icons.storefront_outlined, size: 18),

@@ -4,6 +4,7 @@ import 'package:provider/provider.dart';
 import '../l10n.dart';
 import '../services/auth_service.dart';
 import '../services/fcm_service.dart';
+import '../tp_app_bar.dart';
 import '../widgets.dart';
 
 /// Settings: language, notifications, About, sign out.
@@ -46,12 +47,22 @@ class SettingsScreen extends StatelessWidget {
             ? '${l10n('notifications')}: ${l10n('notificationsOn')}'
             : '${l10n('notifications')}: ${l10n('notificationsOff')}';
     return Scaffold(
-      appBar: AppBar(title: Text(l10n('settings'))),
+      // The shared top bar stays visible (TrustPay + language +
+      // bell, blue back arrow) — the old title-only AppBar made
+      // the bar disappear when this screen opened. The screen's
+      // own title is the header below.
+      appBar: TpAppBar(
+        l10n: l10n,
+        myanmar: myanmar,
+        onLanguageChanged: onLanguageChanged,
+      ),
       body: Center(
         child: ConstrainedBox(
           constraints: const BoxConstraints(maxWidth: 640),
           child: ListView(
             children: [
+              TpScreenHeader(
+                  icon: Icons.settings, title: l10n('settings')),
               SectionTitle(l10n('language')),
               Card(
                 margin: const EdgeInsets.symmetric(horizontal: 16),

@@ -178,7 +178,7 @@ void main() {
       final apps = FakeApplicationsService();
       await _pump(
           tester,
-          _wrap(AgentApplicationScreen(l10n: _l10n),
+          _wrap(AgentApplicationScreen(l10n: _l10n, myanmar: false, onLanguageChanged: (_) {}),
               apps: apps,
               auth: FakeAuthService(signedIn: true)));
       await tester.tap(find.byKey(const ValueKey('submitApplicationButton')));
@@ -194,7 +194,7 @@ void main() {
       final apps = FakeApplicationsService();
       await _pump(
           tester,
-          _wrap(AgentApplicationScreen(l10n: _l10n),
+          _wrap(AgentApplicationScreen(l10n: _l10n, myanmar: false, onLanguageChanged: (_) {}),
               apps: apps,
               auth: FakeAuthService(signedIn: true)));
       await tester.enterText(
@@ -211,9 +211,9 @@ void main() {
       expect(apps.submitted?.currencies, ['USD']);
       expect(find.byKey(const ValueKey('applicationPendingState')),
           findsOneWidget);
-      // The submitted (pending) view has its own way back.
-      expect(find.byKey(const ValueKey('applicationPendingBackButton')),
-          findsOneWidget);
+      // The submitted (pending) view keeps the shared top bar,
+      // so back is the AppBar's blue back arrow.
+      expect(find.byType(BackButton), findsOneWidget);
     });
   });
 
@@ -222,7 +222,7 @@ void main() {
         (tester) async {
       final auth = FakeAuthService(signedIn: false);
       await _pump(tester,
-          _wrap(DashboardScreen(l10n: _l10n), auth: auth));
+          _wrap(DashboardScreen(l10n: _l10n, myanmar: false, onLanguageChanged: (_) {}), auth: auth));
       const buttonKey = ValueKey('dashboardSignInButton');
       expect(find.byKey(buttonKey), findsOneWidget);
       // Google style: white background, 1px border, G mark, same label.
@@ -245,7 +245,7 @@ void main() {
         (tester) async {
       await _pump(
           tester,
-          _wrap(DashboardScreen(l10n: _l10n),
+          _wrap(DashboardScreen(l10n: _l10n, myanmar: false, onLanguageChanged: (_) {}),
               auth: FakeAuthService(signedIn: true, role: 'user'),
               apps: FakeApplicationsService()));
       expect(find.byKey(const ValueKey('agentApplyIntro')), findsOneWidget);
@@ -266,28 +266,35 @@ void main() {
               of: find.byKey(const ValueKey('agentApplyIntro')),
               matching: find.byType(ElevatedButton)),
           findsNothing);
-      // Explicit Back control on the intro.
+      // Back is the AppBar's blue back arrow (the intro's old
+      // in-content "← Back" button is gone).
       expect(find.byKey(const ValueKey('agentIntroBackButton')),
-          findsOneWidget);
+          findsNothing);
+      expect(find.byType(BackButton), findsOneWidget);
       await tester.tap(applyFinder);
       await tester.pumpAndSettle();
       expect(find.byKey(const ValueKey('applicationNameField')),
           findsOneWidget);
     });
 
-    testWidgets('intro Back calls the onBack callback (goes Home)',
+    testWidgets('intro has the AppBar back arrow, no in-content Back button',
         (tester) async {
-      var backCalls = 0;
+      // Back is the AppBar's blue back arrow everywhere now —
+      // the intro's old in-content "← Back" button is gone.
       await _pump(
           tester,
-          _wrap(DashboardScreen(l10n: _l10n, onBack: () => backCalls++),
+          _wrap(DashboardScreen(
+                  l10n: _l10n,
+                  myanmar: false,
+                  onLanguageChanged: (_) {}),
               auth: FakeAuthService(signedIn: true, role: 'user'),
               apps: FakeApplicationsService()));
+      expect(find.byKey(const ValueKey('agentApplyIntro')), findsOneWidget);
       expect(find.byKey(const ValueKey('agentIntroBackButton')),
-          findsOneWidget);
-      await tester.tap(find.byKey(const ValueKey('agentIntroBackButton')));
-      await tester.pumpAndSettle();
-      expect(backCalls, 1);
+          findsNothing);
+      expect(find.byType(BackButton), findsOneWidget);
+      final back = tester.widget<BackButton>(find.byType(BackButton));
+      expect(back.color, TpColors.blue);
     });
 
     testWidgets('application form AppBar back button pops the route',
@@ -300,7 +307,7 @@ void main() {
                   key: const ValueKey('openFormButton'),
                   onPressed: () => Navigator.of(context).push(
                     MaterialPageRoute(
-                      builder: (_) => AgentApplicationScreen(l10n: _l10n),
+                      builder: (_) => AgentApplicationScreen(l10n: _l10n, myanmar: false, onLanguageChanged: (_) {}),
                     ),
                   ),
                   child: const Text('open'),
@@ -331,7 +338,7 @@ void main() {
                   key: const ValueKey('openIntroButton'),
                   onPressed: () => Navigator.of(context).push(
                     MaterialPageRoute(
-                      builder: (_) => AgentApplyIntroScreen(l10n: _l10n),
+                      builder: (_) => AgentApplyIntroScreen(l10n: _l10n, myanmar: false, onLanguageChanged: (_) {}),
                     ),
                   ),
                   child: const Text('open'),
@@ -342,11 +349,12 @@ void main() {
       await tester.tap(find.byKey(const ValueKey('openIntroButton')));
       await tester.pumpAndSettle();
       expect(find.byKey(const ValueKey('agentApplyIntro')), findsOneWidget);
-      // AppBar back arrow + the intro's own Back control both exist.
+      // Only the AppBar back arrow now (the intro's own Back
+      // control is gone) — tapping it pops the route.
       expect(find.byType(BackButton), findsOneWidget);
       expect(find.byKey(const ValueKey('agentIntroBackButton')),
-          findsOneWidget);
-      await tester.tap(find.byKey(const ValueKey('agentIntroBackButton')));
+          findsNothing);
+      await tester.tap(find.byType(BackButton));
       await tester.pumpAndSettle();
       expect(find.byKey(const ValueKey('agentApplyIntro')), findsNothing);
       expect(find.byKey(const ValueKey('openIntroButton')), findsOneWidget);
@@ -356,7 +364,7 @@ void main() {
         (tester) async {
       await _pump(
           tester,
-          _wrap(DashboardScreen(l10n: _l10n),
+          _wrap(DashboardScreen(l10n: _l10n, myanmar: false, onLanguageChanged: (_) {}),
               auth: FakeAuthService(
                   signedIn: true, role: 'agent-pending')));
       expect(find.byKey(const ValueKey('applicationPendingState')),
@@ -366,7 +374,7 @@ void main() {
     testWidgets('role agent sees the agent dashboard', (tester) async {
       await _pump(
           tester,
-          _wrap(DashboardScreen(l10n: _l10n),
+          _wrap(DashboardScreen(l10n: _l10n, myanmar: false, onLanguageChanged: (_) {}),
               auth: FakeAuthService(signedIn: true, role: 'agent'),
               listings: FakeListingsStore(),
               orders: FakeOrdersService()));
@@ -377,7 +385,7 @@ void main() {
         (tester) async {
       await _pump(
           tester,
-          _wrap(DashboardScreen(l10n: _l10n),
+          _wrap(DashboardScreen(l10n: _l10n, myanmar: false, onLanguageChanged: (_) {}),
               auth: FakeAuthService(
                   signedIn: true, role: 'admin', admin: true),
               apps: FakeApplicationsService(),
@@ -402,7 +410,7 @@ void main() {
       await _pump(
           tester,
           _wrap(
-              MarketplaceScreen(l10n: _l10n, onOpenEscrow: (_) {}),
+              MarketplaceScreen(l10n: _l10n, onOpenEscrow: (_) {}, myanmar: false, onLanguageChanged: (_) {}),
               auth: FakeAuthService(signedIn: false),
               listings: FakeListingsStore()));
       expect(find.byKey(const ValueKey('postListingButton')), findsNothing);
@@ -425,7 +433,7 @@ void main() {
       await _pump(
           tester,
           _wrap(
-              MarketplaceScreen(l10n: _l10n, onOpenEscrow: (_) {}),
+              MarketplaceScreen(l10n: _l10n, onOpenEscrow: (_) {}, myanmar: false, onLanguageChanged: (_) {}),
               auth: FakeAuthService(signedIn: true, role: 'user'),
               listings: FakeListingsStore()));
       expect(find.byKey(const ValueKey('postListingButton')), findsNothing);
@@ -446,7 +454,7 @@ void main() {
       await _pump(
           tester,
           _wrap(
-              MarketplaceScreen(l10n: _l10n, onOpenEscrow: (_) {}),
+              MarketplaceScreen(l10n: _l10n, onOpenEscrow: (_) {}, myanmar: false, onLanguageChanged: (_) {}),
               auth: FakeAuthService(signedIn: true, role: 'agent'),
               listings: FakeListingsStore()));
       // Removed 2026-12-07: Profile is the dashboard entry
@@ -467,7 +475,7 @@ void main() {
       await _pump(
           tester,
           _wrap(
-              MarketplaceScreen(l10n: _l10n, onOpenEscrow: (_) {}),
+              MarketplaceScreen(l10n: _l10n, onOpenEscrow: (_) {}, myanmar: false, onLanguageChanged: (_) {}),
               auth: FakeAuthService(
                   signedIn: true, role: 'admin', admin: true),
               listings: FakeListingsStore()));
@@ -604,7 +612,7 @@ void main() {
       final listings = FakeListingsStore();
       await _pump(
           tester,
-          _wrap(AgentDashboardScreen(l10n: _l10n),
+          _wrap(AgentDashboardScreen(l10n: _l10n, myanmar: false, onLanguageChanged: (_) {}),
               auth: FakeAuthService(signedIn: true, role: 'agent'),
               listings: listings,
               orders: FakeOrdersService()));
@@ -635,7 +643,7 @@ void main() {
       final listings = FakeListingsStore();
       await _pump(
           tester,
-          _wrap(AgentDashboardScreen(l10n: _l10n),
+          _wrap(AgentDashboardScreen(l10n: _l10n, myanmar: false, onLanguageChanged: (_) {}),
               auth: FakeAuthService(signedIn: true, role: 'agent'),
               listings: listings,
               orders: FakeOrdersService()));
@@ -655,7 +663,7 @@ void main() {
       final listings = FakeListingsStore();
       await _pump(
           tester,
-          _wrap(AgentDashboardScreen(l10n: _l10n),
+          _wrap(AgentDashboardScreen(l10n: _l10n, myanmar: false, onLanguageChanged: (_) {}),
               auth: FakeAuthService(
                   signedIn: true, role: 'admin', admin: true),
               listings: listings,
@@ -719,7 +727,7 @@ void main() {
       addTearDown(store.dispose);
       await _pump(
           tester,
-          _wrap(AgentDashboardScreen(l10n: _l10n),
+          _wrap(AgentDashboardScreen(l10n: _l10n, myanmar: false, onLanguageChanged: (_) {}),
               auth: FakeAuthService(signedIn: true, role: 'agent'),
               listings: store,
               orders: FakeOrdersService()));
@@ -748,7 +756,7 @@ void main() {
       addTearDown(store.dispose);
       await _pump(
           tester,
-          _wrap(AgentDashboardScreen(l10n: _l10n),
+          _wrap(AgentDashboardScreen(l10n: _l10n, myanmar: false, onLanguageChanged: (_) {}),
               auth: FakeAuthService(signedIn: true, role: 'agent'),
               listings: store,
               orders: FakeOrdersService()));
@@ -783,7 +791,10 @@ void main() {
                   onPressed: () => Navigator.of(context).push(
                     MaterialPageRoute(
                       builder: (_) => AgentDashboardScreen(
-                          l10n: _l10n, showAppBar: true),
+                          l10n: _l10n,
+                          showAppBar: true,
+                          myanmar: false,
+                          onLanguageChanged: (_) {}),
                     ),
                   ),
                   child: const Text('Open dashboard'),
@@ -802,8 +813,9 @@ void main() {
           pushed(auth: FakeAuthService(signedIn: true, role: 'agent')));
       await tester.tap(find.byKey(const ValueKey('openDashboardButton')));
       await tester.pumpAndSettle();
-      // AppBar with the automatic back arrow; the title appears
-      // once (AppBar) — no duplicate in-content title.
+      // Shared TpAppBar (TrustPay + language + bell) with the
+      // blue back arrow; the screen title appears once, as the
+      // in-content header (the AppBar keeps the TrustPay brand).
       expect(find.byType(AppBar), findsOneWidget);
       expect(find.byType(BackButton), findsOneWidget);
       expect(find.text(_l10n('agentDashboard')), findsOneWidget);
@@ -822,7 +834,7 @@ void main() {
       // that used it is gone, but the widget still supports it).
       await _pump(
           tester,
-          _wrap(AgentDashboardScreen(l10n: _l10n),
+          _wrap(AgentDashboardScreen(l10n: _l10n, myanmar: false, onLanguageChanged: (_) {}),
               auth: FakeAuthService(signedIn: true, role: 'agent'),
               listings: FakeListingsStore(),
               orders: FakeOrdersService()));

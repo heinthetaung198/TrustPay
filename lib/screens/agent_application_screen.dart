@@ -4,6 +4,7 @@ import 'package:provider/provider.dart';
 import '../l10n.dart';
 import '../rates.dart';
 import '../services/applications_service.dart';
+import '../tp_app_bar.dart';
 import '../widgets.dart';
 
 /// Small agent application form — replaces the public post-listing
@@ -13,7 +14,18 @@ import '../widgets.dart';
 /// pending state. Compact, as Gary asked.
 class AgentApplicationScreen extends StatefulWidget {
   final L10n l10n;
-  const AgentApplicationScreen({required this.l10n, super.key});
+
+  /// Current language (true = Myanmar) — the shared AppBar's
+  /// toggle needs it, and the toggle calls this back.
+  final bool myanmar;
+  final ValueChanged<bool> onLanguageChanged;
+
+  const AgentApplicationScreen({
+    required this.l10n,
+    required this.myanmar,
+    required this.onLanguageChanged,
+    super.key,
+  });
 
   @override
   State<AgentApplicationScreen> createState() =>
@@ -90,13 +102,25 @@ class _AgentApplicationScreenState extends State<AgentApplicationScreen> {
   Widget build(BuildContext context) {
     if (_submitted) return _pendingView();
     return Scaffold(
-      appBar: AppBar(title: Text(l10n('agentApplication'))),
+      // The shared top bar stays visible (TrustPay + language +
+      // bell, blue back arrow) — the old title-only AppBar made
+      // the bar disappear when this screen opened. The screen's
+      // own title is the header below.
+      appBar: TpAppBar(
+        l10n: l10n,
+        myanmar: widget.myanmar,
+        onLanguageChanged: widget.onLanguageChanged,
+      ),
       body: Center(
         child: ConstrainedBox(
           constraints: const BoxConstraints(maxWidth: 640),
           child: ListView(
             padding: const EdgeInsets.fromLTRB(16, 12, 16, 24),
             children: [
+              TpScreenHeader(
+                  icon: Icons.person_add_outlined,
+                  title: l10n('agentApplication')),
+              const SizedBox(height: 8),
               _label(l10n('yourName')),
               TextField(
                 key: const ValueKey('applicationNameField'),
@@ -200,60 +224,53 @@ class _AgentApplicationScreenState extends State<AgentApplicationScreen> {
   }
 
   Widget _pendingView() {
-    return Center(
-      child: Padding(
-        padding: const EdgeInsets.all(24),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Container(
-              width: 64,
-              height: 64,
-              decoration: BoxDecoration(
-                color: TpColors.goldLight,
-                borderRadius: BorderRadius.circular(32),
+    // Keeps the Scaffold + shared top bar (the old version
+    // returned a bare Center, so the whole bar vanished the
+    // moment the application was submitted). Back is the
+    // AppBar's blue back arrow — the old in-content "← Back"
+    // button is gone, so back is the same everywhere.
+    return Scaffold(
+      appBar: TpAppBar(
+        l10n: l10n,
+        myanmar: widget.myanmar,
+        onLanguageChanged: widget.onLanguageChanged,
+      ),
+      body: Center(
+        child: Padding(
+          padding: const EdgeInsets.all(24),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Container(
+                width: 64,
+                height: 64,
+                decoration: BoxDecoration(
+                  color: TpColors.goldLight,
+                  borderRadius: BorderRadius.circular(32),
+                ),
+                child: const Icon(Icons.hourglass_top,
+                    size: 32, color: TpColors.gold),
               ),
-              child: const Icon(Icons.hourglass_top,
-                  size: 32, color: TpColors.gold),
-            ),
-            const SizedBox(height: 12),
-            Text(
-              l10n('applicationSubmitted'),
-              key: const ValueKey('applicationPendingState'),
-              style: const TextStyle(
-                  fontSize: 15,
-                  fontWeight: FontWeight.w700,
-                  height: kMyLineHeight),
-            ),
-            const SizedBox(height: 4),
-            Text(
-              l10n('applicationUnderReview'),
-              textAlign: TextAlign.center,
-              style: const TextStyle(
-                  fontSize: 13,
-                  color: TpColors.muted,
-                  height: kMyLineHeight),
-            ),
-            const SizedBox(height: 20),
-            // The pending view has no AppBar (it replaces the form
-            // body), so it gets its own explicit way back.
-            TextButton.icon(
-              key: const ValueKey('applicationPendingBackButton'),
-              onPressed: () => Navigator.of(context).pop(),
-              icon: const Icon(Icons.arrow_back, size: 18),
-              label: Text(l10n('back'),
-                  style: const TextStyle(
-                      fontSize: 13,
-                      fontWeight: FontWeight.w700,
-                      height: kMyLineHeight)),
-              style: TextButton.styleFrom(
-                foregroundColor: TpColors.blue,
-                padding:
-                    const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-                tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+              const SizedBox(height: 12),
+              Text(
+                l10n('applicationSubmitted'),
+                key: const ValueKey('applicationPendingState'),
+                style: const TextStyle(
+                    fontSize: 15,
+                    fontWeight: FontWeight.w700,
+                    height: kMyLineHeight),
               ),
-            ),
-          ],
+              const SizedBox(height: 4),
+              Text(
+                l10n('applicationUnderReview'),
+                textAlign: TextAlign.center,
+                style: const TextStyle(
+                    fontSize: 13,
+                    color: TpColors.muted,
+                    height: kMyLineHeight),
+              ),
+            ],
+          ),
         ),
       ),
     );

@@ -112,6 +112,9 @@ class SectionTitle extends StatelessWidget {
 /// Settings / Help / Boost / Wallet screens. Same card style as
 /// the rest of the app (white, 1px border, radius 12). `highlight`
 /// tints the card (e.g. gold for the Boost next step) when set.
+/// The icon sits in a tinted chip so the card reads as designed
+/// rather than plain text (white chip on a tinted card, blue chip
+/// on a white card; gold icon on the gold card).
 class InfoCard extends StatelessWidget {
   final String title;
   final String body;
@@ -127,6 +130,10 @@ class InfoCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final tinted = highlight != null;
+    final chipColor = tinted ? Colors.white : TpColors.blueLight;
+    final iconColor =
+        highlight == TpColors.goldLight ? TpColors.gold : TpColors.blue;
     return Card(
       margin: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
       elevation: 0,
@@ -143,8 +150,16 @@ class InfoCard extends StatelessWidget {
             Row(
               children: [
                 if (icon != null) ...[
-                  Icon(icon, size: 18, color: TpColors.blue),
-                  const SizedBox(width: 8),
+                  Container(
+                    width: 32,
+                    height: 32,
+                    decoration: BoxDecoration(
+                      color: chipColor,
+                      borderRadius: BorderRadius.circular(8),
+                    ),
+                    child: Icon(icon, size: 18, color: iconColor),
+                  ),
+                  const SizedBox(width: 10),
                 ],
                 Expanded(
                   child: Text(title,
@@ -161,6 +176,53 @@ class InfoCard extends StatelessWidget {
                     fontSize: 13.5, height: kMyLineHeight)),
           ],
         ),
+      ),
+    );
+  }
+}
+
+/// Screen header for the pushed Profile sub-screens: a tinted
+/// icon chip + the screen title. The persistent TrustPay AppBar
+/// no longer carries the screen title (it keeps the TrustPay
+/// logo + language + bell), so each sub-screen states its own
+/// title here instead.
+class TpScreenHeader extends StatelessWidget {
+  final IconData icon;
+  final String title;
+  final Color? iconBackground;
+  final Color? iconColor;
+  const TpScreenHeader({
+    required this.icon,
+    required this.title,
+    this.iconBackground,
+    this.iconColor,
+    super.key,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 12, 16, 4),
+      child: Row(
+        children: [
+          Container(
+            width: 44,
+            height: 44,
+            decoration: BoxDecoration(
+              color: iconBackground ?? TpColors.blueLight,
+              borderRadius: BorderRadius.circular(12),
+            ),
+            child: Icon(icon, size: 22, color: iconColor ?? TpColors.blue),
+          ),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Text(title,
+                style: const TextStyle(
+                    fontSize: 17,
+                    fontWeight: FontWeight.w800,
+                    height: kMyLineHeight)),
+          ),
+        ],
       ),
     );
   }

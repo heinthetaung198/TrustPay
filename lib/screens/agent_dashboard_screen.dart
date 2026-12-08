@@ -4,9 +4,11 @@ import 'package:provider/provider.dart';
 import '../data.dart';
 import '../l10n.dart';
 import '../rates.dart';
+import '../rates_store.dart';
 import '../services/auth_service.dart';
 import '../services/listings_store.dart';
 import '../services/orders_service.dart';
+import '../tp_app_bar.dart';
 import '../widgets.dart';
 
 /// Agent Dashboard — approved agents only (admin may also open it
@@ -27,8 +29,19 @@ import '../widgets.dart';
 class AgentDashboardScreen extends StatefulWidget {
   final L10n l10n;
   final bool showAppBar;
-  const AgentDashboardScreen(
-      {required this.l10n, this.showAppBar = false, super.key});
+
+  /// Current language (true = Myanmar) — the shared AppBar's
+  /// toggle needs it, and the toggle calls this back.
+  final bool myanmar;
+  final ValueChanged<bool> onLanguageChanged;
+
+  const AgentDashboardScreen({
+    required this.l10n,
+    this.showAppBar = false,
+    required this.myanmar,
+    required this.onLanguageChanged,
+    super.key,
+  });
 
   @override
   State<AgentDashboardScreen> createState() => _AgentDashboardScreenState();
@@ -61,17 +74,15 @@ class _AgentDashboardScreenState extends State<AgentDashboardScreen> {
     return _maybeScaffold(ListView(
       padding: const EdgeInsets.fromLTRB(16, 12, 16, 24),
       children: [
-        // The in-content title is the tab body's header. On a pushed
-        // route the AppBar already shows "Agent Dashboard", so the
-        // duplicate heading is dropped there.
-        if (!widget.showAppBar) ...[
-          Text(l10n('agentDashboard'),
-              style: const TextStyle(
-                  fontSize: 16,
-                  fontWeight: FontWeight.w800,
-                  height: kMyLineHeight)),
-          const SizedBox(height: 12),
-        ],
+        // In-content title: the shared TpAppBar keeps the
+        // TrustPay brand, so the screen always states its own
+        // title here (pushed or embedded alike).
+        Text(l10n('agentDashboard'),
+            style: const TextStyle(
+                fontSize: 16,
+                fontWeight: FontWeight.w800,
+                height: kMyLineHeight)),
+        const SizedBox(height: 12),
         SectionTitle(l10n('myListings')),
         _myListings(listingsStore, uid, auth),
         const SizedBox(height: 8),
@@ -107,14 +118,19 @@ class _AgentDashboardScreenState extends State<AgentDashboardScreen> {
     ));
   }
 
-  /// Pushed usage only: a Scaffold + AppBar around the content,
-  /// whose automatic back arrow pops the route. The tab body
-  /// (showAppBar false) stays a bare ListView — a back control on
-  /// a tab root would pop the app, not a screen.
+  /// Pushed usage only: a Scaffold + the shared TpAppBar
+  /// (TrustPay + language + bell, blue back arrow) around the
+  /// content. The tab body (showAppBar false) stays a bare
+  /// ListView — a back control on a tab root would pop the app,
+  /// not a screen.
   Widget _maybeScaffold(Widget child) {
     if (!widget.showAppBar) return child;
     return Scaffold(
-      appBar: AppBar(title: Text(l10n('agentDashboard'))),
+      appBar: TpAppBar(
+        l10n: l10n,
+        myanmar: widget.myanmar,
+        onLanguageChanged: widget.onLanguageChanged,
+      ),
       body: child,
     );
   }
@@ -673,9 +689,16 @@ class _ListingFormSheetState extends State<_ListingFormSheet> {
     ));
   }
 
+  double? get _sellPrice => _parse(_sellPriceController);
+  double? get _buyPrice => _parse(_buyPriceController);
+
   @override
   Widget build(BuildContext context) {
     final editing = widget.existing != null;
+    // Live reference rate (guide only) for the price hints and
+    // the preview — the store starts with demo rates and swaps
+    // in the live file, so rateFor always has a value.
+    final rate = context.watch<RatesStore>().rateFor(_currency);
     return Padding(
       padding: EdgeInsets.only(
         left: 16,
@@ -683,182 +706,286 @@ class _ListingFormSheetState extends State<_ListingFormSheet> {
         top: 12,
         bottom: MediaQuery.of(context).viewInsets.bottom + 20,
       ),
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Center(
-            child: Container(
-              width: 40,
-              height: 4,
-              decoration: BoxDecoration(
-                color: TpColors.border,
-                borderRadius: BorderRadius.circular(2),
-              ),
-            ),
-          ),
-          const SizedBox(height: 12),
-          Row(
-            children: [
-              Expanded(
-                child: Text(
-                  editing ? l10n('editListing') : l10n('newListing'),
-                  style: const TextStyle(
-                      fontSize: 15,
-                      fontWeight: FontWeight.w800,
-                      height: kMyLineHeight),
+      // Scrollable: with the preview the sheet is tall, and with
+      // the keyboard open it no longer fits — without scrolling
+      // the save button was cut off. The sheet sizes to content
+      // up to the screen height and scrolls beyond it.
+      child: SingleChildScrollView(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Center(
+              child: Container(
+                width: 40,
+                height: 4,
+                decoration: BoxDecoration(
+                  color: TpColors.border,
+                  borderRadius: BorderRadius.circular(2),
                 ),
               ),
-              // Bottom sheets have no AppBar back arrow — an
-              // explicit close affordance so the agent can dismiss
-              // the form without saving.
-              IconButton(
-                key: const ValueKey('listingFormCloseButton'),
-                icon: const Icon(Icons.close),
-                onPressed: () => Navigator.of(context).pop(),
-              ),
-            ],
-          ),
-          const SizedBox(height: 12),
-          _label(l10n('currency')),
-          if (editing)
-            Text(_currency,
-                style: const TextStyle(
-                    fontSize: 14,
-                    fontWeight: FontWeight.w700,
-                    height: kMyLineHeight))
-          else
-            Wrap(
-              spacing: 8,
-              children: kRateOrder.map((code) {
-                final selected = _currency == code;
-                return ChoiceChip(
-                  label: Text(code, style: const TextStyle(fontSize: 13)),
-                  selected: selected,
-                  onSelected: (_) => setState(() => _currency = code),
-                  selectedColor: TpColors.blue,
-                  labelStyle: TextStyle(
-                      color: selected ? Colors.white : TpColors.text),
-                  backgroundColor: Colors.white,
-                  side: const BorderSide(color: TpColors.border),
-                );
-              }).toList(),
             ),
-          const SizedBox(height: 16),
-          _label('${l10n('sellPrice')} (${priceUnit(_currency)})'),
-          TextField(
-            key: const ValueKey('listingSellPriceField'),
-            controller: _sellPriceController,
-            keyboardType:
-                const TextInputType.numberWithOptions(decimal: true),
-            decoration: InputDecoration(
-              errorText: _sellPriceError,
-              border: const OutlineInputBorder(),
+            const SizedBox(height: 12),
+            Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    editing ? l10n('editListing') : l10n('newListing'),
+                    style: const TextStyle(
+                        fontSize: 15,
+                        fontWeight: FontWeight.w800,
+                        height: kMyLineHeight),
+                  ),
+                ),
+                // Bottom sheets have no AppBar back arrow — an
+                // explicit close affordance so the agent can dismiss
+                // the form without saving. Blue, like the AppBar
+                // back arrows elsewhere in the app.
+                IconButton(
+                  key: const ValueKey('listingFormCloseButton'),
+                  icon: const Icon(Icons.close, color: TpColors.blue),
+                  onPressed: () => Navigator.of(context).pop(),
+                ),
+              ],
             ),
-            onChanged: (_) {
-              if (_sellPriceError != null) {
-                setState(() => _sellPriceError = null);
-              }
-            },
-          ),
-          const SizedBox(height: 16),
-          _label('${l10n('buyPrice')} (${priceUnit(_currency)})'),
-          TextField(
-            key: const ValueKey('listingBuyPriceField'),
-            controller: _buyPriceController,
-            keyboardType:
-                const TextInputType.numberWithOptions(decimal: true),
-            decoration: InputDecoration(
-              errorText: _buyPriceError,
-              border: const OutlineInputBorder(),
-            ),
-            onChanged: (_) {
-              if (_buyPriceError != null) {
-                setState(() => _buyPriceError = null);
-              }
-            },
-          ),
-          const SizedBox(height: 16),
-          Row(
-            children: [
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    _label(l10n('minAmount')),
-                    TextField(
-                      key: const ValueKey('listingMinAmountField'),
-                      controller: _minController,
-                      keyboardType: const TextInputType.numberWithOptions(
-                          decimal: true),
-                      decoration: const InputDecoration(
-                        border: OutlineInputBorder(),
-                      ),
-                      onChanged: (_) {
-                        if (_amountsError != null) {
-                          setState(() => _amountsError = null);
-                        }
-                      },
-                    ),
-                  ],
-                ),
-              ),
-              const SizedBox(width: 12),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    _label(l10n('maxAmount')),
-                    TextField(
-                      key: const ValueKey('listingMaxAmountField'),
-                      controller: _maxController,
-                      keyboardType: const TextInputType.numberWithOptions(
-                          decimal: true),
-                      decoration: const InputDecoration(
-                        border: OutlineInputBorder(),
-                      ),
-                      onChanged: (_) {
-                        if (_amountsError != null) {
-                          setState(() => _amountsError = null);
-                        }
-                      },
-                    ),
-                  ],
-                ),
-              ),
-            ],
-          ),
-          if (_amountsError != null) ...[
-            const SizedBox(height: 6),
-            Text(_amountsError!,
-                style: const TextStyle(
-                    fontSize: 12,
-                    color: TpColors.red,
-                    height: kMyLineHeight)),
-          ],
-          const SizedBox(height: 20),
-          SizedBox(
-            width: double.infinity,
-            height: 44,
-            child: ElevatedButton(
-              key: const ValueKey('saveListingButton'),
-              onPressed: _save,
-              style: ElevatedButton.styleFrom(
-                backgroundColor: TpColors.blue,
-                foregroundColor: Colors.white,
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(10),
-                ),
-              ),
-              child: Text(l10n('saveListing'),
+            const SizedBox(height: 12),
+            _label(l10n('currency')),
+            if (editing)
+              Text(_currency,
                   style: const TextStyle(
                       fontSize: 14,
                       fontWeight: FontWeight.w700,
-                      height: kMyLineHeight)),
+                      height: kMyLineHeight))
+            else
+              Wrap(
+                spacing: 8,
+                children: kRateOrder.map((code) {
+                  final selected = _currency == code;
+                  return ChoiceChip(
+                    label: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        if (kCurrencyFlags[code] != null)
+                          Text(kCurrencyFlags[code]!,
+                              style: const TextStyle(fontSize: 13)),
+                        if (kCurrencyFlags[code] != null)
+                          const SizedBox(width: 4),
+                        Text(code, style: const TextStyle(fontSize: 13)),
+                      ],
+                    ),
+                    selected: selected,
+                    onSelected: (_) => setState(() => _currency = code),
+                    selectedColor: TpColors.blue,
+                    labelStyle: TextStyle(
+                        color: selected ? Colors.white : TpColors.text),
+                    backgroundColor: Colors.white,
+                    side: const BorderSide(color: TpColors.border),
+                  );
+                }).toList(),
+              ),
+            const SizedBox(height: 16),
+            _label('${l10n('sellPrice')} (${priceUnit(_currency)})'),
+            TextField(
+              key: const ValueKey('listingSellPriceField'),
+              controller: _sellPriceController,
+              keyboardType:
+                  const TextInputType.numberWithOptions(decimal: true),
+              decoration: InputDecoration(
+                hintText: rate == null ? null : 'e.g. ${rate.displaySell}',
+                errorText: _sellPriceError,
+                border: const OutlineInputBorder(),
+              ),
+              onChanged: (_) {
+                // Rebuild so the live preview follows the typing.
+                setState(() => _sellPriceError = null);
+              },
             ),
+            const SizedBox(height: 16),
+            _label('${l10n('buyPrice')} (${priceUnit(_currency)})'),
+            TextField(
+              key: const ValueKey('listingBuyPriceField'),
+              controller: _buyPriceController,
+              keyboardType:
+                  const TextInputType.numberWithOptions(decimal: true),
+              decoration: InputDecoration(
+                hintText: rate == null ? null : 'e.g. ${rate.displayBuy}',
+                errorText: _buyPriceError,
+                border: const OutlineInputBorder(),
+              ),
+              onChanged: (_) {
+                // Rebuild so the live preview follows the typing.
+                setState(() => _buyPriceError = null);
+              },
+            ),
+            const SizedBox(height: 12),
+            _livePreview(rate),
+            const SizedBox(height: 16),
+            Row(
+              children: [
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      _label(l10n('minAmount')),
+                      TextField(
+                        key: const ValueKey('listingMinAmountField'),
+                        controller: _minController,
+                        keyboardType: const TextInputType.numberWithOptions(
+                            decimal: true),
+                        decoration: const InputDecoration(
+                          border: OutlineInputBorder(),
+                        ),
+                        onChanged: (_) {
+                          setState(() => _amountsError = null);
+                        },
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      _label(l10n('maxAmount')),
+                      TextField(
+                        key: const ValueKey('listingMaxAmountField'),
+                        controller: _maxController,
+                        keyboardType: const TextInputType.numberWithOptions(
+                            decimal: true),
+                        decoration: const InputDecoration(
+                          border: OutlineInputBorder(),
+                        ),
+                        onChanged: (_) {
+                          setState(() => _amountsError = null);
+                        },
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+            if (_amountsError != null) ...[
+              const SizedBox(height: 6),
+              Text(_amountsError!,
+                  style: const TextStyle(
+                      fontSize: 12,
+                      color: TpColors.red,
+                      height: kMyLineHeight)),
+            ],
+            const SizedBox(height: 20),
+            SizedBox(
+              width: double.infinity,
+              height: 44,
+              child: ElevatedButton(
+                key: const ValueKey('saveListingButton'),
+                onPressed: _save,
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: TpColors.blue,
+                  foregroundColor: Colors.white,
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(10),
+                  ),
+                ),
+                child: Text(l10n('saveListing'),
+                    style: const TextStyle(
+                        fontSize: 14,
+                        fontWeight: FontWeight.w700,
+                        height: kMyLineHeight)),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  /// Live preview, updating as the agent types and when the live
+  /// rates load: the reference rate (guide only), and the agent's
+  /// two own prices in user terms — what buyers pay them, and what
+  /// sellers get from them. This is the content of the earlier
+  /// full-screen post form; the sheet had lost it entirely, which
+  /// is why it looked blank.
+  Widget _livePreview(CurrencyRate? rate) {
+    final sellPrice = _sellPrice;
+    final buyPrice = _buyPrice;
+    String display(double value) =>
+        '${rate?.baseLabel ?? ''} ${rate?.formatDisplay(value) ?? value}'
+        '${rate?.code == 'THB' ? '' : ' MMK'}';
+    return Container(
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        color: TpColors.blueLight.withValues(alpha: 0.5),
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: TpColors.blue.withValues(alpha: 0.2)),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          _previewRow(
+            l10n('referenceRate'),
+            rate == null
+                ? '—'
+                : '${l10n('buy')} ${rate.displayBuy} · '
+                    '${l10n('sell')} ${rate.displaySell}',
+          ),
+          const SizedBox(height: 4),
+          Text(
+            l10n('referenceGuide'),
+            style: const TextStyle(
+                fontSize: 11.5,
+                color: TpColors.muted,
+                height: kMyLineHeight),
+          ),
+          const Divider(height: 14),
+          _previewRow(
+            l10n('buyersPayYou'),
+            sellPrice == null || sellPrice <= 0 || rate == null
+                ? '—'
+                : display(sellPrice),
+            bold: true,
+            valueColor: TpColors.green,
+          ),
+          const SizedBox(height: 6),
+          _previewRow(
+            l10n('sellersGetFromYou'),
+            buyPrice == null || buyPrice <= 0 || rate == null
+                ? '—'
+                : display(buyPrice),
+            bold: true,
+            valueColor: TpColors.green,
           ),
         ],
       ),
+    );
+  }
+
+  /// Preview row: label on top, value below it — never side by
+  /// side with an ellipsis. The long Myanmar labels left no room
+  /// for the value, so a Row would clip it at phone width.
+  /// A number is never cut mid-digit: the value wraps instead.
+  Widget _previewRow(String label, String value,
+      {bool bold = false, Color? valueColor}) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(label,
+            style: TextStyle(
+                fontSize: 13,
+                height: kMyLineHeight,
+                color: bold ? TpColors.text : TpColors.muted,
+                fontWeight: bold ? FontWeight.w700 : FontWeight.w400)),
+        const SizedBox(height: 2),
+        Text(
+          value,
+          style: TextStyle(
+            fontSize: 13.5,
+            height: kMyLineHeight,
+            fontWeight: bold ? FontWeight.w800 : FontWeight.w600,
+            color: valueColor ?? TpColors.text,
+          ),
+        ),
+      ],
     );
   }
 

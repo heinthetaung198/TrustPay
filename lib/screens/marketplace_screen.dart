@@ -23,9 +23,18 @@ import 'agent_apply_intro_screen.dart';
 class MarketplaceScreen extends StatefulWidget {
   final L10n l10n;
   final void Function(Order order) onOpenEscrow;
+
+  /// Current language (true = Myanmar) — passed through to the
+  /// agent-apply intro this screen pushes (its AppBar toggle
+  /// needs it, and the toggle calls this back).
+  final bool myanmar;
+  final ValueChanged<bool> onLanguageChanged;
+
   const MarketplaceScreen({
     required this.l10n,
     required this.onOpenEscrow,
+    required this.myanmar,
+    required this.onLanguageChanged,
     super.key,
   });
 
@@ -187,7 +196,10 @@ class _MarketplaceScreenState extends State<MarketplaceScreen> {
         key: const ValueKey('applyAgentButton'),
         onPressed: () => Navigator.of(context).push(
           MaterialPageRoute(
-            builder: (_) => AgentApplyIntroScreen(l10n: l10n),
+            builder: (_) => AgentApplyIntroScreen(
+                l10n: l10n,
+                myanmar: widget.myanmar,
+                onLanguageChanged: widget.onLanguageChanged),
           ),
         ),
         icon: const Icon(Icons.person_add_outlined, size: 18),

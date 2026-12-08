@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../l10n.dart';
+import '../tp_app_bar.dart';
 import '../widgets.dart';
 
 /// Help & Support: plain-language FAQ about how TrustPay works.
@@ -10,17 +11,37 @@ import '../widgets.dart';
 class HelpScreen extends StatelessWidget {
   final L10n l10n;
 
-  const HelpScreen({required this.l10n, super.key});
+  /// Current language (true = Myanmar) — the shared AppBar's
+  /// toggle needs it, and the toggle calls this back.
+  final bool myanmar;
+  final ValueChanged<bool> onLanguageChanged;
+
+  const HelpScreen({
+    required this.l10n,
+    required this.myanmar,
+    required this.onLanguageChanged,
+    super.key,
+  });
 
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(title: Text(l10n('help'))),
+      // The shared top bar stays visible (TrustPay + language +
+      // bell, blue back arrow) — the old title-only AppBar made
+      // the bar disappear when this screen opened. The screen's
+      // own title is the header below.
+      appBar: TpAppBar(
+        l10n: l10n,
+        myanmar: myanmar,
+        onLanguageChanged: onLanguageChanged,
+      ),
       body: Center(
         child: ConstrainedBox(
           constraints: const BoxConstraints(maxWidth: 640),
           child: ListView(
             children: [
+              TpScreenHeader(
+                  icon: Icons.help_outline, title: l10n('help')),
               const SizedBox(height: 6),
               InfoCard(
                 title: l10n('howEscrowWorks'),

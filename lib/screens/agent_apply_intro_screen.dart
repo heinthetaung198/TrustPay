@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../l10n.dart';
+import '../tp_app_bar.dart';
 import '../widgets.dart';
 import 'agent_application_screen.dart';
 
@@ -10,21 +11,16 @@ import 'agent_application_screen.dart';
 /// user opened the Dashboard tab, with no explanation — confusing
 /// for users who only want to trade. The form itself is unchanged;
 /// this screen just gates it behind one tap on "Apply to be an agent".
+///
+/// Back is the AppBar's blue back arrow (every pushed screen has
+/// one now) — the intro's old in-content "← Back" button is gone,
+/// so back is the same everywhere in the app.
 class AgentApplyIntro extends StatelessWidget {
   final L10n l10n;
   final VoidCallback onApply;
 
-  /// Explicit back action: the tab body returns to the Home tab,
-  /// the pushed intro screen pops its route. The intro sits on a
-  /// tab root (or under an AppBar whose back arrow is easy to
-  /// miss), so users get a visible "← Back" control either way.
-  final VoidCallback onBack;
-
   const AgentApplyIntro(
-      {required this.l10n,
-      required this.onApply,
-      required this.onBack,
-      super.key});
+      {required this.l10n, required this.onApply, super.key});
 
   @override
   Widget build(BuildContext context) {
@@ -36,26 +32,6 @@ class AgentApplyIntro extends StatelessWidget {
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
-              Align(
-                alignment: Alignment.centerLeft,
-                child: TextButton.icon(
-                  key: const ValueKey('agentIntroBackButton'),
-                  onPressed: onBack,
-                  icon: const Icon(Icons.arrow_back, size: 18),
-                  label: Text(l10n('back'),
-                      style: const TextStyle(
-                          fontSize: 13,
-                          fontWeight: FontWeight.w700,
-                          height: kMyLineHeight)),
-                  style: TextButton.styleFrom(
-                    foregroundColor: TpColors.blue,
-                    padding: const EdgeInsets.symmetric(
-                        horizontal: 8, vertical: 4),
-                    tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                  ),
-                ),
-              ),
-              const SizedBox(height: 8),
               Container(
                 width: 64,
                 height: 64,
@@ -127,22 +103,41 @@ class AgentApplyIntro extends StatelessWidget {
 }
 
 /// Pushed-route version of the intro (Profile / Marketplace entries):
-/// same content under an AppBar; Apply pushes the form on top.
+/// same content under the shared TpAppBar; Apply pushes the form on top.
 class AgentApplyIntroScreen extends StatelessWidget {
   final L10n l10n;
 
-  const AgentApplyIntroScreen({required this.l10n, super.key});
+  /// Current language (true = Myanmar) — the shared AppBar's
+  /// toggle needs it, and the toggle calls this back.
+  final bool myanmar;
+  final ValueChanged<bool> onLanguageChanged;
+
+  const AgentApplyIntroScreen({
+    required this.l10n,
+    required this.myanmar,
+    required this.onLanguageChanged,
+    super.key,
+  });
 
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(title: Text(l10n('applyToBeAgent'))),
+      // The shared top bar stays visible (TrustPay + language +
+      // bell, blue back arrow) — the old title-only AppBar made
+      // the bar disappear when this screen opened.
+      appBar: TpAppBar(
+        l10n: l10n,
+        myanmar: myanmar,
+        onLanguageChanged: onLanguageChanged,
+      ),
       body: AgentApplyIntro(
         l10n: l10n,
-        onBack: () => Navigator.of(context).pop(),
         onApply: () => Navigator.of(context).push(
           MaterialPageRoute(
-            builder: (_) => AgentApplicationScreen(l10n: l10n),
+            builder: (_) => AgentApplicationScreen(
+                l10n: l10n,
+                myanmar: myanmar,
+                onLanguageChanged: onLanguageChanged),
           ),
         ),
       ),

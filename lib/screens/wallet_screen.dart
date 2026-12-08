@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../l10n.dart';
+import '../tp_app_bar.dart';
 import '../widgets.dart';
 
 /// Wallet: honest about what TrustPay does NOT have — there is no
@@ -11,17 +12,38 @@ import '../widgets.dart';
 class WalletScreen extends StatelessWidget {
   final L10n l10n;
 
-  const WalletScreen({required this.l10n, super.key});
+  /// Current language (true = Myanmar) — the shared AppBar's
+  /// toggle needs it, and the toggle calls this back.
+  final bool myanmar;
+  final ValueChanged<bool> onLanguageChanged;
+
+  const WalletScreen({
+    required this.l10n,
+    required this.myanmar,
+    required this.onLanguageChanged,
+    super.key,
+  });
 
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(title: Text(l10n('wallet'))),
+      // The shared top bar stays visible (TrustPay + language +
+      // bell, blue back arrow) — the old title-only AppBar made
+      // the bar disappear when this screen opened. The screen's
+      // own title is the header below.
+      appBar: TpAppBar(
+        l10n: l10n,
+        myanmar: myanmar,
+        onLanguageChanged: onLanguageChanged,
+      ),
       body: Center(
         child: ConstrainedBox(
           constraints: const BoxConstraints(maxWidth: 640),
           child: ListView(
             children: [
+              TpScreenHeader(
+                  icon: Icons.account_balance_wallet_outlined,
+                  title: l10n('wallet')),
               const SizedBox(height: 6),
               InfoCard(
                 title: l10n('walletNoBalance'),

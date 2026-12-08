@@ -222,7 +222,10 @@ class ProfileScreen extends StatelessWidget {
                 size: 18, color: TpColors.muted),
             onTap: () => Navigator.of(context).push(
               MaterialPageRoute(
-                builder: (_) => DashboardScreen(l10n: l10n),
+                builder: (_) => DashboardScreen(
+                    l10n: l10n,
+                    myanmar: l10n.my,
+                    onLanguageChanged: onLanguageChanged),
               ),
             ),
           ),
@@ -252,12 +255,22 @@ class ProfileScreen extends StatelessWidget {
       (
         Icons.rocket_launch,
         l10n('boostListing'),
-        () => _openScreen(context, BoostScreen(l10n: l10n)),
+        () => _openScreen(
+            context,
+            BoostScreen(
+                l10n: l10n,
+                myanmar: l10n.my,
+                onLanguageChanged: onLanguageChanged)),
       ),
       (
         Icons.account_balance_wallet,
         l10n('wallet'),
-        () => _openScreen(context, WalletScreen(l10n: l10n)),
+        () => _openScreen(
+            context,
+            WalletScreen(
+                l10n: l10n,
+                myanmar: l10n.my,
+                onLanguageChanged: onLanguageChanged)),
       ),
       (
         Icons.settings,
@@ -274,7 +287,12 @@ class ProfileScreen extends StatelessWidget {
       (
         Icons.help_outline,
         l10n('help'),
-        () => _openScreen(context, HelpScreen(l10n: l10n)),
+        () => _openScreen(
+            context,
+            HelpScreen(
+                l10n: l10n,
+                myanmar: l10n.my,
+                onLanguageChanged: onLanguageChanged)),
       ),
     ];
     return Card(
@@ -338,7 +356,10 @@ class ProfileScreen extends StatelessWidget {
               l10n('applyToBeAgent'),
               () => Navigator.of(context).push(
                 MaterialPageRoute(
-                  builder: (_) => AgentApplyIntroScreen(l10n: l10n),
+                  builder: (_) => AgentApplyIntroScreen(
+                      l10n: l10n,
+                      myanmar: l10n.my,
+                      onLanguageChanged: onLanguageChanged),
                 ),
               ),
             ),
@@ -351,7 +372,10 @@ class ProfileScreen extends StatelessWidget {
   void _openDashboard(BuildContext context) {
     Navigator.of(context).push(
       MaterialPageRoute(
-        builder: (_) => DashboardScreen(l10n: l10n),
+        builder: (_) => DashboardScreen(
+            l10n: l10n,
+            myanmar: l10n.my,
+            onLanguageChanged: onLanguageChanged),
       ),
     );
   }

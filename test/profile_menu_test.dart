@@ -13,6 +13,7 @@ import 'package:trustpay/screens/profile_screen.dart';
 import 'package:trustpay/screens/settings_screen.dart';
 import 'package:trustpay/screens/wallet_screen.dart';
 import 'package:trustpay/services/auth_service.dart';
+import 'package:trustpay/widgets.dart';
 
 /// Loads the real fonts (Roboto + Noto Sans Myanmar + MaterialIcons)
 /// from this VM so text measures like a real phone — the Ahem test
@@ -85,7 +86,9 @@ const _l10nMy = L10n(true);
 Widget _wrap(Widget child, {_FakeAuthService? auth}) {
   // MultiProvider with an empty providers list throws, so only
   // wrap when there is actually a provider to register.
-  final app = MaterialApp(home: Scaffold(body: child));
+  // The real app theme (incl. the Noto Sans Myanmar fallback)
+  // so Myanmar measures like on a phone.
+  final app = MaterialApp(theme: TpTheme.light(), home: Scaffold(body: child));
   if (auth == null) return app;
   return MultiProvider(
     providers: [
@@ -305,21 +308,21 @@ void main() {
 
     testWidgets('Help at 390px', (tester) async {
       for (final l10n in [_l10n, _l10nMy]) {
-        await _pump390(tester, _wrap(HelpScreen(l10n: l10n)));
+        await _pump390(tester, _wrap(HelpScreen(l10n: l10n, myanmar: l10n.my, onLanguageChanged: (_) {})));
         expect(tester.takeException(), isNull);
       }
     });
 
     testWidgets('Boost at 390px', (tester) async {
       for (final l10n in [_l10n, _l10nMy]) {
-        await _pump390(tester, _wrap(BoostScreen(l10n: l10n)));
+        await _pump390(tester, _wrap(BoostScreen(l10n: l10n, myanmar: l10n.my, onLanguageChanged: (_) {})));
         expect(tester.takeException(), isNull);
       }
     });
 
     testWidgets('Wallet at 390px', (tester) async {
       for (final l10n in [_l10n, _l10nMy]) {
-        await _pump390(tester, _wrap(WalletScreen(l10n: l10n)));
+        await _pump390(tester, _wrap(WalletScreen(l10n: l10n, myanmar: l10n.my, onLanguageChanged: (_) {})));
         expect(tester.takeException(), isNull);
       }
     });
@@ -336,6 +339,67 @@ void main() {
               auth: _FakeAuthService(signedIn: true, role: 'agent')));
       expect(tester.takeException(), isNull);
       expect(find.text(_l10nMy('agentDashboard')), findsOneWidget);
+    });
+  });
+
+  group('Polished screens at 390px — goldens (Myanmar)', () {
+    testWidgets('shared AppBar fits at 390px: back arrow, pill, bell',
+        (tester) async {
+      await _pump390(
+          tester, _wrap(HelpScreen(l10n: _l10nMy, myanmar: true, onLanguageChanged: (_) {})));
+      // The whole bar is on screen: blue back arrow at the left,
+      // language pill and bell at the right, nothing cut off.
+      expect(find.byType(BackButton), findsOneWidget);
+      expect(
+          tester.widget<BackButton>(find.byType(BackButton)).color,
+          TpColors.blue);
+      expect(find.text('မြန်မာ'), findsOneWidget);
+      final bell = tester.getRect(find.byIcon(Icons.notifications_outlined));
+      expect(bell.right, lessThanOrEqualTo(390));
+      expect(bell.left, greaterThan(0));
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('Settings (Myanmar)', (tester) async {
+      await _pump390(
+          tester,
+          _wrap(
+              SettingsScreen(
+                  l10n: _l10nMy,
+                  myanmar: true,
+                  onLanguageChanged: (_) {}),
+              auth: _FakeAuthService(signedIn: true)));
+      await expectLater(
+        find.byType(MaterialApp),
+        matchesGoldenFile('goldens/settings_my_390.png'),
+      );
+    });
+
+    testWidgets('Help (Myanmar)', (tester) async {
+      await _pump390(
+          tester, _wrap(HelpScreen(l10n: _l10nMy, myanmar: true, onLanguageChanged: (_) {})));
+      await expectLater(
+        find.byType(MaterialApp),
+        matchesGoldenFile('goldens/help_my_390.png'),
+      );
+    });
+
+    testWidgets('Boost (Myanmar)', (tester) async {
+      await _pump390(
+          tester, _wrap(BoostScreen(l10n: _l10nMy, myanmar: true, onLanguageChanged: (_) {})));
+      await expectLater(
+        find.byType(MaterialApp),
+        matchesGoldenFile('goldens/boost_my_390.png'),
+      );
+    });
+
+    testWidgets('Wallet (Myanmar)', (tester) async {
+      await _pump390(
+          tester, _wrap(WalletScreen(l10n: _l10nMy, myanmar: true, onLanguageChanged: (_) {})));
+      await expectLater(
+        find.byType(MaterialApp),
+        matchesGoldenFile('goldens/wallet_my_390.png'),
+      );
     });
   });
 }
