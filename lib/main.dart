@@ -101,6 +101,13 @@ class _TrustPayAppState extends State<TrustPayApp> {
       widget.languageStorage ?? createLanguageStorage();
   Order? _activeOrder;
   String? _activeOrderId;
+  // Bumps on every order landing: the EscrowScreen gets a fresh
+  // key, so a new order always starts a fresh chat screen (scroll
+  // at the top, fresh paid state) — even when the new order has
+  // identical content to the previous one, which didUpdateWidget
+  // alone could not detect. Tapping the Orders tab does not bump
+  // it, so the scroll position is kept across tab switches.
+  int _escrowNonce = 0;
   // Foreground-notification banner (see _onForegroundMessage):
   // the message being shown, with its resolved title/body.
   RemoteMessage? _bannerMessage;
@@ -179,34 +186,42 @@ class _TrustPayAppState extends State<TrustPayApp> {
     if (tab != null && tab != _index) setState(() => _index = tab);
   }
 
-  /// Marketplace order-card confirm: persist the order in
-  /// Firestore first (status 'pending_payment'), then open the
-  /// escrow chat with the returned order id. Degraded mode
-  /// (Firebase unavailable / offline / signed out): the Firestore
-  /// write fails and the escrow screen opens with the local order
-  /// and no order id instead — the chat then stays local-only.
-  Future<void> _openEscrow(Order order) async {
-    Order orderToShow = order;
-    String? orderId;
-    try {
-      final buyerId = _authService.currentUser?.uid;
-      if (buyerId != null) {
-        final withBuyer = order.copyWith(
-          buyerId: buyerId,
-          agentId: order.resolvedAgentId,
-        );
-        orderId = await _ordersService.createOrder(withBuyer);
-        orderToShow = withBuyer.copyWith(id: orderId);
-      }
-    } catch (e) {
-      debugPrint('TrustPay: createOrder failed, opening local escrow: $e');
-    }
-    if (!mounted) return;
+  /// Marketplace order-card confirm: land in the escrow chat
+  /// IMMEDIATELY with the local order, then persist the order in
+  /// Firestore in the background (status 'pending_payment') and
+  /// attach the returned id when it lands. The old code awaited
+  /// the Firestore write before switching tabs, so on a real phone
+  /// the user sat on the Marketplace with no feedback for the
+  /// network round-trip instead of landing straight in the chat.
+  /// Degraded mode (Firebase unavailable / offline / signed out):
+  /// the write fails or is skipped and the chat stays local-only.
+  void _openEscrow(Order order) {
     setState(() {
-      _activeOrder = orderToShow;
-      _activeOrderId = orderId;
+      _activeOrder = order;
+      _activeOrderId = null;
+      _escrowNonce++;
       _index = 2; // Orders tab = Chat & Escrow.
     });
+    unawaited(_persistOrder(order));
+  }
+
+  Future<void> _persistOrder(Order order) async {
+    try {
+      final buyerId = _authService.currentUser?.uid;
+      if (buyerId == null) return;
+      final withBuyer = order.copyWith(
+        buyerId: buyerId,
+        agentId: order.resolvedAgentId,
+      );
+      final orderId = await _ordersService.createOrder(withBuyer);
+      if (!mounted) return;
+      setState(() {
+        _activeOrder = withBuyer.copyWith(id: orderId);
+        _activeOrderId = orderId;
+      });
+    } catch (e) {
+      debugPrint('TrustPay: createOrder failed, staying on local escrow: $e');
+    }
   }
 
   @override
@@ -219,7 +234,11 @@ class _TrustPayAppState extends State<TrustPayApp> {
         myanmar: _myanmar,
         onLanguageChanged: _setLanguage,
       ),
-      EscrowScreen(l10n: l10n, order: _activeOrder, orderId: _activeOrderId),
+      EscrowScreen(
+          key: ValueKey('escrow-$_escrowNonce'),
+          l10n: l10n,
+          order: _activeOrder,
+          orderId: _activeOrderId),
       ProfileScreen(
         l10n: l10n,
         onOpenOrders: () => setState(() => _index = 2),

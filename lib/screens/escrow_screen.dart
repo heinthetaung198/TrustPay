@@ -52,8 +52,8 @@ class _EscrowScreenState extends State<EscrowScreen> {
   bool _paid = false;
   bool _notified = false;
   Timer? _notifyTimer;
-  final _amountController = TextEditingController();
   final _chatController = TextEditingController();
+  final _scrollController = ScrollController();
   final List<ChatMessage> _userMessages = [];
 
   /// Timeline step reached: 0 = order created, 1 = paid/sent,
@@ -71,12 +71,32 @@ class _EscrowScreenState extends State<EscrowScreen> {
   @override
   void didUpdateWidget(covariant EscrowScreen oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (oldWidget.orderId != widget.orderId ||
-        oldWidget.order?.listing.id != widget.order?.listing.id ||
+    // A new order (different listing / direction / amount) resets
+    // the chat and the paid state. The order id arriving later —
+    // the background persist finishing after the optimistic
+    // landing — does NOT reset anything: the trade is the same,
+    // only its Firestore id arrived. Typed messages and the paid
+    // state from the local-only window survive it.
+    if (oldWidget.order?.listing.id != widget.order?.listing.id ||
         oldWidget.order?.direction != widget.order?.direction ||
         oldWidget.order?.amount != widget.order?.amount ||
         oldWidget.order?.payMmk != widget.order?.payMmk) {
       _resetForOrder();
+    } else if (oldWidget.orderId == null &&
+        widget.orderId != null &&
+        _paid) {
+      // Paid while the order was still local-only: record it on
+      // the shared order now that the id exists. Best-effort —
+      // a failed write changes nothing on screen.
+      final orderId = widget.orderId!;
+      try {
+        final orders = context.read<OrdersService>();
+        unawaited(Future(() async {
+          try {
+            await orders.updateOrderStatus(orderId, 'paid');
+          } catch (_) {}
+        }));
+      } catch (_) {}
     }
   }
 
@@ -85,27 +105,33 @@ class _EscrowScreenState extends State<EscrowScreen> {
     _notified = false;
     _notifyTimer?.cancel();
     _userMessages.clear();
-    final order = _order;
-    // Buy: the amount field is the MMK pay; Sell: the foreign
-    // amount. The totals always come from the effective order
-    // below, so the card and this screen agree exactly.
-    _amountController.text = order == null
-        ? ''
-        : order.direction == 'buy'
-            ? formatMmk(order.payMmk ?? order.totalMmkValue)
-            : formatForeign(order.amount);
+    // A new order always lands at the top of the chat: the
+    // ListView keeps its scroll position across tab switches and
+    // orders (IndexedStack), so without this the user lands
+    // mid-screen — e.g. at the payment panel they scrolled to
+    // on the previous order — instead of in the chat.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (_scrollController.hasClients) _scrollController.jumpTo(0);
+    });
   }
 
   @override
   void dispose() {
     _notifyTimer?.cancel();
-    _amountController.dispose();
     _chatController.dispose();
+    _scrollController.dispose();
     super.dispose();
   }
 
+  /// The order's numbers are fixed at order creation — the
+  /// escrow card shows them read-only and never recomputes them
+  /// from typed input. All money below comes from the order's
+  /// own getters (exchange / fee / total), so the card, the chat
+  /// summary line and the order card agree exactly.
+
   /// MMK per 1 unit of foreign currency at the agent's SELL price
-  /// (what a buyer pays per unit).
+  /// (what a buyer pays per unit). Display-only: the range hint
+  /// under the locked amount.
   double get _buyUnitMmk {
     final order = _order!;
     return mmkPerUnit(order.listing.currency, order.listing.sellPrice);
@@ -118,54 +144,8 @@ class _EscrowScreenState extends State<EscrowScreen> {
   int get _maxPayMmk =>
       (_order!.listing.maxAmount * _buyUnitMmk * 1.01).floor();
 
-  /// Buy: the typed MMK pay, clamped to [min, max] MMK.
-  /// Sell: the typed foreign amount, clamped to [min, max].
-  int get _payMmk {
-    final order = _order!;
-    final text =
-        _amountController.text.replaceAll(RegExp(r'[, ]'), '').trim();
-    final parsed = int.tryParse(text) ?? double.tryParse(text)?.round();
-    if (parsed == null) return order.payMmk ?? order.totalMmkValue;
-    return parsed.clamp(_minPayMmk, _maxPayMmk);
-  }
-
-  double get _sellAmount {
-    final order = _order!;
-    final parsed = double.tryParse(
-        _amountController.text.replaceAll(',', '').trim());
-    if (parsed == null) return order.amount;
-    return parsed.clamp(
-        order.listing.minAmount, order.listing.maxAmount);
-  }
-
-  /// The order for the currently typed amount: Buy rebuilds from
-  /// the MMK pay, Sell from the foreign amount. All money shown
-  /// here comes from this order, so it matches the order card
-  /// exactly (pay, fee, receive).
-  Order get _effectiveOrder {
-    final o = _order!;
-    if (o.direction == 'buy') {
-      final pay = _payMmk;
-      final exchange = (pay / 1.01).round();
-      return Order(
-        listing: o.listing,
-        direction: 'buy',
-        amount: exchange / o.unitMmk,
-        payMmk: pay,
-      );
-    }
-    return Order(
-      listing: o.listing,
-      direction: 'sell',
-      amount: _sellAmount,
-    );
-  }
-
-  int _feeMmk() => _effectiveOrder.feeMmkValue;
-  int _totalMmk() => _effectiveOrder.totalMmkValue;
-
   String _summaryLine(CurrencyRate rate) {
-    final order = _effectiveOrder;
+    final order = _order!;
     final l10n = widget.l10n;
     final dir = order.direction == 'buy' ? l10n('buy') : l10n('sell');
     // Buy shows the foreign the user receives; Sell the foreign
@@ -317,6 +297,7 @@ class _EscrowScreenState extends State<EscrowScreen> {
     if (rate == null) return _emptyState();
     final l10n = widget.l10n;
     return ListView(
+      controller: _scrollController,
       children: [
         _orderHeader(order, rate, l10n),
         _chatSection(order, rate, l10n),
@@ -670,12 +651,29 @@ class _EscrowScreenState extends State<EscrowScreen> {
     );
   }
 
+  /// The escrow card: the order's numbers are LOCKED — the amount
+  /// is read-only text, fixed at order creation (no editable
+  /// field). Below the rate it shows the money flow role by role:
+  /// what You give and get, what the Agent sends and gets, and
+  /// Admin Gary's 1% fee. The fee always goes to Admin Gary; the
+  /// agent always transacts at the gross exchange amount.
+  ///   Buy:  You pay total MMK → get foreign. Agent sends foreign
+  ///         → gets exchange MMK. Admin: fee MMK (1%).
+  ///   Sell: You send foreign → get net MMK. Agent sends exchange
+  ///         MMK → gets foreign. Admin: fee MMK (1%).
+  /// The escrow card: the order's numbers are LOCKED — the amount
+  /// is read-only text, fixed at order creation (no editable
+  /// field). Fee and total come from the order's fixed values,
+  /// never recomputed from typed input. Layout, rows and content
+  /// are otherwise exactly as before.
   Widget _escrowCard(Order order, CurrencyRate rate, L10n l10n) {
     final listing = order.listing;
     final isBuy = order.direction == 'buy';
-    // Money always comes from the effective order (typed amount),
-    // so this card matches the order card exactly.
-    final effective = _effectiveOrder;
+    // All money is the order's fixed values — locked at order
+    // creation, never recomputed from typed input.
+    final exchange = order.exchangeMmk;
+    final fee = order.feeMmkValue;
+    final total = order.totalMmkValue;
     return Card(
       margin: const EdgeInsets.fromLTRB(16, 8, 16, 4),
       elevation: 0,
@@ -713,36 +711,14 @@ class _EscrowScreenState extends State<EscrowScreen> {
                         color: TpColors.muted,
                         height: kMyLineHeight)),
                 const Spacer(),
-                SizedBox(
-                  width: 140,
-                  child: TextField(
-                    key: const ValueKey('escrowAmountField'),
-                    controller: _amountController,
-                    keyboardType: isBuy
-                        ? TextInputType.number
-                        : const TextInputType.numberWithOptions(
-                            decimal: true),
-                    inputFormatters: [ThousandsSeparatorFormatter()],
-                    textAlign: TextAlign.end,
-                    style: const TextStyle(
-                        fontSize: 13.5, fontWeight: FontWeight.w700),
-                    decoration: InputDecoration(
-                      isDense: true,
-                      contentPadding: const EdgeInsets.symmetric(
-                          horizontal: 8, vertical: 6),
-                      suffixText: isBuy ? 'MMK' : listing.currency,
-                      border: const OutlineInputBorder(),
-                    ),
-                    onChanged: (_) => setState(() {}),
-                    onEditingComplete: () {
-                      // Rewrite the field to the clamped amount.
-                      setState(() {
-                        _amountController.text = isBuy
-                            ? formatMmk(_payMmk)
-                            : formatForeign(_sellAmount);
-                      });
-                    },
-                  ),
+                // Locked: the amount is read-only text — the
+                // order's fixed amount, not an editable field.
+                Text(
+                  isBuy
+                      ? '${formatMmk(total)} MMK'
+                      : '${formatForeign(order.amount)} ${listing.currency}',
+                  style: const TextStyle(
+                      fontSize: 13.5, fontWeight: FontWeight.w700),
                 ),
               ],
             ),
@@ -759,23 +735,23 @@ class _EscrowScreenState extends State<EscrowScreen> {
                   height: kMyLineHeight),
             ),
             const SizedBox(height: 6),
-            _moneyRow(l10n('fee'), '1%', '${formatMmk(_feeMmk())} MMK'),
+            _moneyRow(l10n('fee'), '1%', '${formatMmk(fee)} MMK'),
             if (isBuy)
               _moneyRow(
                 l10n('youReceive'),
-                '≈ ${formatMmk(effective.exchangeMmk)} MMK',
-                '${formatForeign(effective.receiveForeign)} '
+                '≈ ${formatMmk(exchange)} MMK',
+                '${formatForeign(order.receiveForeign)} '
                 '${listing.currency}',
               ),
             const Divider(height: 16),
             _moneyRow(
               // Sell: the net total is what the user RECEIVES, so
-              // it is labelled as such (the old "စုစုပေါင်း" sat
-              // under the gross and read like the payout). Buy
+              // it is labelled as such (the old "သင် ရရှိမည်" label showed
+              // this pre-fee amount and looked like the payout). Buy
               // keeps "စုစုပေါင်း" — that total is what they pay.
               isBuy ? l10n('total') : l10n('totalYouWillReceive'),
               isBuy ? l10n('payTo') : l10n('receiveViaKpay'),
-              '${formatMmk(_totalMmk())} MMK',
+              '${formatMmk(total)} MMK',
               bold: true,
             ),
             const SizedBox(height: 12),
