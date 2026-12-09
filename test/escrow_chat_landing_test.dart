@@ -9,17 +9,26 @@ import 'package:trustpay/l10n.dart';
 import 'package:trustpay/main.dart';
 import 'package:trustpay/rates_store.dart';
 import 'package:trustpay/screens/escrow_screen.dart';
+import 'package:trustpay/services/chat_service.dart';
 import 'package:trustpay/services/listings_store.dart';
 import 'package:trustpay/services/orders_service.dart';
 
-/// Regression tests for Gary's report (2026-12-09): after
-/// confirming an order on the Marketplace, the app must land the
-/// user directly IN the escrow chat — the chat messages AND the
-/// message input immediately visible without scrolling, at 390px
-/// phone width — and the escrow card's numbers are locked to the
-/// order's fixed values (no editable amount field).
+/// Regression tests for Gary's reports (2026-12-09):
+///  (a) after confirming an order on the Marketplace, the app must
+///      land the user directly IN the escrow chat — the chat
+///      messages AND the message input immediately visible without
+///      scrolling, at 390px phone width — and the escrow card's
+///      numbers are locked to the order's fixed values (no editable
+///      amount field).
+///  (b) the EscrowScreen is a Column, not one long ListView: the
+///      escrow card sits fixed on top, the chat below it, and the
+///      messages area is a bounded scroll region with the input
+///      pinned at the bottom — many messages must scroll inside
+///      that area while the card and the input stay put, and the
+///      page must not grow taller. The step-by-step timeline is
+///      gone (Gary had it removed).
 ///
-/// Two real causes were found (the fresh landing already showed
+/// Landing causes fixed earlier (the fresh landing already showed
 /// the input — input rect y 367-415 at 390x844):
 ///  (a) _openEscrow awaited the Firestore createOrder before
 ///      switching tabs, so the user sat on the Marketplace with
@@ -69,6 +78,29 @@ class _FakeOrdersService implements OrdersService {
   }
 }
 
+/// Chat history with FIXED timestamps: user-sent messages carry
+/// the real wall-clock time, which makes any golden containing
+/// them flaky across minutes — these 25 agent messages all read
+/// '10:03', so the many-messages goldens are deterministic.
+class _FixedChatService extends ChatService {
+  @override
+  Stream<List<ChatMessage>> watchMessages(String orderId) =>
+      Stream.value([
+        for (var i = 0; i < 25; i++)
+          ChatMessage('message $i', false, '10:03',
+              senderId: 'test-agent',
+              senderRole: 'agent',
+              senderName: 'Test Agent'),
+      ]);
+
+  @override
+  Future<void> sendMessage(String orderId,
+      {required String senderId,
+      required String senderRole,
+      required String senderName,
+      required String text}) async {}
+}
+
 void main() {
   setUpAll(() async {
     await _loadFonts();
@@ -80,6 +112,72 @@ void main() {
     tester.view.devicePixelRatio = 1.0;
     addTearDown(tester.view.resetPhysicalSize);
     await tester.pumpWidget(TrustPayApp(initialMyanmar: myanmar));
+    await tester.pumpAndSettle();
+  }
+
+  /// Pump an EscrowScreen directly (local-only chat, no order id):
+  /// fast and deterministic for message-list behaviour.
+  Widget wrapEscrow(EscrowScreen screen,
+          {bool myanmar = false, ChatService? chat}) =>
+      MultiProvider(
+        providers: [
+          ChangeNotifierProvider<RatesStore>(
+              create: (_) => RatesStore()),
+          Provider<OrdersService>.value(value: _FakeOrdersService()),
+          if (chat != null) Provider<ChatService>.value(value: chat),
+        ],
+        child: MaterialApp(
+            debugShowCheckedModeBanner: false,
+            home: Scaffold(
+                body: screen)),
+      );
+
+  Order testOrder({String direction = 'buy', double amount = 10}) {
+    final listing = Listing(
+      id: 'test-listing-usd',
+      agentId: 'test-agent',
+      agentName: 'Test Agent',
+      currency: 'USD',
+      sellPrice: 5359,
+      buyPrice: 5253,
+      minAmount: 10,
+      maxAmount: 1000,
+      createdAt: DateTime.now(),
+    );
+    return Order(
+        listing: listing,
+        direction: direction,
+        amount: amount,
+        payMmk: 54126);
+  }
+
+  Future<void> pumpEscrowDirect(WidgetTester tester,
+      {bool myanmar = false, Order? order}) async {
+    tester.view.physicalSize = const Size(390, 844);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.resetPhysicalSize);
+    await tester.pumpWidget(wrapEscrow(
+        EscrowScreen(
+            l10n: L10n(myanmar), order: order ?? testOrder()),
+        myanmar: myanmar));
+    await tester.pumpAndSettle();
+  }
+
+  /// Pump an EscrowScreen with 25 pre-loaded agent messages at
+  /// fixed times (see _FixedChatService): deterministic layout
+  /// for the many-messages scroll tests and goldens.
+  Future<void> pumpEscrowWithFixedMessages(WidgetTester tester,
+      {bool myanmar = false}) async {
+    tester.view.physicalSize = const Size(390, 844);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.resetPhysicalSize);
+    await tester.pumpWidget(wrapEscrow(
+        EscrowScreen(
+            l10n: L10n(myanmar),
+            order: testOrder(),
+            orderId: 'order1'),
+        myanmar: myanmar,
+        chat: _FixedChatService()));
     await tester.pumpAndSettle();
   }
 
@@ -112,6 +210,18 @@ void main() {
     await tester.pumpAndSettle();
   }
 
+  /// Send [n] messages through the chat input (local-only chat,
+  /// so each send is a synchronous setState).
+  Future<void> sendMessages(WidgetTester tester, int n, String hint) async {
+    final input = find.widgetWithText(TextField, hint);
+    for (var i = 0; i < n; i++) {
+      await tester.enterText(input, 'message $i');
+      await tester.tap(find.byIcon(Icons.send));
+      await tester.pump();
+    }
+    await tester.pumpAndSettle();
+  }
+
   /// The chat input must be fully on screen without scrolling.
   void expectInputOnScreen(WidgetTester tester, String hint) {
     final input = find.widgetWithText(TextField, hint);
@@ -122,6 +232,16 @@ void main() {
         reason: 'chat input bottom ${rect.bottom} is below the 844px '
             'fold — user must scroll to reach the chat input');
   }
+
+  /// The messages ListView inside the EscrowScreen (the only
+  /// scrollable part of the screen).
+  Finder messagesList() => find.descendant(
+      of: find.byType(EscrowScreen), matching: find.byType(ListView));
+
+  /// The Scrollable of the messages list (for scroll positions
+  /// and scrollUntilVisible).
+  Finder messagesScrollable() => find.descendant(
+      of: messagesList(), matching: find.byType(Scrollable));
 
   testWidgets('chat input visible right after confirming a Buy order',
       (tester) async {
@@ -151,25 +271,35 @@ void main() {
   });
 
   testWidgets(
-      'second order lands at the chat top even after scrolling down',
+      'second order lands with chat visible even after scrolling messages',
       (tester) async {
     await pumpApp(tester);
     await seedTestListing(tester, marketplaceLabel: 'Marketplace');
     await confirmBuy(tester);
     expectInputOnScreen(tester, 'Type a message…');
 
-    // The user scrolls down to the payment panel to pay (as a
-    // real user must — the escrow card sits below the chat).
-    await tester.drag(find.byType(ListView), const Offset(0, -400));
+    // Fill the messages area so it scrolls, then scroll it:
+    // the card above and the input below must stay put.
+    await sendMessages(tester, 15, 'Type a message…');
+    final cardBefore = tester.getRect(find.text('Escrow Order'));
+    final inputBefore =
+        tester.getRect(find.widgetWithText(TextField, 'Type a message…'));
+    await tester.drag(messagesList(), const Offset(0, 300));
     await tester.pumpAndSettle();
+    expect(tester.getRect(find.text('Escrow Order')), cardBefore);
+    expect(
+        tester.getRect(find.widgetWithText(TextField, 'Type a message…')),
+        inputBefore);
 
     // Back to Marketplace, place ANOTHER order with identical
-    // content: the landing must still be at the chat top, not
-    // at the retained scroll offset.
+    // content: the landing must still show the chat (fresh
+    // screen — the previous order's messages are gone) with
+    // the input on screen.
     await tester.tap(find.text('Marketplace'));
     await tester.pumpAndSettle();
     await confirmBuy(tester);
 
+    expect(find.text('message 0'), findsNothing);
     final titleRect = tester.getRect(find.text('Chat & Escrow'));
     expect(titleRect.top, greaterThanOrEqualTo(0),
         reason: 'chat title is scrolled off the top after a repeat '
@@ -202,68 +332,30 @@ void main() {
     );
   });
 
-  testWidgets('order id arriving later does not reset chat or paid state',
+  testWidgets('order id arriving later does not reset the chat',
       (tester) async {
-    final orders = _FakeOrdersService();
-    final listing = Listing(
-      id: 'test-listing-usd',
-      agentId: 'test-agent',
-      agentName: 'Test Agent',
-      currency: 'USD',
-      sellPrice: 5359,
-      buyPrice: 5253,
-      minAmount: 10,
-      maxAmount: 1000,
-      createdAt: DateTime.now(),
-    );
-    final order =
-        Order(listing: listing, direction: 'buy', amount: 10, payMmk: 54126);
-    Widget wrap(EscrowScreen screen) => MultiProvider(
-          providers: [
-            ChangeNotifierProvider<RatesStore>(
-                create: (_) => RatesStore()),
-            Provider<OrdersService>.value(value: orders),
-          ],
-          child: MaterialApp(home: Scaffold(body: screen)),
-        );
-
+    final order = testOrder();
     tester.view.physicalSize = const Size(390, 844);
     tester.view.devicePixelRatio = 1.0;
     addTearDown(tester.view.resetPhysicalSize);
-    await tester.pumpWidget(wrap(
+    await tester.pumpWidget(wrapEscrow(
         EscrowScreen(l10n: const L10n(false), order: order)));
     await tester.pumpAndSettle();
 
-    // Type a message and pay while still local-only (no id yet).
+    // Type a message while still local-only (no id yet).
     await tester.enterText(
         find.widgetWithText(TextField, 'Type a message…'), 'hello agent');
     await tester.tap(find.byIcon(Icons.send));
     await tester.pumpAndSettle();
     expect(find.text('hello agent'), findsOneWidget);
-    await tester.tap(find.text('Pay to Escrow'));
-    await tester.pumpAndSettle();
-    // The Pay button itself (not the timeline step, which shares
-    // the label) now shows the paid state.
-    expect(
-        find.descendant(
-            of: find.byType(ElevatedButton),
-            matching: find.text('Escrow confirmed')),
-        findsOneWidget);
 
     // The background persist finishes: same order, now with an id.
-    await tester.pumpWidget(wrap(EscrowScreen(
+    await tester.pumpWidget(wrapEscrow(EscrowScreen(
         l10n: const L10n(false), order: order, orderId: 'order1')));
     await tester.pumpAndSettle();
 
-    // Nothing reset: the typed message and the paid state survive,
-    // and the payment was recorded on the shared order.
+    // Nothing reset: the typed message survives the id arriving.
     expect(find.text('hello agent'), findsOneWidget);
-    expect(
-        find.descendant(
-            of: find.byType(ElevatedButton),
-            matching: find.text('Escrow confirmed')),
-        findsOneWidget);
-    expect(orders.paidIds, ['order1']);
   });
 
   testWidgets('escrow card (Buy) locks the amount: read-only fixed numbers',
@@ -272,20 +364,24 @@ void main() {
     await seedTestListing(tester, marketplaceLabel: 'Marketplace');
     await confirmBuy(tester);
 
-    // The escrow card sits below the chat but inside the
-    // ListView's cache extent, so its rows are built without
-    // scrolling. No editable amount field anywhere on the screen
-    // — the only TextField left is the chat input.
+    // The escrow card sits fixed on top and the only TextField
+    // on the screen is the chat input — no editable amount
+    // field anywhere.
     expect(find.byKey(const ValueKey('escrowAmountField')), findsNothing);
     expect(find.byType(TextField), findsOneWidget);
 
     // Fixed numbers: pay 54,126 (amount row + total row),
-    // fee 536, receive 10 USD, range hint kept.
+    // fee 536, receive 10 USD. No Pay button and no min/max
+    // range hint anywhere on the card (Gary had both removed).
     expect(find.text('54,126 MMK'), findsWidgets);
     expect(find.text('536 MMK'), findsOneWidget);
     expect(find.text('10 USD'), findsOneWidget);
-    expect(find.textContaining('Min 54,126 MMK'), findsOneWidget);
-    expect(find.text('Pay to Escrow'), findsOneWidget);
+    expect(find.text('Pay to Escrow'), findsNothing);
+    expect(find.textContaining('Min 54,126 MMK'), findsNothing);
+
+    // No timeline anywhere on the screen (Gary had it removed).
+    expect(find.text('Order created'), findsNothing);
+    expect(find.text('Completed'), findsNothing);
   });
 
   testWidgets('escrow card (Sell) locks the amount: read-only fixed numbers',
@@ -309,12 +405,153 @@ void main() {
     expect(find.byType(TextField), findsOneWidget);
 
     // Fixed numbers: sell 1,000 USD, fee 52,530, net 5,200,470
-    // MMK received; the range hint is kept. (The gross exchange
-    // value is not a row on the Sell card — only the net total.)
+    // MMK received. (The gross exchange value is not a row on
+    // the Sell card — only the net total.) No Send button and
+    // no min/max range hint anywhere on the card (Gary had
+    // both removed).
     expect(find.text('1,000 USD'), findsOneWidget);
     expect(find.text('52,530 MMK'), findsOneWidget);
     expect(find.text('5,200,470 MMK'), findsOneWidget);
-    expect(find.textContaining('10 – 1,000 USD'), findsOneWidget);
-    expect(find.text('Send to Escrow'), findsOneWidget);
+    expect(find.text('Send to Escrow'), findsNothing);
+    expect(find.textContaining('10 – 1,000 USD'), findsNothing);
+
+    // No timeline anywhere on the screen.
+    expect(find.text('Order created'), findsNothing);
+    expect(find.text('Completed'), findsNothing);
+  });
+
+  testWidgets('reordered screen: escrow card on top, chat below (golden)',
+      (tester) async {
+    await pumpApp(tester);
+    await seedTestListing(tester, marketplaceLabel: 'Marketplace');
+    await confirmBuy(tester);
+
+    // Card on top, chat below it, input pinned at the bottom —
+    // no scrolling needed to see the whole order.
+    final cardRect = tester.getRect(find.text('Escrow Order'));
+    final chatRect = tester.getRect(find.text('Chat & Escrow'));
+    final inputRect =
+        tester.getRect(find.widgetWithText(TextField, 'Type a message…'));
+    expect(cardRect.top, lessThan(chatRect.top),
+        reason: 'escrow card must sit above the chat, not below it');
+    expect(inputRect.bottom, lessThanOrEqualTo(844));
+    await expectLater(
+      find.byType(MaterialApp),
+      matchesGoldenFile('goldens/escrow_reordered_390.png'),
+    );
+  });
+
+  testWidgets(
+      'reordered screen: escrow card on top, chat below, Myanmar (golden)',
+      (tester) async {
+    await pumpApp(tester, myanmar: true);
+    await seedTestListing(tester, marketplaceLabel: 'ဈေးကွက်');
+    await tester.tap(find.text('Test Agent'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('ဝယ် USD'));
+    await tester.pumpAndSettle();
+
+    final cardRect = tester.getRect(find.text('Escrow အော်ဒါ'));
+    final chatRect = tester.getRect(find.text('ချက်နှင့် Escrow'));
+    final inputRect =
+        tester.getRect(find.widgetWithText(TextField, 'စာရိုက်ပါ…'));
+    expect(cardRect.top, lessThan(chatRect.top),
+        reason: 'escrow card must sit above the chat, not below it');
+    expect(inputRect.bottom, lessThanOrEqualTo(844));
+    await expectLater(
+      find.byType(MaterialApp),
+      matchesGoldenFile('goldens/escrow_reordered_my_390.png'),
+    );
+  });
+
+  testWidgets(
+      'many messages scroll inside the messages area; card and input stay put',
+      (tester) async {
+    // Messages are pre-loaded at fixed times (see
+    // _FixedChatService): the golden is deterministic.
+    await pumpEscrowWithFixedMessages(tester);
+
+    // The messages list is scrollable now: its content exceeds
+    // the bounded area. The card is on top and the input is
+    // pinned at the bottom.
+    final listState =
+        tester.state<ScrollableState>(messagesScrollable());
+    expect(listState.position.maxScrollExtent, greaterThan(0));
+
+    // Auto-scroll put the latest message at the bottom, so the
+    // oldest (the order summary) is scrolled out of the list.
+    expect(find.textContaining('Order summary'), findsNothing);
+    final cardBefore = tester.getRect(find.text('Escrow Order'));
+    final inputBefore =
+        tester.getRect(find.widgetWithText(TextField, 'Type a message…'));
+
+    // Scroll the messages area back up to the oldest message:
+    // the card and the input must not move a pixel.
+    // Negative delta: scroll toward the start (oldest message).
+    await tester.scrollUntilVisible(
+      find.textContaining('Order summary'),
+      -300,
+      scrollable: messagesScrollable(),
+    );
+    await tester.pumpAndSettle();
+    expect(tester.getRect(find.text('Escrow Order')), cardBefore);
+    expect(
+        tester.getRect(find.widgetWithText(TextField, 'Type a message…')),
+        inputBefore);
+    expect(find.textContaining('Order summary'), findsOneWidget);
+
+    // Back to the bottom: latest message visible above the input.
+    await tester.scrollUntilVisible(
+      find.text('message 24'),
+      300,
+      scrollable: messagesScrollable(),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('message 24'), findsOneWidget);
+    expectInputOnScreen(tester, 'Type a message…');
+    await expectLater(
+      find.byType(MaterialApp),
+      matchesGoldenFile('goldens/escrow_chat_many_messages_390.png'),
+    );
+  });
+
+  testWidgets(
+      'many messages scroll inside the messages area; card and input stay put, Myanmar',
+      (tester) async {
+    await pumpEscrowWithFixedMessages(tester, myanmar: true);
+
+    final listState =
+        tester.state<ScrollableState>(messagesScrollable());
+    expect(listState.position.maxScrollExtent, greaterThan(0));
+    expect(find.textContaining('အော်ဒါအကျဉ်းချုပ်'), findsNothing);
+    final cardBefore = tester.getRect(find.text('Escrow အော်ဒါ'));
+    final inputBefore =
+        tester.getRect(find.widgetWithText(TextField, 'စာရိုက်ပါ…'));
+
+    // Negative delta: scroll toward the start (oldest message).
+    await tester.scrollUntilVisible(
+      find.textContaining('အော်ဒါအကျဉ်းချုပ်'),
+      -300,
+      scrollable: messagesScrollable(),
+    );
+    await tester.pumpAndSettle();
+    expect(tester.getRect(find.text('Escrow အော်ဒါ')), cardBefore);
+    expect(
+        tester.getRect(find.widgetWithText(TextField, 'စာရိုက်ပါ…')),
+        inputBefore);
+    expect(find.textContaining('အော်ဒါအကျဉ်းချုပ်'), findsOneWidget);
+
+    await tester.scrollUntilVisible(
+      find.text('message 24'),
+      300,
+      scrollable: messagesScrollable(),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('message 24'), findsOneWidget);
+    expectInputOnScreen(tester, 'စာရိုက်ပါ…');
+    await expectLater(
+      find.byType(MaterialApp),
+      matchesGoldenFile('goldens/escrow_chat_many_messages_my_390.png'),
+    );
   });
 }

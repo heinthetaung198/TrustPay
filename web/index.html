@@ -31,8 +31,59 @@
 
   <title>TrustPay</title>
   <link rel="manifest" href="manifest.json">
+
+  <style>
+    /* TrustPay loading screen: shown while Flutter Web downloads
+       and initialises, so the first open is branded instead of a
+       blank white screen. Removed on the flutter-first-frame
+       event (or after 30s as a fallback, so the loader can never
+       get stuck if the frame event is missed). */
+    #loading {
+      position: fixed;
+      inset: 0;
+      z-index: 9999;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 20px;
+      background: #FFFFFF;
+    }
+    #loading .wordmark {
+      font-family: -apple-system, "Segoe UI", Roboto, Arial, sans-serif;
+      font-size: 32px;
+      font-weight: 800;
+      letter-spacing: 0.5px;
+      color: #1565D8;
+    }
+    #loading .spinner {
+      width: 36px;
+      height: 36px;
+      border: 4px solid #E8F0FE;
+      border-top-color: #1565D8;
+      border-radius: 50%;
+      animation: tp-spin 1s linear infinite;
+    }
+    @keyframes tp-spin {
+      to { transform: rotate(360deg); }
+    }
+  </style>
+  <script>
+    window.addEventListener('flutter-first-frame', function () {
+      var el = document.getElementById('loading');
+      if (el) el.remove();
+    });
+    setTimeout(function () {
+      var el = document.getElementById('loading');
+      if (el) el.remove();
+    }, 30000);
+  </script>
 </head>
 <body>
+  <div id="loading">
+    <div class="wordmark">TrustPay</div>
+    <div class="spinner"></div>
+  </div>
   <script src="flutter_bootstrap.js" async></script>
 </body>
 </html>

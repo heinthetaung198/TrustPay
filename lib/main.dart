@@ -102,11 +102,12 @@ class _TrustPayAppState extends State<TrustPayApp> {
   Order? _activeOrder;
   String? _activeOrderId;
   // Bumps on every order landing: the EscrowScreen gets a fresh
-  // key, so a new order always starts a fresh chat screen (scroll
-  // at the top, fresh paid state) — even when the new order has
-  // identical content to the previous one, which didUpdateWidget
-  // alone could not detect. Tapping the Orders tab does not bump
-  // it, so the scroll position is kept across tab switches.
+  // key, so a new order always starts a fresh chat screen
+  // (messages at the latest, input visible) — even when the new
+  // order has identical content to the previous one, which
+  // didUpdateWidget alone could not detect. Tapping the Orders
+  // tab does not bump it, so the scroll position is kept across
+  // tab switches.
   int _escrowNonce = 0;
   // Foreground-notification banner (see _onForegroundMessage):
   // the message being shown, with its resolved title/body.

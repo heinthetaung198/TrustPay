@@ -10,7 +10,6 @@ import '../rates_store.dart';
 import '../services/auth_service.dart';
 import '../services/chat_service.dart';
 import '../services/fcm_service.dart';
-import '../services/orders_service.dart';
 import '../widgets.dart';
 
 /// Orders tab: Chat + Escrow for the order confirmed on the
@@ -49,16 +48,16 @@ class EscrowScreen extends StatefulWidget {
 }
 
 class _EscrowScreenState extends State<EscrowScreen> {
-  bool _paid = false;
   bool _notified = false;
   Timer? _notifyTimer;
   final _chatController = TextEditingController();
   final _scrollController = ScrollController();
   final List<ChatMessage> _userMessages = [];
 
-  /// Timeline step reached: 0 = order created, 1 = paid/sent,
-  /// 2 = escrow confirmed, 3 = agent sent, 4 = completed.
-  int get _step => _paid ? 2 : 0;
+  /// Messages already shown: when the count grows (a new message
+  /// arrived), the messages list auto-scrolls to the bottom so
+  /// the latest message is visible above the pinned input.
+  int _lastMessageCount = 0;
 
   Order? get _order => widget.order;
 
@@ -72,47 +71,38 @@ class _EscrowScreenState extends State<EscrowScreen> {
   void didUpdateWidget(covariant EscrowScreen oldWidget) {
     super.didUpdateWidget(oldWidget);
     // A new order (different listing / direction / amount) resets
-    // the chat and the paid state. The order id arriving later —
-    // the background persist finishing after the optimistic
-    // landing — does NOT reset anything: the trade is the same,
-    // only its Firestore id arrived. Typed messages and the paid
-    // state from the local-only window survive it.
+    // the chat. The order id arriving later — the background
+    // persist finishing after the optimistic landing — does NOT
+    // reset anything: the trade is the same, only its Firestore
+    // id arrived. Typed messages from the local-only window
+    // survive it.
     if (oldWidget.order?.listing.id != widget.order?.listing.id ||
         oldWidget.order?.direction != widget.order?.direction ||
         oldWidget.order?.amount != widget.order?.amount ||
         oldWidget.order?.payMmk != widget.order?.payMmk) {
       _resetForOrder();
-    } else if (oldWidget.orderId == null &&
-        widget.orderId != null &&
-        _paid) {
-      // Paid while the order was still local-only: record it on
-      // the shared order now that the id exists. Best-effort —
-      // a failed write changes nothing on screen.
-      final orderId = widget.orderId!;
-      try {
-        final orders = context.read<OrdersService>();
-        unawaited(Future(() async {
-          try {
-            await orders.updateOrderStatus(orderId, 'paid');
-          } catch (_) {}
-        }));
-      } catch (_) {}
     }
   }
 
   void _resetForOrder() {
-    _paid = false;
     _notified = false;
     _notifyTimer?.cancel();
     _userMessages.clear();
-    // A new order always lands at the top of the chat: the
-    // ListView keeps its scroll position across tab switches and
-    // orders (IndexedStack), so without this the user lands
-    // mid-screen — e.g. at the payment panel they scrolled to
-    // on the previous order — instead of in the chat.
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (_scrollController.hasClients) _scrollController.jumpTo(0);
-    });
+    _lastMessageCount = 0;
+    // A new order always lands with the latest messages visible:
+    // the messages list is a bounded scroll region (the escrow
+    // card fixed above it, the input pinned below), so reset
+    // means jumping to the bottom, not the top.
+    WidgetsBinding.instance.addPostFrameCallback((_) => _scrollToBottom());
+  }
+
+  /// Jump the messages list to the latest message (bottom).
+  /// No-op when the list is not laid out yet or its content
+  /// fits without scrolling.
+  void _scrollToBottom() {
+    if (!_scrollController.hasClients) return;
+    final max = _scrollController.position.maxScrollExtent;
+    if (_scrollController.offset != max) _scrollController.jumpTo(max);
   }
 
   @override
@@ -128,21 +118,6 @@ class _EscrowScreenState extends State<EscrowScreen> {
   /// from typed input. All money below comes from the order's
   /// own getters (exchange / fee / total), so the card, the chat
   /// summary line and the order card agree exactly.
-
-  /// MMK per 1 unit of foreign currency at the agent's SELL price
-  /// (what a buyer pays per unit). Display-only: the range hint
-  /// under the locked amount.
-  double get _buyUnitMmk {
-    final order = _order!;
-    return mmkPerUnit(order.listing.currency, order.listing.sellPrice);
-  }
-
-  /// Buy pay range in MMK, converted from the listing's foreign
-  /// min/max (same conversion as the order card).
-  int get _minPayMmk =>
-      (_order!.listing.minAmount * _buyUnitMmk * 1.01).ceil();
-  int get _maxPayMmk =>
-      (_order!.listing.maxAmount * _buyUnitMmk * 1.01).floor();
 
   String _summaryLine(CurrencyRate rate) {
     final order = _order!;
@@ -296,14 +271,16 @@ class _EscrowScreenState extends State<EscrowScreen> {
         context.watch<RatesStore>().rateFor(order.listing.currency);
     if (rate == null) return _emptyState();
     final l10n = widget.l10n;
-    return ListView(
-      controller: _scrollController,
+    // Escrow card fixed on top, chat below it: the messages area
+    // is a bounded scroll region and the input is pinned at the
+    // bottom, so the page never grows taller as messages arrive.
+    // (No order header: the escrow card carries the order info
+    // — rate / amount / fee / total — and the agent name is in
+    // the chat participant chips below.)
+    return Column(
       children: [
-        _orderHeader(order, rate, l10n),
-        _chatSection(order, rate, l10n),
         _escrowCard(order, rate, l10n),
-        _timeline(order, l10n),
-        const SizedBox(height: 24),
+        Expanded(child: _chatSection(order, rate, l10n)),
       ],
     );
   }
@@ -348,69 +325,6 @@ class _EscrowScreenState extends State<EscrowScreen> {
       ),
     );
   }
-
-  Widget _orderHeader(Order order, CurrencyRate rate, L10n l10n) {
-    final listing = order.listing;
-    final isBuy = order.direction == 'buy';
-    return Card(
-      margin: const EdgeInsets.fromLTRB(16, 12, 16, 4),
-      elevation: 0,
-      color: TpColors.card,
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(12),
-        side: const BorderSide(color: TpColors.border),
-      ),
-      child: Padding(
-        padding: const EdgeInsets.all(12),
-        child: Row(
-          children: [
-            CurrencyChip(listing.currency),
-            const SizedBox(width: 10),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Row(
-                    children: [
-                      Flexible(
-                        child: Text(
-                          listing.agentName,
-                          overflow: TextOverflow.ellipsis,
-                          style: const TextStyle(
-                              fontSize: 14,
-                              fontWeight: FontWeight.w700,
-                              height: kMyLineHeight),
-                        ),
-                      ),
-                      const SizedBox(width: 6),
-                      NewBadge(l10n),
-                    ],
-                  ),
-                  const SizedBox(height: 2),
-                  Text(
-                    '${isBuy ? l10n('buy') : l10n('sell')} '
-                    '${listing.currency} • ${order.rateText(rate)}',
-                    style: const TextStyle(
-                        fontSize: 11,
-                        color: TpColors.muted,
-                        height: kMyLineHeight),
-                  ),
-                ],
-              ),
-            ),
-            Text(
-              l10n.tradesCount(0),
-              style: const TextStyle(
-                  fontSize: 11,
-                  color: TpColors.muted,
-                  height: kMyLineHeight),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-
   Widget _chatSection(Order order, CurrencyRate rate, L10n l10n) {
     final orderId = widget.orderId;
     final chat = _chatService;
@@ -436,6 +350,14 @@ class _EscrowScreenState extends State<EscrowScreen> {
   }
 
   Widget _chatCard(Order order, L10n l10n, List<ChatMessage> messages) {
+    // New messages arrived: scroll the messages list to the
+    // latest one (after layout, so maxScrollExtent is known).
+    // The list is the only scrollable part — the escrow card
+    // above and the input below never move.
+    if (messages.length > _lastMessageCount) {
+      _lastMessageCount = messages.length;
+      WidgetsBinding.instance.addPostFrameCallback((_) => _scrollToBottom());
+    }
     return Card(
       margin: const EdgeInsets.fromLTRB(16, 8, 16, 4),
       elevation: 0,
@@ -485,7 +407,15 @@ class _EscrowScreenState extends State<EscrowScreen> {
               ],
             ),
             const SizedBox(height: 10),
-            ...messages.map((msg) => _bubble(msg)),
+            // Bounded scroll region: when many messages arrive,
+            // only this list scrolls — the card above and the
+            // input below stay put, and the page never grows.
+            Expanded(
+              child: ListView(
+                controller: _scrollController,
+                children: messages.map((msg) => _bubble(msg)).toList(),
+              ),
+            ),
             const SizedBox(height: 8),
             Row(
               children: [
@@ -653,19 +583,11 @@ class _EscrowScreenState extends State<EscrowScreen> {
 
   /// The escrow card: the order's numbers are LOCKED — the amount
   /// is read-only text, fixed at order creation (no editable
-  /// field). Below the rate it shows the money flow role by role:
-  /// what You give and get, what the Agent sends and gets, and
-  /// Admin Gary's 1% fee. The fee always goes to Admin Gary; the
-  /// agent always transacts at the gross exchange amount.
-  ///   Buy:  You pay total MMK → get foreign. Agent sends foreign
-  ///         → gets exchange MMK. Admin: fee MMK (1%).
-  ///   Sell: You send foreign → get net MMK. Agent sends exchange
-  ///         MMK → gets foreign. Admin: fee MMK (1%).
-  /// The escrow card: the order's numbers are LOCKED — the amount
-  /// is read-only text, fixed at order creation (no editable
   /// field). Fee and total come from the order's fixed values,
-  /// never recomputed from typed input. Layout, rows and content
-  /// are otherwise exactly as before.
+  /// never recomputed from typed input. Rows: rate, amount,
+  /// fee (1%), receive (Buy only), total. No Pay button, no
+  /// min/max range — payment confirmation happens in the chat
+  /// with Admin Gary.
   Widget _escrowCard(Order order, CurrencyRate rate, L10n l10n) {
     final listing = order.listing;
     final isBuy = order.direction == 'buy';
@@ -723,18 +645,6 @@ class _EscrowScreenState extends State<EscrowScreen> {
               ],
             ),
             const SizedBox(height: 6),
-            Text(
-              isBuy
-                  ? l10n.mmkRange(
-                      formatMmk(_minPayMmk), formatMmk(_maxPayMmk))
-                  : '${formatForeign(listing.minAmount)} – '
-                      '${formatForeign(listing.maxAmount)} ${listing.currency}',
-              style: const TextStyle(
-                  fontSize: 11,
-                  color: TpColors.muted,
-                  height: kMyLineHeight),
-            ),
-            const SizedBox(height: 6),
             _moneyRow(l10n('fee'), '1%', '${formatMmk(fee)} MMK'),
             if (isBuy)
               _moneyRow(
@@ -753,60 +663,6 @@ class _EscrowScreenState extends State<EscrowScreen> {
               isBuy ? l10n('payTo') : l10n('receiveViaKpay'),
               '${formatMmk(total)} MMK',
               bold: true,
-            ),
-            const SizedBox(height: 12),
-            SizedBox(
-              width: double.infinity,
-              height: 40,
-              child: ElevatedButton(
-                onPressed: _paid
-                    ? null
-                    : () {
-                        setState(() => _paid = true);
-                        // Record the payment on the shared order when
-                        // this trade lives in Firestore (orderId set):
-                        // buyer pending_payment -> paid. Best-effort —
-                        // the local paid state already shows, and a
-                        // failed write (degraded mode) changes
-                        // nothing on screen. The service is read
-                        // synchronously here (before the async gap).
-                        final orderId = widget.orderId;
-                        if (orderId != null) {
-                          final orders =
-                              context.read<OrdersService>();
-                          unawaited(Future(() async {
-                            try {
-                              await orders.updateOrderStatus(
-                                  orderId, 'paid');
-                            } catch (_) {}
-                          }));
-                        }
-                        ScaffoldMessenger.of(context).showSnackBar(
-                          SnackBar(content: Text(l10n('demoPaid'))),
-                        );
-                      },
-                style: ElevatedButton.styleFrom(
-                  backgroundColor: TpColors.green,
-                  foregroundColor: Colors.white,
-                  disabledBackgroundColor:
-                      TpColors.green.withValues(alpha: 0.6),
-                  disabledForegroundColor: Colors.white,
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(8),
-                  ),
-                ),
-                child: Text(
-                  _paid
-                      ? l10n('escrowConfirmed')
-                      : isBuy
-                          ? l10n('payToEscrow')
-                          : l10n('sendToEscrow'),
-                  style: const TextStyle(
-                      fontSize: 14,
-                      fontWeight: FontWeight.w700,
-                      height: kMyLineHeight),
-                ),
-              ),
             ),
           ],
         ),
@@ -846,98 +702,6 @@ class _EscrowScreenState extends State<EscrowScreen> {
                   height: kMyLineHeight)),
         ],
       ),
-    );
-  }
-
-  Widget _timeline(Order order, L10n l10n) {
-    // Steps adapt to the direction: a buyer pays MMK to escrow and
-    // the agent sends the foreign currency; a seller sends the
-    // foreign currency to escrow and the agent sends MMK.
-    final steps = order.direction == 'buy'
-        ? [
-            l10n('orderCreated'),
-            l10n('buyerPaid'),
-            l10n('escrowConfirmed'),
-            l10n('agentSent'),
-            l10n('done'),
-          ]
-        : [
-            l10n('orderCreated'),
-            l10n('youSentToEscrow'),
-            l10n('escrowConfirmed'),
-            l10n('agentSentMmk'),
-            l10n('done'),
-          ];
-    return Card(
-      margin: const EdgeInsets.fromLTRB(16, 8, 16, 4),
-      elevation: 0,
-      color: TpColors.card,
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(12),
-        side: const BorderSide(color: TpColors.border),
-      ),
-      child: Padding(
-        padding: const EdgeInsets.all(12),
-        child: Column(
-          children: [
-            for (var i = 0; i < steps.length; i++) _stepRow(i, steps[i]),
-          ],
-        ),
-      ),
-    );
-  }
-
-  Widget _stepRow(int index, String label) {
-    final done = index < _step;
-    final current = index == _step;
-    final color =
-        done ? TpColors.green : (current ? TpColors.blue : TpColors.muted);
-    final isLast = index == 4;
-    return Row(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Column(
-          children: [
-            Container(
-              width: 22,
-              height: 22,
-              decoration: BoxDecoration(
-                color: done || current ? color : TpColors.bg,
-                shape: BoxShape.circle,
-                border: Border.all(
-                    color: done || current ? color : TpColors.border),
-              ),
-              child: Icon(
-                done ? Icons.check : Icons.circle,
-                size: 12,
-                color: done || current ? Colors.white : TpColors.muted,
-              ),
-            ),
-            if (!isLast)
-              Container(
-                width: 2,
-                height: 18,
-                color: done ? TpColors.green : TpColors.border,
-              ),
-          ],
-        ),
-        const SizedBox(width: 10),
-        Expanded(
-          child: Padding(
-            padding: const EdgeInsets.only(top: 3),
-            child: Text(
-              label,
-              style: TextStyle(
-                fontSize: 13,
-                fontWeight:
-                    current ? FontWeight.w700 : FontWeight.w400,
-                color: done || current ? TpColors.text : TpColors.muted,
-                height: kMyLineHeight,
-              ),
-            ),
-          ),
-        ),
-      ],
     );
   }
 }
