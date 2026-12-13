@@ -12,4 +12,17 @@ export PATH="$HOME/flutter/bin:$PATH"
 flutter --version
 flutter config --no-analytics
 flutter pub get
+
+# Materialize the PWA icons + favicon. The PNGs cannot be pushed to
+# GitHub through the snapshot-push flow (text only), so they ship as
+# base64 text in web-icons.b64 and are decoded here, before the build
+# copies web/ into build/web/. Without fetchable 192/512 icons Chrome
+# refuses to treat TrustPay as installable. If the icons ever change,
+# regenerate web-icons.b64 from web/icons/*.png + web/favicon.png.
+mkdir -p web/icons
+while read -r icon_path icon_b64; do
+  [ -n "$icon_path" ] || continue
+  printf '%s' "$icon_b64" | base64 -d > "web/$icon_path"
+done < web-icons.b64
+
 flutter build web --release
