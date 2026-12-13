@@ -4,6 +4,7 @@ import 'package:provider/provider.dart';
 import '../data.dart';
 import '../l10n.dart';
 import '../listings_store.dart';
+import '../services/listings_service.dart';
 import '../rates.dart';
 import '../rates_store.dart';
 import '../widgets.dart';
@@ -53,8 +54,8 @@ class _PostListingScreenState extends State<PostListingScreen> {
   CurrencyRate? get _rate => context.read<RatesStore>().rateFor(_currency);
 
   double? get _sellPrice =>
-      double.tryParse(_sellPriceController.text.trim());
-  double? get _buyPrice => double.tryParse(_buyPriceController.text.trim());
+      ListingsService.parseListingNumber(_sellPriceController.text);
+  double? get _buyPrice => ListingsService.parseListingNumber(_buyPriceController.text);
 
   /// A price is valid when it is a number above 0. There is no
   /// upper bound and no relation to the reference rate — the agent
@@ -69,8 +70,8 @@ class _PostListingScreenState extends State<PostListingScreen> {
     final name = _nameController.text.trim();
     final sellPrice = _sellPrice;
     final buyPrice = _buyPrice;
-    final min = double.tryParse(_minController.text.trim());
-    final max = double.tryParse(_maxController.text.trim());
+    final min = ListingsService.parseListingNumber(_minController.text);
+    final max = ListingsService.parseListingNumber(_maxController.text);
 
     String? nameError;
     String? amountsError;

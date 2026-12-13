@@ -41,9 +41,17 @@ service cloud.firestore {
 
     // The caller's role from their own user doc. Missing doc (or
     // never signed up in-app) means plain 'user'.
+    // NOTE: a rules Resource has NO `.exists` property (only
+    // `.data` / `.id`) — `get(...).exists` errors on every
+    // evaluation and denies the whole allow statement. That bug
+    // (found 2026-12-13) made isAgent() always error, so every
+    // listing create was permission-denied despite a valid
+    // payload and role. Existence is the exists() FUNCTION.
     function myRole() {
-      let user = get(/databases/$(database)/documents/users/$(request.auth.uid));
-      return user.exists ? user.data.role : 'user';
+      return exists(/databases/$(database)/documents/users/$(request.auth.uid))
+        ? get(/databases/$(database)/documents/users/$(request.auth.uid))
+            .data.get('role', 'user')
+        : 'user';
     }
 
     function isAgent() {
@@ -297,7 +305,10 @@ service cloud.firestore {
         return get(/databases/$(database)/documents/orders/$(orderId));
       }
       function isParticipant() {
-        return isSignedIn() && order().exists
+        // exists() FUNCTION, not order().exists — a rules
+        // Resource has no `.exists` property (see myRole note).
+        return isSignedIn()
+          && exists(/databases/$(database)/documents/orders/$(orderId))
           && (request.auth.uid == order().data.buyerId
             || request.auth.uid == order().data.agentId
             || isAdmin());

@@ -393,6 +393,37 @@ void main() {
       expect(create(base.copyWith(currency: 'EUR'), admin: true), isFalse);
     });
 
+    // Regression (2026-12-13): double.tryParse accepts 'NaN' and
+    // 'Infinity'; NaN passes every `<= 0` form check (all NaN
+    // comparisons are false) and then fails the rules' `> 0`
+    // checks — write rejected, generic snackbar only.
+    test('NaN/Infinity prices and amounts are denied', () {
+      final base = adminListing();
+      expect(create(base.copyWith(sellPrice: double.nan), admin: true),
+          isFalse);
+      expect(create(base.copyWith(buyPrice: double.infinity), admin: true),
+          isFalse);
+      expect(create(base.copyWith(minAmount: double.nan), admin: true),
+          isFalse);
+      expect(
+          create(base.copyWith(maxAmount: double.infinity), admin: true),
+          isFalse);
+    });
+
+    test('parseListingNumber strips commas, rejects non-finite', () {
+      expect(ListingsService.parseListingNumber('5,359'), 5359);
+      expect(ListingsService.parseListingNumber(' 646.5 '), 646.5);
+      expect(ListingsService.parseListingNumber('100,000'), 100000);
+      expect(ListingsService.parseListingNumber('NaN'), isNull);
+      expect(ListingsService.parseListingNumber('Infinity'), isNull);
+      expect(ListingsService.parseListingNumber('-Infinity'), isNull);
+      expect(ListingsService.parseListingNumber(''), isNull);
+      expect(ListingsService.parseListingNumber('abc'), isNull);
+      // Myanmar digits do not parse — the form shows enterNumber
+      // instead of submitting a rule-failing payload.
+      expect(ListingsService.parseListingNumber('၅၃၅၉'), isNull);
+    });
+
     test('agent can create his own listing, not another agent\'s', () {
       expect(create(usdListing(), uid: agentUid, agent: true), isTrue);
       expect(create(usdListing(), uid: otherUid, agent: true), isFalse);

@@ -154,6 +154,21 @@ class ListingsService {
     });
   }
 
+  /// Parses a number typed into the listing form. Commas (the
+  /// thousands separators [formatForeign] adds when editing) and
+  /// surrounding spaces are ignored. Returns null for anything
+  /// that is not a finite number: empty/non-numeric text, and
+  /// also 'NaN' / 'Infinity', which [double.tryParse] ACCEPTS —
+  /// NaN slips past every `<= 0` check (all NaN comparisons are
+  /// false) and then fails the rules' `> 0` checks, so the
+  /// write was rejected with only a generic snackbar
+  /// (2026-12-13 listing-rejection diagnosis).
+  static double? parseListingNumber(String text) {
+    final value = double.tryParse(text.replaceAll(',', '').trim());
+    if (value == null || !value.isFinite) return null;
+    return value;
+  }
+
   /// Client-side mirror of the firestore.rules listings write
   /// rules. The rules are the real enforcement; these only give
   /// the UI a fast, readable error. Keep in sync with
@@ -202,6 +217,15 @@ class ListingsService {
   /// vacuous in Dart — the model is typed.)
   static bool _validListingFields(Listing listing) {
     if (!kRateOrder.contains(listing.currency)) return false;
+    // NaN/Infinity are numbers in Dart and Firestore, but NaN
+    // fails every rules comparison (`sellPrice > 0` is false)
+    // and Infinity is not a sane price — reject both here.
+    if (!listing.sellPrice.isFinite || !listing.buyPrice.isFinite) {
+      return false;
+    }
+    if (!listing.minAmount.isFinite || !listing.maxAmount.isFinite) {
+      return false;
+    }
     if (listing.sellPrice <= 0 || listing.buyPrice <= 0) return false;
     if (listing.minAmount <= 0) return false;
     if (listing.maxAmount < listing.minAmount) return false;
