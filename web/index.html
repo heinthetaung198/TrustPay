@@ -200,7 +200,8 @@
          desktop) and after the capability-check window when a
          prompt-expected browser never offers a prompt.
        - .tp-layer-open: Open-in-browser button for Android
-         in-app WebViews (auto-bounce + manual fallback). */
+         in-app WebViews (auto-open in Chrome once + manual
+         default-browser fallback). */
     .tp-flow {
       position: relative; width: 100%; max-width: 340px;
       height: 184px; min-height: 184px; max-height: 184px;
@@ -305,18 +306,24 @@
       font-size: 14px; font-weight: 600; color: #1A1D21;
       line-height: 1.45; white-space: nowrap; overflow: hidden;
     }
-    /* Bottom row of the tutorial: for mobile prompt-expected
-       browsers that never offered a prompt this may really be a
-       Chrome Custom Tab (e.g. Telegram) with no menu install, so
-       the Open-in-browser rescue stays here under the steps.
-       Browsers that install in place (Kiwi/Firefox/Mi/iOS) and
-       desktop get the done line instead. Same 44px row either
-       way, so geometry is identical. */
+    /* Bottom row of the tutorial, same 44px row in every context
+       so geometry is identical:
+       - Mobile prompt-expected browsers that never offered a
+         prompt may really be a Chrome Custom Tab (e.g. Telegram)
+         with no menu install, so the Open-in-browser rescue
+         stays here under the steps.
+       - Menu-only Android browsers (Kiwi/Firefox/Mi) get the
+         Open-in-Chrome rescue: the body script auto-attempts
+         Chrome once (their menu install can silently fail, e.g.
+         MIUI shortcut permission), and this button is the manual
+         path if that attempt was blocked or Chrome is absent.
+         The tutorial steps above remain usable either way.
+       - iOS and desktop get the done line instead. */
     .tp-tut-bottom {
       position: relative; height: 44px; min-height: 44px;
       max-height: 44px; margin: 0; overflow: hidden;
     }
-    #tp-open2-btn {
+    #tp-open2-btn, #tp-chrome-btn {
       position: absolute; top: 0; left: 0; right: 0; width: 100%;
       height: 44px; min-height: 44px; max-height: 44px; margin: 0;
       display: none; align-items: center; justify-content: center; gap: 8px;
@@ -325,12 +332,15 @@
       font-size: 15px; line-height: 1.25; font-weight: 800;
       text-decoration: none; overflow: hidden;
     }
-    #tp-open2-btn:active { background: #E8F0FE; }
+    #tp-open2-btn:active, #tp-chrome-btn:active { background: #E8F0FE; }
     html.tp-ctx-install-chrome #tp-open2-btn,
     html.tp-ctx-install-samsung #tp-open2-btn,
     html.tp-ctx-install-edge #tp-open2-btn,
     html.tp-ctx-install-opera #tp-open2-btn,
     html.tp-ctx-install-generic #tp-open2-btn { display: flex; }
+    html.tp-ctx-instruct-kiwi #tp-chrome-btn,
+    html.tp-ctx-instruct-firefox #tp-chrome-btn,
+    html.tp-ctx-instruct-mi #tp-chrome-btn { display: flex; }
     .tp-done-line {
       position: absolute; top: 0; left: 0; right: 0; width: 100%;
       height: 44px; min-height: 44px; max-height: 44px; margin: 0;
@@ -343,7 +353,10 @@
     html.tp-ctx-install-samsung .tp-done-line,
     html.tp-ctx-install-edge .tp-done-line,
     html.tp-ctx-install-opera .tp-done-line,
-    html.tp-ctx-install-generic .tp-done-line { display: none; }
+    html.tp-ctx-install-generic .tp-done-line,
+    html.tp-ctx-instruct-kiwi .tp-done-line,
+    html.tp-ctx-instruct-firefox .tp-done-line,
+    html.tp-ctx-instruct-mi .tp-done-line { display: none; }
     .tp-done-desktop { display: none; }
     html.tp-ctx-instruct-desktop .tp-done-home,
     html.tp-ctx-install-chrome-desktop .tp-done-home { display: none; }
@@ -444,9 +457,9 @@
       // embed Chrome/Safari tokens, and several Android browsers embed
       // the Chrome token, so specific checks run before generic ones.
       //   webview-android: cannot install; automatically attempt
-      //     one bounce to the phone's default browser via intent
-      //     URL (manual button remains if that attempt is blocked),
-      //     then install there.
+      //     one open in Chrome via package-targeted intent URL
+      //     (manual default-browser button remains if that attempt
+      //     is blocked or Chrome is absent), then install there.
       //   webview-ios: iOS cannot open Safari programmatically;
       //     step-by-step tutorial (menu -> Open in Safari -> add).
       //   install-*: capability check first: one-tap Install
@@ -456,8 +469,13 @@
       //     reserved slot.
       //   instruct-*: browser cannot install via button (Kiwi
       //     installs from its menu; iOS/Firefox/Mi likewise), so
-      //     the step-by-step tutorial shows pre-paint. If a
-      //     prompt ever fires anyway, the button path wins.
+      //     the step-by-step tutorial shows pre-paint. Menu-only
+      //     Android browsers (Kiwi/Firefox/Mi) also auto-attempt
+      //     one open in Chrome, where the Install button works,
+      //     because menu install can silently fail (e.g. MIUI
+      //     shortcut permission); the tutorial stays underneath
+      //     as the fallback. If a prompt ever fires anyway, the
+      //     button path wins and no rescue is attempted.
       function detectContext() {
         var ua = window.navigator.userAgent || "";
         var mobile = /Android|iPhone|iPad|iPod|Mobile/i.test(ua);
@@ -612,12 +630,14 @@
         </div>
 
         <!-- Android in-app WebViews cannot install: the body script
-             automatically attempts this default-browser intent once
-             per session (no package is forced), where the Install
-             button appears. This same button remains as the manual
-             fallback if the automatic attempt is blocked. If no app
-             can handle the intent, the fallback URL reloads this
-             page and the hint below gives the manual menu path. -->
+             automatically attempts to open Chrome (package-targeted
+             intent) once per session, where the Install button
+             appears. This button deliberately stays a
+             default-browser intent (no package forced) as the
+             manual escape if Chrome is absent or the automatic
+             attempt was blocked. If no app can handle the intent,
+             the fallback URL reloads this page and the hint below
+             gives the manual menu path. -->
         <div class="tp-layer tp-layer-open">
           <a id="tp-open-btn" class="tp-primary" href="intent://trustpay-ashen.vercel.app#Intent;action=android.intent.action.VIEW;scheme=https;S.browser_fallback_url=https%3A%2F%2Ftrustpay-ashen.vercel.app;end">
             <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#FFFFFF" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
@@ -701,6 +721,9 @@
             <a id="tp-open2-btn" href="intent://trustpay-ashen.vercel.app#Intent;action=android.intent.action.VIEW;scheme=https;S.browser_fallback_url=https%3A%2F%2Ftrustpay-ashen.vercel.app;end">
               <span class="tp-my">Browser မှာ ဖွင့်ရန်</span><span class="tp-en">Open in browser</span>
             </a>
+            <a id="tp-chrome-btn" href="intent://trustpay-ashen.vercel.app#Intent;action=android.intent.action.VIEW;scheme=https;package=com.android.chrome;S.browser_fallback_url=https%3A%2F%2Ftrustpay-ashen.vercel.app;end">
+              <span class="tp-my">Chrome မှာ ဖွင့်ရန်</span><span class="tp-en">Open in Chrome</span>
+            </a>
             <div class="tp-done-line"><span class="tp-done-home"><span class="tp-my">ပြီးရင် Home screen က TrustPay ကို ဖွင့်ပါ</span><span class="tp-en">Then open TrustPay from home screen</span></span><span class="tp-done-desktop"><span class="tp-my">ပြီးရင် TrustPay app ကို ဖွင့်ပါ</span><span class="tp-en">Then open the TrustPay app</span></span></div>
           </div>
         </div>
@@ -723,6 +746,7 @@
       var loading = document.getElementById("loading");
       var installBtn = document.getElementById("tp-install-btn");
       var openBtn = document.getElementById("tp-open-btn");
+      var chromeBtn = document.getElementById("tp-chrome-btn");
       var toggle = document.getElementById("tp-lang-toggle");
 
       // Backup only: the head script normally set these classes
@@ -746,17 +770,33 @@
         } catch (e) { /* storage unavailable: language just won't persist */ }
       });
 
-      // Detected Android social/in-app WebViews bounce straight to
-      // the phone's default browser, with no tap needed. This is
-      // attempted exactly once per WebView session: the guard is
-      // written and read back BEFORE navigating, so if the intent
-      // is blocked, fails, or its fallback URL reloads this page
-      // in the same WebView, the stable gate simply remains with
-      // the manual Open-in-browser button and never loops. If
-      // sessionStorage is unavailable, do not auto-bounce at all
-      // (the manual button is the safe path). iOS WebViews and
-      // real browsers never take this path.
-      var autoBounceKey = "trustpay_social_bounce_attempted_v1";
+      // Chrome rescue: contexts that cannot button-install open
+      // straight in Chrome, where the Install button works, with
+      // no tap needed. A website cannot enumerate the phone's
+      // browsers, so Chrome is called by package name; it is
+      // preinstalled on almost every Android phone even when it
+      // is not the default browser (whose identity is unknown:
+      // Mi, Kiwi, ...). Applies to detected Android social/in-app
+      // WebViews and to menu-only Android browsers (Kiwi, Mi,
+      // Firefox), whose menu install can silently fail (e.g.
+      // MIUI shortcut permission) and would otherwise trap the
+      // user behind the hard gate. Attempted exactly once per
+      // session: the guard is written and read back BEFORE
+      // navigating, so if the intent is blocked (some WebViews
+      // and browsers deny gesture-less intent navigation), Chrome
+      // is absent and the fallback URL reloads this page here, or
+      // it otherwise fails, the stable gate simply remains --
+      // tutorial steps plus manual button -- and never loops. If
+      // sessionStorage is unavailable, do not auto-open at all
+      // (the manual button is the safe path). Prompt-expected
+      // browsers, iOS, desktop, and the installed app never take
+      // this path; if a prompt somehow arrived, the button path
+      // wins and no rescue is attempted.
+      var chromeIntentUrl = "intent://trustpay-ashen.vercel.app" +
+        "#Intent;action=android.intent.action.VIEW;scheme=https;" +
+        "package=com.android.chrome;" +
+        "S.browser_fallback_url=https%3A%2F%2Ftrustpay-ashen.vercel.app;end";
+      var autoBounceKey = "trustpay_chrome_rescue_attempted_v1";
       function markAutoBounceAttempted() {
         try {
           window.sessionStorage.setItem(autoBounceKey, "1");
@@ -765,19 +805,27 @@
           return false;
         }
       }
+      // A manual attempt also counts: if its fallback reloads
+      // this page, do not then auto-open on top of it. The
+      // buttons themselves stay usable for another manual tap.
+      // (The WebView button is a default-browser intent, the
+      // escape hatch if Chrome is absent; the tutorial button
+      // targets Chrome, same as the automatic attempt.)
       if (openBtn) openBtn.addEventListener("click", function () {
-        // A manual attempt also counts: if its fallback reloads
-        // this page, do not then auto-bounce on top of it. The
-        // button itself stays usable for another manual tap.
         markAutoBounceAttempted();
       });
-      function autoBounceAndroidWebView() {
-        var isAndroidWebView = state.context === "webview-android" ||
-          root.classList.contains("tp-ctx-webview-android");
-        if (state.standalone || !isAndroidWebView || !openBtn) return;
-        var intentUrl = openBtn.getAttribute &&
-          openBtn.getAttribute("href");
-        if (!intentUrl || intentUrl.indexOf("intent://") !== 0) return;
+      if (chromeBtn) chromeBtn.addEventListener("click", function () {
+        markAutoBounceAttempted();
+      });
+      function autoOpenInChrome() {
+        var rescueCtx = ["webview-android", "instruct-kiwi",
+          "instruct-mi", "instruct-firefox"].some(function (c) {
+            return state.context === c ||
+              root.classList.contains("tp-ctx-" + c);
+          });
+        if (state.standalone || !rescueCtx) return;
+        if (state.deferredPrompt ||
+            root.classList.contains("tp-prompt-ready")) return;
         try {
           if (window.sessionStorage.getItem(autoBounceKey) === "1") return;
         } catch (e) {
@@ -785,7 +833,7 @@
         }
         if (!markAutoBounceAttempted()) return;
         try {
-          window.location.href = intentUrl;
+          window.location.href = chromeIntentUrl;
         } catch (e) { /* blocked: stable gate + manual button remain */ }
       }
 
@@ -879,7 +927,7 @@
             }
           }, 4000);
         }
-        autoBounceAndroidWebView();
+        autoOpenInChrome();
       }
 
       // Loading screen removal. The 30s fallback means it can
