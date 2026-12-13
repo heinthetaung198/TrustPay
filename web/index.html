@@ -344,8 +344,10 @@
       // What was the link opened with? Order matters: in-app WebViews
       // embed Chrome/Safari tokens, and several Android browsers embed
       // the Chrome token, so specific checks run before generic ones.
-      //   webview-android: cannot install; one tap bounces to the
-      //     phone's default browser via intent URL, install there.
+      //   webview-android: cannot install; automatically attempt
+      //     one bounce to the phone's default browser via intent
+      //     URL (manual button remains if that attempt is blocked),
+      //     then install there.
       //   webview-ios: iOS cannot open Safari programmatically; one
       //     instruction line (menu -> Open in Safari).
       //   install-*: browser offers beforeinstallprompt (one-tap
@@ -397,16 +399,18 @@
         return mobile ? "install-generic" : "instruct-desktop";
       }
 
+      var context = detectContext();
       try {
         document.documentElement.lang = lang;
         document.documentElement.classList.add(
           standalone ? "tp-standalone" : "tp-gated",
           "tp-lang-" + lang,
-          "tp-ctx-" + detectContext());
+          "tp-ctx-" + context);
       } catch (e) { /* body script still applies the gated state */ }
 
       window.__tpGate = {
         standalone: standalone,
+        context: context,
         lang: lang,
         deferredPrompt: null,
         onPromptReady: null,
@@ -488,11 +492,13 @@
           </svg>
           <span class="tp-my">Install လုပ်ရန်</span><span class="tp-en">Install TrustPay</span>
         </button>
-        <!-- Android in-app WebViews cannot install: one tap opens
-             this page in the phone's default browser (no package is
-             forced), where the Install button appears. If no app can
-             handle the intent, the fallback URL reloads this page
-             and the help line below gives the manual menu path. -->
+        <!-- Android in-app WebViews cannot install: the body script
+             automatically attempts this default-browser intent once
+             per session (no package is forced), where the Install
+             button appears. This same button remains as the manual
+             fallback if the automatic attempt is blocked. If no app
+             can handle the intent, the fallback URL reloads this
+             page and the help line below gives the manual menu path. -->
         <a id="tp-open-btn" class="tp-primary" href="intent://trustpay-ashen.vercel.app#Intent;action=android.intent.action.VIEW;scheme=https;S.browser_fallback_url=https%3A%2F%2Ftrustpay-ashen.vercel.app;end">
           <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#FFFFFF" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
             <path d="M14 5h5v5"/><path d="M19 5l-7 7"/><path d="M19 14v5a1 1 0 01-1 1H5a1 1 0 01-1-1V6a1 1 0 011-1h5"/>
@@ -540,11 +546,12 @@
       // wires interactions; it never renders or rewrites content,
       // so nothing can jump, flash, or reflow after first paint.
       var state = window.__tpGate ||
-        { standalone: false, lang: "my", deferredPrompt: null };
+        { standalone: false, context: null, lang: "my", deferredPrompt: null };
       var root = document.documentElement;
       var gate = document.getElementById("install-gate");
       var loading = document.getElementById("loading");
       var installBtn = document.getElementById("tp-install-btn");
+      var openBtn = document.getElementById("tp-open-btn");
       var toggle = document.getElementById("tp-lang-toggle");
 
       // Backup only: the head script normally set these classes
@@ -567,6 +574,49 @@
             "trustpay_language_v1", toEnglish ? "en" : "my");
         } catch (e) { /* storage unavailable: language just won't persist */ }
       });
+
+      // Detected Android social/in-app WebViews bounce straight to
+      // the phone's default browser, with no tap needed. This is
+      // attempted exactly once per WebView session: the guard is
+      // written and read back BEFORE navigating, so if the intent
+      // is blocked, fails, or its fallback URL reloads this page
+      // in the same WebView, the stable gate simply remains with
+      // the manual Open-in-browser button and never loops. If
+      // sessionStorage is unavailable, do not auto-bounce at all
+      // (the manual button is the safe path). iOS WebViews and
+      // real browsers never take this path.
+      var autoBounceKey = "trustpay_social_bounce_attempted_v1";
+      function markAutoBounceAttempted() {
+        try {
+          window.sessionStorage.setItem(autoBounceKey, "1");
+          return window.sessionStorage.getItem(autoBounceKey) === "1";
+        } catch (e) {
+          return false;
+        }
+      }
+      if (openBtn) openBtn.addEventListener("click", function () {
+        // A manual attempt also counts: if its fallback reloads
+        // this page, do not then auto-bounce on top of it. The
+        // button itself stays usable for another manual tap.
+        markAutoBounceAttempted();
+      });
+      function autoBounceAndroidWebView() {
+        var isAndroidWebView = state.context === "webview-android" ||
+          root.classList.contains("tp-ctx-webview-android");
+        if (state.standalone || !isAndroidWebView || !openBtn) return;
+        var intentUrl = openBtn.getAttribute &&
+          openBtn.getAttribute("href");
+        if (!intentUrl || intentUrl.indexOf("intent://") !== 0) return;
+        try {
+          if (window.sessionStorage.getItem(autoBounceKey) === "1") return;
+        } catch (e) {
+          return; // cannot prove once-per-session: manual button only
+        }
+        if (!markAutoBounceAttempted()) return;
+        try {
+          window.location.href = intentUrl;
+        } catch (e) { /* blocked: stable gate + manual button remain */ }
+      }
 
       // Install button readiness is a visual state only (dim ->
       // bright). The button occupies its reserved area from first
@@ -652,6 +702,7 @@
             }
           }, 4000);
         }
+        autoBounceAndroidWebView();
       }
 
       // Loading screen removal. The 30s fallback means it can
