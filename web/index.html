@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="my">
+<html lang="my" translate="no" class="notranslate">
 <head>
   <!--
     If you are serving your web app in a path other than the root, change the
@@ -21,6 +21,10 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <meta name="description" content="TrustPay — P2P escrow marketplace for money transfer, game accounts and monetized accounts.">
   <meta name="theme-color" content="#1565D8">
+  <!-- The app has its own EN/Myanmar toggle; never offer browser
+       auto-translate, which pops up on first open and can mangle
+       the tutorial UI. -->
+  <meta name="google" content="notranslate">
 
   <!-- iOS meta tags & icons -->
   <meta name="mobile-web-app-capable" content="yes">
@@ -58,7 +62,33 @@
     body {
       font-family: -apple-system, "Segoe UI", Roboto, "Noto Sans Myanmar", Arial, sans-serif;
       color: #1A1D21;
+      /* Same gradient as the startup screens: the very first paint
+         is already branded, so there is no white flash before the
+         gate/loading content fades in. */
+      background: linear-gradient(180deg, #E8F0FE 0%, #FFFFFF 60%);
+      min-height: 100vh;
     }
+    /* First-paint state decided by the head script (before body
+       paint): gated users see the gate immediately, never the
+       loading screen first; installed users see loading only. */
+    html.tp-gated #loading { display: none; }
+    html.tp-gated #install-gate { display: flex !important; }
+    /* Gate card + language toggle fade in once, after the body
+       script has rendered the stored language and tutorial, so
+       there is no wrong-language flash or tutorial pop-in. The
+       delayed failsafe reveals them even if that script fails. */
+    .tp-gate-card, .tp-lang-toggle {
+      transition: opacity 0.3s ease;
+      animation: tp-failsafe-in 0.01s linear 1.2s forwards;
+    }
+    html:not(.tp-ready) .tp-gate-card,
+    html:not(.tp-ready) .tp-lang-toggle { opacity: 0; }
+    @keyframes tp-failsafe-in { to { opacity: 1; } }
+    /* Loading tagline is static Myanmar in markup; hide it until
+       the stored language is applied so returning English users
+       never see it flash. */
+    .tp-tagline { transition: opacity 0.3s ease; animation: tp-failsafe-in 0.01s linear 1.2s forwards; }
+    html:not(.tp-ready) .tp-tagline { opacity: 0; }
 
     .tp-mark {
       width: 84px; height: 84px; border-radius: 22px;
@@ -88,7 +118,7 @@
     }
     .tp-progress-bar {
       width: 40%; height: 100%; border-radius: 999px; background: #1565D8;
-      animation: tp-slide 1.2s ease-in-out infinite;
+      animation: tp-slide 1.9s ease-in-out infinite;
     }
     @keyframes tp-slide {
       0% { transform: translateX(-100%); }
@@ -101,7 +131,9 @@
       display: flex; align-items: flex-start; justify-content: center;
       padding: 24px 20px; overflow-y: auto;
       background: linear-gradient(180deg, #E8F0FE 0%, #FFFFFF 60%);
+      transition: opacity 0.3s ease;
     }
+    #install-gate.tp-gate-hide { opacity: 0; pointer-events: none; }
     .tp-lang-toggle {
       position: absolute; top: 16px; right: 16px;
       background: #FFFFFF; color: #1565D8;
@@ -125,11 +157,33 @@
       margin: 0; max-width: 340px;
     }
 
-    /* One-tap install hero (beforeinstallprompt available) */
+    /* Hero/tutorial swap region: both panes share one reserved
+       grid cell and cross-fade, so when beforeinstallprompt fires
+       (or is dismissed) nothing jumps, collapses, or re-centres.
+       The reserved height matches a typical tutorial, so the
+       already-installed card below never moves. */
+    #tp-swap {
+      display: grid; width: 100%; max-width: 340px;
+      min-height: 324px; margin-top: 4px;
+    }
+    .tp-swap-pane {
+      grid-area: 1 / 1; width: 100%;
+      opacity: 0; visibility: hidden; pointer-events: none;
+      transform: translateY(6px);
+      transition: opacity 0.35s ease, transform 0.35s ease,
+        visibility 0s linear 0.35s;
+    }
+    .tp-swap-pane.tp-active {
+      opacity: 1; visibility: visible; pointer-events: auto;
+      transform: none;
+      transition: opacity 0.35s ease, transform 0.35s ease,
+        visibility 0s;
+    }
+    /* One-tap install hero (beforeinstallprompt available),
+       centred in the reserved region. */
     #tp-hero {
-      width: 100%; max-width: 340px;
+      align-self: center; justify-self: center;
       display: flex; flex-direction: column; align-items: center; gap: 8px;
-      margin-top: 6px;
     }
     .tp-install-btn {
       width: 100%;
@@ -144,9 +198,8 @@
 
     /* Guided tutorial: browser mockup + numbered steps */
     #tp-tutorial {
-      width: 100%; max-width: 340px;
+      align-self: start; justify-self: center;
       display: flex; flex-direction: column; align-items: center; gap: 14px;
-      margin-top: 4px;
     }
     .tp-mock {
       width: 100%; max-width: 320px; text-align: left;
@@ -190,16 +243,16 @@
       border-radius: 50%; color: #4B5563;
     }
     .tp-mock-icon svg { display: block; }
-    /* Pulsing ring on the exact spot to tap next */
+    /* Calm breathing ring on the exact spot to tap next: always
+       visible, gently swelling, never flashing on/off. */
     .tp-tap::after {
       content: ""; position: absolute; inset: -4px;
-      border: 2.5px solid #1565D8; border-radius: 50%;
-      animation: tp-pulse 1.6s ease-out infinite; pointer-events: none;
+      border: 2px solid rgba(21, 101, 216, 0.65); border-radius: 50%;
+      animation: tp-pulse 2.8s ease-in-out infinite; pointer-events: none;
     }
     @keyframes tp-pulse {
-      0% { transform: scale(0.82); opacity: 1; }
-      70% { transform: scale(1.28); opacity: 0; }
-      100% { transform: scale(1.28); opacity: 0; }
+      0%, 100% { transform: scale(0.96); opacity: 0.5; }
+      50% { transform: scale(1.12); opacity: 0.95; }
     }
     .tp-tut-steps {
       width: 100%; text-align: left;
@@ -225,6 +278,24 @@
       padding: 10px 14px; font-size: 14px; line-height: 1.65; color: #92400E;
     }
     .tp-gate-note { font-size: 13px; color: #6B7280; margin: 0; }
+    /* Installed state fades these out in place instead of removing
+       them, so the card layout does not collapse or jump. */
+    .tp-already, .tp-gate-note {
+      transition: opacity 0.35s ease, visibility 0s linear 0.35s;
+    }
+    .tp-soft-hide {
+      opacity: 0 !important; visibility: hidden !important;
+      pointer-events: none;
+    }
+    @media (prefers-reduced-motion: reduce) {
+      .tp-tap::after, .tp-progress-bar { animation: none; }
+      .tp-tap::after { opacity: 0.85; }
+      #loading, #install-gate, .tp-gate-card, .tp-lang-toggle,
+      .tp-tagline, .tp-swap-pane, .tp-already, .tp-gate-note {
+        transition: none;
+      }
+      .tp-swap-pane { transform: none; }
+    }
   </style>
   <script>
     // Early gate state, decided before first paint: is this the installed
@@ -253,6 +324,16 @@
           lang = "en";
         }
       } catch (e) { /* storage unavailable: keep default */ }
+
+      // Publish the decided state on <html> before the body paints:
+      // CSS shows gate-vs-loading correctly from the first frame
+      // (no loading-then-gate flicker) and the document language
+      // already matches the stored language (no text flash).
+      try {
+        document.documentElement.lang = lang;
+        document.documentElement.classList.add(
+          standalone ? "tp-standalone" : "tp-gated");
+      } catch (e) { /* body script still applies the same state */ }
 
       window.__tpGate = {
         standalone: standalone,
@@ -289,7 +370,7 @@
   </script>
 </head>
 <body>
-  <div id="loading">
+  <div id="loading" translate="no" class="notranslate">
     <div class="tp-mark">
       <svg viewBox="0 0 100 100" aria-hidden="true">
         <path d="M50 10 L80 20 V45 C80 67 68 82 50 90 C32 82 20 67 20 45 V20 Z" fill="#FFFFFF"/>
@@ -301,7 +382,7 @@
     <div class="tp-progress"><div class="tp-progress-bar"></div></div>
   </div>
 
-  <div id="install-gate" hidden>
+  <div id="install-gate" hidden translate="no" class="notranslate">
     <button id="tp-lang-toggle" class="tp-lang-toggle" type="button">English</button>
     <div class="tp-gate-card">
       <div class="tp-mark">
@@ -317,7 +398,8 @@
       <!-- One-tap path: shown only when the browser offers an install
            prompt. The tutorial below is the fallback for every other
            opening context, so there is never a dead end. -->
-      <div id="tp-hero" hidden>
+      <div id="tp-swap">
+      <div id="tp-hero" class="tp-swap-pane" aria-hidden="true" inert>
         <button id="tp-install-btn" class="tp-install-btn" type="button">
           <svg width="20" height="20" viewBox="0 0 24 24" fill="none" aria-hidden="true">
             <path d="M12 3v11m0 0l-4.5-4.5M12 14l4.5-4.5" stroke="#FFFFFF" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/>
@@ -330,7 +412,8 @@
 
       <!-- Guided tutorial (mockup + numbered steps), rendered by JS
            for the detected opening context. -->
-      <div id="tp-tutorial"></div>
+      <div id="tp-tutorial" class="tp-swap-pane" aria-hidden="true" inert></div>
+      </div>
 
       <div class="tp-already" id="tp-already">Install လုပ်ပြီးသားလား? Home screen က TrustPay icon ကို နှိပ်ဖွင့်ပါ။</div>
       <p class="tp-gate-note" id="tp-gate-note">အခမဲ့ • စက္ကန့်ပိုင်းပဲ ကြာပါတယ်</p>
@@ -681,7 +764,13 @@
         }
       }
 
+      var renderedTutorialKey = "";
       function renderTutorial() {
+        // Skip identical re-renders: rebuilding the mockup DOM
+        // would restart the highlight animation and churn layout.
+        var key = lang + ":" + ctx.kind;
+        if (key === renderedTutorialKey) return;
+        renderedTutorialKey = key;
         var list = STRINGS[lang].steps[ctx.kind] ||
           STRINGS[lang].steps.generic;
         var html = tutorialMock() + '<div class="tp-tut-steps">';
@@ -696,12 +785,24 @@
       // the always-available fallback. Already-installed guidance
       // stays visible in both (the menu Install entry hides once
       // installed, while a browser tab remains gated).
+      function setPaneActive(pane, active) {
+        // Idempotent class toggle: repeated calls (initial render,
+        // prompt-ready, dismissal) never restart transitions.
+        if (pane.classList.contains("tp-active") === active) return;
+        pane.classList.toggle("tp-active", active);
+        pane.setAttribute("aria-hidden", active ? "false" : "true");
+        try { pane.inert = !active; } catch (e) { /* older browser */ }
+      }
       function refreshGateMode() {
         var showHero = !!state.deferredPrompt && !installedShown;
-        hero.hidden = !showHero;
-        tutorial.hidden = showHero || installedShown;
-        already.hidden = installedShown;
-        note.hidden = installedShown;
+        // Cross-fade inside the reserved #tp-swap region: the
+        // tutorial and hero trade places smoothly, layout stable.
+        setPaneActive(hero, showHero);
+        setPaneActive(tutorial, !showHero && !installedShown);
+        already.classList.toggle("tp-soft-hide", installedShown);
+        note.classList.toggle("tp-soft-hide", installedShown);
+        already.setAttribute("aria-hidden", installedShown ? "true" : "false");
+        note.setAttribute("aria-hidden", installedShown ? "true" : "false");
       }
 
       function applyLanguage() {
@@ -754,6 +855,10 @@
       });
 
       applyLanguage();
+      // Correct language + tutorial are rendered: fade the gate
+      // card in once (CSS held it at opacity 0 until now).
+      try { document.documentElement.classList.add("tp-ready"); }
+      catch (e) { /* CSS failsafe reveals the card regardless */ }
 
       // Loading screen removal. Registered whether gated or not: when
       // gated it sits hidden under the opaque gate, and if the user
@@ -777,7 +882,18 @@
         gate.hidden = false;
         refreshGateMode();
         state.onPromptReady = refreshGateMode;
-        state.onInstalled = function () { gate.hidden = true; };
+        state.onInstalled = function () {
+          // Fade the gate out over the app/loading beneath instead
+          // of vanishing in one frame, then remove it for good.
+          gate.classList.add("tp-gate-hide");
+          setTimeout(function () {
+            gate.hidden = true;
+            try {
+              document.documentElement.classList.remove("tp-gated");
+              document.documentElement.classList.add("tp-standalone");
+            } catch (e) { /* gate is hidden either way */ }
+          }, 320);
+        };
       }
     })();
   </script>
