@@ -98,7 +98,14 @@ class _PostListingScreenState extends State<PostListingScreen> {
       return;
     }
 
-    context.read<ListingsStore>().addListing(Listing(
+    // A Firestore-rejected write rethrows from addListing (the
+    // optimistic entry is rolled back there); this legacy screen
+    // has no error UI, so swallow it here rather than surfacing
+    // an unhandled async error. The live posting path is the
+    // Agent Dashboard form, which shows a snackbar.
+    context
+        .read<ListingsStore>()
+        .addListing(Listing(
           id: DateTime.now().millisecondsSinceEpoch.toString(),
           agentName: name,
           currency: _currency,
@@ -107,7 +114,8 @@ class _PostListingScreenState extends State<PostListingScreen> {
           minAmount: min!,
           maxAmount: max!,
           createdAt: DateTime.now(),
-        ));
+        ))
+        .catchError((Object _) {});
     Navigator.of(context).pop(true);
   }
 

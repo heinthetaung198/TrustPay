@@ -6,15 +6,19 @@
 // shared now, and nothing migrates (the old store was per-browser,
 // so there is nothing shared to carry over).
 //
-// Graceful degradation (Firebase unavailable / offline /
-// tests): writes are optimistic — the listing appears locally
-// immediately and the Firestore write is best-effort. A failed
-// write never throws out of [addListing]/[updateListing]/
-// [setListingActive] (the post form calls addListing without
-// awaiting it, so a thrown error would surface as an unhandled
-// async error); instead the failure is logged and the listing
-// stays visible locally. When Firestore becomes reachable the
-// remote snapshot replaces the local list.
+// Graceful degradation (Firebase unavailable / tests): writes
+// are optimistic — the listing appears locally immediately. But
+// a write Firestore REJECTS (FirebaseException, e.g. the rules
+// deny the create) rolls the optimistic entry back and
+// RETHROWS, so the dashboard shows its error snackbar instead
+// of the listing silently vanishing on the next reload (the
+// 2026-12-13 "agent posts, listing disappears" report: the old
+// code swallowed every write failure with only a debugPrint,
+// the dashboard's My Listings stream never contained the
+// listing, and the Marketplace phantom entry died on reload).
+// Only the degraded no-Firestore-at-all case (StateError from
+// the service, tests / failed init) keeps the local entry and
+// never throws — there is no backend to reject anything there.
 //
 // [listingsStream] is a test seam: pass a fake stream of listings
 // and the store runs entirely off it (see
@@ -23,6 +27,8 @@
 
 import 'dart:async';
 
+import 'package:cloud_firestore/cloud_firestore.dart'
+    show FirebaseException;
 import 'package:flutter/foundation.dart';
 
 import '../data.dart';
@@ -87,8 +93,11 @@ class ListingsStore extends ChangeNotifier {
 
   /// Posts a listing. The agent id comes from the signed-in user
   /// unless the listing already carries one (the dashboard form
-  /// sets it). Inserts locally first, then writes to Firestore;
-  /// a failed write is logged and the local entry stays (see the
+  /// sets it). Inserts locally first, then writes to Firestore.
+  /// If Firestore rejects the write (rules deny), the optimistic
+  /// entry is removed and the error rethrown so the caller shows
+  /// it — never a phantom listing that vanishes on reload. The
+  /// no-Firestore degraded case keeps the local entry (see the
   /// file doc comment).
   Future<void> addListing(Listing listing) async {
     final uid = _uid;
@@ -101,15 +110,22 @@ class ListingsStore extends ChangeNotifier {
     notifyListeners();
     try {
       await _service.addListing(withAgent);
+    } on FirebaseException catch (e) {
+      debugPrint('TrustPay ListingsStore: addListing rejected: $e');
+      _listings.removeWhere((l) => l.id == withAgent.id);
+      notifyListeners();
+      rethrow;
     } catch (e) {
       debugPrint('TrustPay ListingsStore: addListing failed: $e');
     }
   }
 
   /// Edits a listing. Applies locally first, then writes the
-  /// editable fields to Firestore (best-effort, see [addListing]).
+  /// editable fields to Firestore. A rejected write rolls the
+  /// local entry back and rethrows (see [addListing]).
   Future<void> updateListing(Listing listing) async {
     final index = _listings.indexWhere((l) => l.id == listing.id);
+    final previous = index >= 0 ? _listings[index] : null;
     if (index >= 0) {
       _listings[index] = listing;
       _sort();
@@ -117,22 +133,41 @@ class ListingsStore extends ChangeNotifier {
     }
     try {
       await _service.updateListing(listing);
+    } on FirebaseException catch (e) {
+      debugPrint('TrustPay ListingsStore: updateListing rejected: $e');
+      if (previous != null) {
+        final i = _listings.indexWhere((l) => l.id == listing.id);
+        if (i >= 0) _listings[i] = previous;
+        _sort();
+        notifyListeners();
+      }
+      rethrow;
     } catch (e) {
       debugPrint('TrustPay ListingsStore: updateListing failed: $e');
     }
   }
 
   /// Pauses (false) or resumes (true) a listing. Applies locally
-  /// first, then writes to Firestore (best-effort, see
-  /// [addListing]).
+  /// first, then writes to Firestore. A rejected write rolls
+  /// back and rethrows (see [addListing]).
   Future<void> setListingActive(String id, bool active) async {
     final index = _listings.indexWhere((l) => l.id == id);
+    final previous = index >= 0 ? _listings[index] : null;
     if (index >= 0) {
       _listings[index] = _listings[index].copyWith(active: active);
       notifyListeners();
     }
     try {
       await _service.setListingActive(id, active);
+    } on FirebaseException catch (e) {
+      debugPrint(
+          'TrustPay ListingsStore: setListingActive rejected: $e');
+      if (previous != null) {
+        final i = _listings.indexWhere((l) => l.id == id);
+        if (i >= 0) _listings[i] = previous;
+        notifyListeners();
+      }
+      rethrow;
     } catch (e) {
       debugPrint('TrustPay ListingsStore: setListingActive failed: $e');
     }

@@ -561,6 +561,56 @@ void main() {
       expect(store.listings.first.active, isFalse);
       store.dispose();
     });
+
+    // Regression (2026-12-13): agent posts, listing disappears.
+    // A Firestore-REJECTED write (rules deny) was swallowed with
+    // only a debugPrint: the optimistic entry showed in the
+    // Marketplace, never reached My Listings, and vanished on
+    // reload with no error anywhere. Now it must roll back and
+    // rethrow so the dashboard snackbar fires.
+    test('addListing rolls back and rethrows when Firestore '
+        'rejects the write', () async {
+      final store = ListingsStore(
+        service: _RejectingListingsService(),
+        listingsStream: const Stream<List<Listing>>.empty(),
+      );
+      await expectLater(
+        store.addListing(usdListing()),
+        throwsA(isA<FirebaseException>()),
+      );
+      expect(store.listings, isEmpty);
+      store.dispose();
+    });
+
+    test('updateListing rolls back and rethrows when Firestore '
+        'rejects the write', () async {
+      final store = ListingsStore(
+        service: _RejectingListingsService(),
+        listingsStream: Stream<List<Listing>>.value([usdListing()]),
+      );
+      await Future<void>.delayed(const Duration(milliseconds: 10));
+      await expectLater(
+        store.updateListing(usdListing(sell: 6000)),
+        throwsA(isA<FirebaseException>()),
+      );
+      expect(store.listings.first.sellPrice, 5348);
+      store.dispose();
+    });
+
+    test('setListingActive rolls back and rethrows when Firestore '
+        'rejects the write', () async {
+      final store = ListingsStore(
+        service: _RejectingListingsService(),
+        listingsStream: Stream<List<Listing>>.value([usdListing()]),
+      );
+      await Future<void>.delayed(const Duration(milliseconds: 10));
+      await expectLater(
+        store.setListingActive('listing-1', false),
+        throwsA(isA<FirebaseException>()),
+      );
+      expect(store.listings.first.active, isTrue);
+      store.dispose();
+    });
   });
 
   group('FcmService (no Firebase)', () {
@@ -663,6 +713,26 @@ void main() {
 // Fakes for the admin-role tests above. Fake throws
 // UnimplementedError for anything not overridden, so every member
 // the code under test touches is overridden here.
+
+/// A listings service whose every write is rejected by Firestore
+/// (rules deny) — the 2026-12-13 disappearing-listing regression.
+class _RejectingListingsService extends ListingsService {
+  FirebaseException get _denied => FirebaseException(
+        plugin: 'cloud_firestore',
+        code: 'permission-denied',
+        message: 'Missing or insufficient permissions.',
+      );
+
+  @override
+  Future<void> addListing(Listing listing) async => throw _denied;
+
+  @override
+  Future<void> updateListing(Listing listing) async => throw _denied;
+
+  @override
+  Future<void> setListingActive(String id, bool active) async =>
+      throw _denied;
+}
 class _FakeUser extends Fake implements User {
   _FakeUser({required this.uid, required this.email});
   @override
