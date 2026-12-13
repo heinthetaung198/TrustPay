@@ -310,12 +310,15 @@
        so geometry is identical:
        - Mobile prompt-expected browsers that never offered a
          prompt may really be a Chrome Custom Tab (e.g. Telegram)
-         with no menu install, so the Open-in-browser rescue
-         stays here under the steps.
+         with no menu install: the body script auto-attempts
+         Chrome after the capability check (timestamp-guarded),
+         and this prominent Open-in-Chrome button is the manual
+         path (a tap must exit the Custom Tab to full Chrome).
        - Menu-only Android browsers (Kiwi/Firefox/Mi) get the
-         Open-in-Chrome rescue: the body script auto-attempts
-         Chrome once (their menu install can silently fail, e.g.
-         MIUI shortcut permission), and this button is the manual
+         same Open-in-Chrome rescue: the body script
+         auto-attempts Chrome once (their menu install can
+         silently fail, e.g. MIUI shortcut permission), and
+         this prominent filled button is the obvious manual
          path if that attempt was blocked or Chrome is absent.
          The tutorial steps above remain usable either way.
        - iOS and desktop get the done line instead. */
@@ -327,12 +330,15 @@
       position: absolute; top: 0; left: 0; right: 0; width: 100%;
       height: 44px; min-height: 44px; max-height: 44px; margin: 0;
       display: none; align-items: center; justify-content: center; gap: 8px;
+      /* Filled primary: if the automatic Chrome attempt was
+         blocked, this tap path must be unmissable. */
       border: 2px solid #1565D8; border-radius: 12px;
-      background: #FFFFFF; color: #1565D8;
+      background: #1565D8; color: #FFFFFF;
+      box-shadow: 0 8px 20px rgba(21, 101, 216, 0.35);
       font-size: 15px; line-height: 1.25; font-weight: 800;
       text-decoration: none; overflow: hidden;
     }
-    #tp-open2-btn:active, #tp-chrome-btn:active { background: #E8F0FE; }
+    #tp-open2-btn:active, #tp-chrome-btn:active { background: #0D47A1; }
     html.tp-ctx-install-chrome #tp-open2-btn,
     html.tp-ctx-install-samsung #tp-open2-btn,
     html.tp-ctx-install-edge #tp-open2-btn,
@@ -481,10 +487,12 @@
         var mobile = /Android|iPhone|iPad|iPod|Mobile/i.test(ua);
         // Telegram has no reliable UA token on either platform (its
         // Android in-app browser is a Chrome Custom Tab that looks
-        // like Chrome); the token is matched when present, and the
-        // no-prompt fallback button (body script) rescues the
-        // Custom Tab case where no token exists. Same for other
-        // messengers whose WebViews masquerade as Chrome/Safari.
+        // like Chrome); the token is matched when present, and
+        // where no token exists the body script rescues the Custom
+        // Tab case: no install prompt within the capability-check
+        // window auto-attempts full Chrome (timestamp-guarded),
+        // with the tutorial + Open-in-Chrome button underneath.
+        // Same for other messengers masquerading as Chrome/Safari.
         var webview = /Messenger/i.test(ua) ||
           /FBAN|FBAV|FB_IAB|FBIOS/i.test(ua) ||
           /Instagram/i.test(ua) ||
@@ -718,8 +726,8 @@
             <p class="tp-step"><span class="tp-step-num">3</span><span class="tp-step-text"><span class="tp-my">Safari မှာ Home Screen ထဲ ထည့်ပါ</span><span class="tp-en">Then Add to Home Screen</span></span></p>
           </div>
           <div class="tp-tut-bottom">
-            <a id="tp-open2-btn" href="intent://trustpay-ashen.vercel.app#Intent;action=android.intent.action.VIEW;scheme=https;S.browser_fallback_url=https%3A%2F%2Ftrustpay-ashen.vercel.app;end">
-              <span class="tp-my">Browser မှာ ဖွင့်ရန်</span><span class="tp-en">Open in browser</span>
+            <a id="tp-open2-btn" href="intent://trustpay-ashen.vercel.app#Intent;action=android.intent.action.VIEW;scheme=https;package=com.android.chrome;S.browser_fallback_url=https%3A%2F%2Ftrustpay-ashen.vercel.app;end">
+              <span class="tp-my">Chrome မှာ ဖွင့်ရန်</span><span class="tp-en">Open in Chrome</span>
             </a>
             <a id="tp-chrome-btn" href="intent://trustpay-ashen.vercel.app#Intent;action=android.intent.action.VIEW;scheme=https;package=com.android.chrome;S.browser_fallback_url=https%3A%2F%2Ftrustpay-ashen.vercel.app;end">
               <span class="tp-my">Chrome မှာ ဖွင့်ရန်</span><span class="tp-en">Open in Chrome</span>
@@ -747,6 +755,7 @@
       var installBtn = document.getElementById("tp-install-btn");
       var openBtn = document.getElementById("tp-open-btn");
       var chromeBtn = document.getElementById("tp-chrome-btn");
+      var open2Btn = document.getElementById("tp-open2-btn");
       var toggle = document.getElementById("tp-lang-toggle");
 
       // Backup only: the head script normally set these classes
@@ -776,27 +785,46 @@
       // browsers, so Chrome is called by package name; it is
       // preinstalled on almost every Android phone even when it
       // is not the default browser (whose identity is unknown:
-      // Mi, Kiwi, ...). Applies to detected Android social/in-app
-      // WebViews and to menu-only Android browsers (Kiwi, Mi,
-      // Firefox), whose menu install can silently fail (e.g.
-      // MIUI shortcut permission) and would otherwise trap the
-      // user behind the hard gate. Attempted exactly once per
-      // session: the guard is written and read back BEFORE
-      // navigating, so if the intent is blocked (some WebViews
-      // and browsers deny gesture-less intent navigation), Chrome
-      // is absent and the fallback URL reloads this page here, or
-      // it otherwise fails, the stable gate simply remains --
-      // tutorial steps plus manual button -- and never loops. If
-      // sessionStorage is unavailable, do not auto-open at all
-      // (the manual button is the safe path). Prompt-expected
-      // browsers, iOS, desktop, and the installed app never take
-      // this path; if a prompt somehow arrived, the button path
-      // wins and no rescue is attempted.
+      // Mi, Kiwi, ...). Two entry points:
+      // (a) Detected Android social/in-app WebViews and menu-only
+      //     Android browsers (Kiwi, Mi, Firefox), whose menu
+      //     install can silently fail (e.g. MIUI shortcut
+      //     permission) and would otherwise trap the user behind
+      //     the hard gate: attempt on load, once per session.
+      // (b) Chrome-classified / generic mobile contexts where
+      //     the capability check found NO install prompt: this
+      //     is the tokenless Chrome Custom Tab case (Telegram),
+      //     which looks exactly like Chrome but can never offer
+      //     the prompt or a menu install. Attempt after the
+      //     check, guarded by a localStorage TIMESTAMP, because
+      //     the intent from real Chrome opens a NEW Chrome tab
+      //     with fresh sessionStorage -- a session guard alone
+      //     would tab-loop. Within the guard window no second
+      //     attempt is made (the new tab just shows the tutorial
+      //     + manual button); a legitimate re-entry after the
+      //     window bounces again. Samsung/Edge/Opera are
+      //     deliberately excluded from (b): they are
+      //     prompt-capable browsers in their own right, so a
+      //     missing prompt there most likely means already
+      //     installed, and bouncing their users to Chrome would
+      //     be unwanted; their tutorial keeps the manual
+      //     Open-in-Chrome button. Desktop and iOS never
+      //     auto-attempt. If a prompt arrived, the button path
+      //     wins and no rescue is attempted.
+      // Guards are written and read back BEFORE navigating, so
+      // if the intent is blocked (some WebViews/browsers deny
+      // gesture-less intent navigation), Chrome is absent and
+      // the fallback URL reloads this page here, or it otherwise
+      // fails, the stable gate simply remains -- tutorial steps
+      // plus prominent manual Chrome button -- and never loops.
+      // Storage unavailable -> no auto-open at all (manual only).
       var chromeIntentUrl = "intent://trustpay-ashen.vercel.app" +
         "#Intent;action=android.intent.action.VIEW;scheme=https;" +
         "package=com.android.chrome;" +
         "S.browser_fallback_url=https%3A%2F%2Ftrustpay-ashen.vercel.app;end";
       var autoBounceKey = "trustpay_chrome_rescue_attempted_v1";
+      var rescueAtKey = "trustpay_chrome_rescue_at_v1";
+      var rescueGuardMs = 120000; // 2 minutes: blocks tab loops, allows later re-entry
       function markAutoBounceAttempted() {
         try {
           window.sessionStorage.setItem(autoBounceKey, "1");
@@ -805,18 +833,75 @@
           return false;
         }
       }
+      function markRescueAttemptedAt() {
+        try {
+          var now = String(Date.now());
+          window.localStorage.setItem(rescueAtKey, now);
+          return window.localStorage.getItem(rescueAtKey) === now;
+        } catch (e) {
+          return false;
+        }
+      }
+      function rescueGuardAllows() {
+        try {
+          var last = parseInt(window.localStorage.getItem(rescueAtKey), 10);
+          if (isNaN(last)) return true;
+          return Date.now() - last > rescueGuardMs;
+        } catch (e) {
+          return false; // cannot prove loop safety: manual button only
+        }
+      }
       // A manual attempt also counts: if its fallback reloads
-      // this page, do not then auto-open on top of it. The
-      // buttons themselves stay usable for another manual tap.
-      // (The WebView button is a default-browser intent, the
-      // escape hatch if Chrome is absent; the tutorial button
-      // targets Chrome, same as the automatic attempt.)
+      // this page, or it lands in a fresh Chrome tab, do not
+      // then auto-open on top of it. The buttons themselves stay
+      // usable for another manual tap. (The WebView button is a
+      // default-browser intent, the escape hatch if Chrome is
+      // absent; the tutorial buttons target Chrome, same as the
+      // automatic attempts.)
       if (openBtn) openBtn.addEventListener("click", function () {
         markAutoBounceAttempted();
       });
       if (chromeBtn) chromeBtn.addEventListener("click", function () {
         markAutoBounceAttempted();
+        markRescueAttemptedAt();
       });
+      if (open2Btn) open2Btn.addEventListener("click", function () {
+        markAutoBounceAttempted();
+        markRescueAttemptedAt();
+      });
+      var chromeAttemptedThisPage = false;
+      function attemptChromeIntent(strengthened) {
+        if (chromeAttemptedThisPage) return;
+        chromeAttemptedThisPage = true;
+        if (!strengthened) {
+          // Social WebViews: plain location navigation is
+          // proven live (Messenger -> Chrome); do not regress it.
+          try {
+            window.location.href = chromeIntentUrl;
+          } catch (e) { /* blocked: stable gate + manual button remain */ }
+          return;
+        }
+        // Kiwi stayed on the tutorial live: gesture-less
+        // location intent navigation evidently did not navigate
+        // there. Add the hidden-iframe intent mechanism some
+        // browsers allow without a gesture, then fall back to
+        // location navigation shortly after if this page is
+        // still visible (if Chrome opened, the page is hidden
+        // and the second mechanism must not double-open).
+        try {
+          var frame = document.createElement("iframe");
+          frame.setAttribute("aria-hidden", "true");
+          frame.style.display = "none";
+          frame.src = chromeIntentUrl;
+          document.body.appendChild(frame);
+        } catch (e) { /* location fallback below still runs */ }
+        setTimeout(function () {
+          if (document.hidden) return;
+          try {
+            window.location.href = chromeIntentUrl;
+          } catch (e) { /* blocked: tutorial + manual button remain */ }
+        }, 350);
+      }
       function autoOpenInChrome() {
         var rescueCtx = ["webview-android", "instruct-kiwi",
           "instruct-mi", "instruct-firefox"].some(function (c) {
@@ -832,9 +917,28 @@
           return; // cannot prove once-per-session: manual button only
         }
         if (!markAutoBounceAttempted()) return;
-        try {
-          window.location.href = chromeIntentUrl;
-        } catch (e) { /* blocked: stable gate + manual button remain */ }
+        attemptChromeIntent(state.context !== "webview-android" &&
+          !root.classList.contains("tp-ctx-webview-android"));
+      }
+      // After-check rescue for tokenless Custom Tabs (Telegram):
+      // Chrome-classified or generic mobile, no prompt arrived.
+      // Also used after prompt dismissal: the user is in a
+      // context that just proved it cannot complete button
+      // install here, so push to full Chrome once, guarded;
+      // the tutorial + manual button remain underneath either
+      // way, and the timestamp guard stops any tab loop.
+      function rescueAfterCheck() {
+        var ctx = ["install-chrome", "install-generic"].some(function (c) {
+          return state.context === c ||
+            root.classList.contains("tp-ctx-" + c);
+        });
+        if (state.standalone || !ctx) return;
+        if (state.deferredPrompt ||
+            root.classList.contains("tp-prompt-ready")) return;
+        if (!rescueGuardAllows()) return;
+        if (!markRescueAttemptedAt()) return;
+        markAutoBounceAttempted();
+        attemptChromeIntent(true);
       }
 
       // Install button readiness is a visual state only (dim ->
@@ -846,8 +950,10 @@
       // install via button (a Chrome Custom Tab / in-app browser
       // such as Telegram, a Chromium fork, or already installed):
       // swap the same reserved slot to the step-by-step menu
-      // tutorial for this browser (with the Open-in-browser
-      // rescue under the steps on mobile) instead of a
+      // tutorial for this browser (with the Open-in-Chrome
+      // rescue under the steps on mobile, plus one guarded
+      // automatic Chrome attempt for Chrome-classified/generic
+      // mobile -- the Telegram Custom Tab case) instead of a
       // permanently dim dead button. Opacity/visibility only;
       // layout cannot move. A late prompt swaps back to the
       // bright button (setReady removes tp-tutorial).
@@ -883,15 +989,18 @@
           } else {
             // Dismissed: swap to the step-by-step menu tutorial
             // immediately so the user is never stuck with a dead
-            // button (mobile tutorial keeps the Open-in-browser
-            // rescue under the steps).
+            // button, and make the one guarded Chrome attempt
+            // (mobile tutorial keeps the Open-in-Chrome rescue
+            // under the steps either way).
             setReady(false);
             if (installCtx) root.classList.add("tp-tutorial");
+            rescueAfterCheck();
           }
         }).catch(function () {
           state.deferredPrompt = null;
           setReady(false);
           if (installCtx) root.classList.add("tp-tutorial");
+          rescueAfterCheck();
         });
       });
 
@@ -924,6 +1033,11 @@
             if (!state.deferredPrompt &&
                 !root.classList.contains("tp-prompt-ready")) {
               root.classList.add("tp-tutorial");
+              // No prompt in a Chrome-classified/generic mobile
+              // context = likely a tokenless Custom Tab
+              // (Telegram) that can never install here: push to
+              // full Chrome once, timestamp-guarded.
+              rescueAfterCheck();
             }
           }, 4000);
         }
