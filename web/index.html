@@ -23,7 +23,7 @@
   <meta name="theme-color" content="#1565D8">
   <!-- The app has its own EN/Myanmar toggle; never offer browser
        auto-translate, which pops up on first open and can mangle
-       the tutorial UI. -->
+       the gate UI. -->
   <meta name="google" content="notranslate">
 
   <!-- iOS meta tags & icons -->
@@ -43,66 +43,60 @@
        - #loading: branded loading screen for the installed app while
          Flutter Web downloads/initialises. Removed on the
          flutter-first-frame event (30s fallback so it can never stick).
-       - #install-gate: hard install gate with a guided tutorial.
-         TrustPay is install-only: if the page is not running as an
-         installed (standalone) app, the gate covers everything until
-         the user installs it. The tutorial adapts to whatever the
-         link was opened with (Chrome, Samsung Internet, Mi Browser,
-         Firefox, iOS Safari, Facebook/Messenger WebViews, desktop):
-         a mockup of that browser with the tap target highlighted,
-         plus numbered steps. When the browser offers a one-tap
-         install prompt, a big Install button replaces the tutorial.
-         Install is mandatory in every context: contexts that cannot
-         install (in-app WebViews, desktop Firefox/Safari) are blocked
-         too, with a tutorial guiding the user to open the link in
-         Chrome/Safari and install there. */
+       - #install-gate: hard install gate. TrustPay is install-only:
+         if the page is not running as an installed (standalone) app,
+         the gate covers everything until the user installs it, in
+         every opening context (option A). No app use without
+         installing, anywhere.
+
+       STABILITY BY DESIGN (the previous tutorial gate jumped on
+       phones; this one cannot):
+       - The head script decides standalone/language/opening-context
+         BEFORE first paint and publishes them as classes on <html>.
+         CSS shows exactly the right variant from the first frame.
+       - All text is static markup in both languages; JS never
+         rewrites text, so there is no language flash or reflow.
+       - Every block has a fixed or reserved height and the whole
+         card fits one phone screen, so nothing scrolls (mobile
+         URL bars never show/hide and resize the overlay), nothing
+         re-centres, and no height ever changes after first paint.
+       - ONE primary action area of fixed height: an Install button
+         (browsers that offer beforeinstallprompt), an
+         "Open in browser" button (Android in-app WebViews, bounced
+         to the phone's default browser via intent URL), or one
+         instruction line (iOS, Mi Browser, Firefox, desktop
+         non-Chrome). The Install button is present from first paint
+         and only changes visual state when the prompt is ready. */
     * { box-sizing: border-box; }
-    [hidden] { display: none !important; }
     html, body { margin: 0; padding: 0; }
     body {
       font-family: -apple-system, "Segoe UI", Roboto, "Noto Sans Myanmar", Arial, sans-serif;
       color: #1A1D21;
       /* Same gradient as the startup screens: the very first paint
-         is already branded, so there is no white flash before the
-         gate/loading content fades in. */
+         is already branded, so there is no white flash. */
       background: linear-gradient(180deg, #E8F0FE 0%, #FFFFFF 60%);
       min-height: 100vh;
     }
-    /* First-paint state decided by the head script (before body
-       paint): gated users see the gate immediately, never the
-       loading screen first; installed users see loading only. */
-    html.tp-gated #loading { display: none; }
-    html.tp-gated #install-gate { display: flex !important; }
-    /* Gate card + language toggle fade in once, after the body
-       script has rendered the stored language and tutorial, so
-       there is no wrong-language flash or tutorial pop-in. The
-       delayed failsafe reveals them even if that script fails. */
-    .tp-gate-card, .tp-lang-toggle {
-      transition: opacity 0.3s ease;
-      animation: tp-failsafe-in 0.01s linear 1.2s forwards;
-    }
-    html:not(.tp-ready) .tp-gate-card,
-    html:not(.tp-ready) .tp-lang-toggle { opacity: 0; }
-    @keyframes tp-failsafe-in { to { opacity: 1; } }
-    /* Loading tagline is static Myanmar in markup; hide it until
-       the stored language is applied so returning English users
-       never see it flash. */
-    .tp-tagline { transition: opacity 0.3s ease; animation: tp-failsafe-in 0.01s linear 1.2s forwards; }
-    html:not(.tp-ready) .tp-tagline { opacity: 0; }
+
+    /* Language variants: Myanmar by default (also if JS fails),
+       English only when the head script / toggle set tp-lang-en. */
+    .tp-en { display: none; }
+    html.tp-lang-en .tp-en { display: inline; }
+    html.tp-lang-en .tp-my { display: none; }
 
     .tp-mark {
-      width: 84px; height: 84px; border-radius: 22px;
+      width: 80px; height: 80px; border-radius: 22px; flex: none;
       background: linear-gradient(145deg, #1E74E8, #0D47A1);
       display: flex; align-items: center; justify-content: center;
       box-shadow: 0 10px 28px rgba(21, 101, 216, 0.28);
     }
-    .tp-mark svg { width: 56px; height: 56px; display: block; }
+    .tp-mark svg { width: 54px; height: 54px; display: block; }
     .tp-wordmark {
       font-size: 32px; font-weight: 800; letter-spacing: 0.5px;
-      color: #0D47A1; line-height: 1.15;
+      color: #0D47A1; line-height: 1.15; flex: none;
     }
 
-    /* Loading screen */
+    /* Loading screen (installed app only; gated users never see it) */
     #loading {
       position: fixed; inset: 0; z-index: 9999;
       display: flex; flex-direction: column; align-items: center; justify-content: center;
@@ -110,6 +104,7 @@
       background: linear-gradient(180deg, #E8F0FE 0%, #FFFFFF 55%);
       transition: opacity 0.35s ease;
     }
+    html.tp-gated #loading { display: none; }
     #loading.tp-hide { opacity: 0; pointer-events: none; }
     .tp-tagline { font-size: 14px; color: #6B7280; line-height: 1.6; max-width: 320px; }
     .tp-progress {
@@ -125,17 +120,21 @@
       100% { transform: translateX(250%); }
     }
 
-    /* Install gate */
+    /* Install gate: one stable screen, fixed layout, fits one
+       phone screen so it never scrolls and never re-centres. */
     #install-gate {
       position: fixed; inset: 0; z-index: 10000;
-      display: flex; align-items: flex-start; justify-content: center;
-      padding: 24px 20px; overflow-y: auto;
+      display: none; align-items: center; justify-content: center;
+      padding: 20px; overflow-y: auto; overscroll-behavior: contain;
       background: linear-gradient(180deg, #E8F0FE 0%, #FFFFFF 60%);
       transition: opacity 0.3s ease;
     }
+    html.tp-gated #install-gate { display: flex; }
     #install-gate.tp-gate-hide { opacity: 0; pointer-events: none; }
+    #install-gate.tp-gate-gone { display: none !important; }
     .tp-lang-toggle {
       position: absolute; top: 16px; right: 16px;
+      min-width: 88px; text-align: center;
       background: #FFFFFF; color: #1565D8;
       border: 1px solid #C7DBF8; border-radius: 999px;
       padding: 7px 14px; font-size: 13px; font-weight: 700;
@@ -144,163 +143,111 @@
     .tp-gate-card {
       width: 100%; max-width: 400px; text-align: center;
       display: flex; flex-direction: column; align-items: center; gap: 12px;
-      margin: auto 0;
     }
-    .tp-gate-card .tp-mark { width: 80px; height: 80px; border-radius: 22px; }
-    .tp-gate-card .tp-mark svg { width: 54px; height: 54px; }
     .tp-gate-title {
       font-size: 24px; font-weight: 800; color: #0D47A1;
-      line-height: 1.35; margin: 2px 0 0;
+      line-height: 1.35; margin: 0; max-width: 340px;
+      min-height: 65px; /* two lines, either language */
+      display: flex; align-items: center; justify-content: center;
     }
     .tp-gate-reason {
       font-size: 15px; line-height: 1.7; color: #4B5563;
       margin: 0; max-width: 340px;
+      min-height: 78px; /* three lines, either language */
+      display: flex; align-items: center; justify-content: center;
     }
 
-    /* Hero/tutorial swap region: both panes share one reserved
-       grid cell and cross-fade, so when beforeinstallprompt fires
-       (or is dismissed) nothing jumps, collapses, or re-centres.
-       The reserved height matches a typical tutorial, so the
-       already-installed card below never moves. */
-    #tp-swap {
-      display: grid; width: 100%; max-width: 340px;
-      min-height: 324px; margin-top: 4px;
+    /* The one primary action area: fixed height in every context. */
+    .tp-action { width: 100%; max-width: 340px; height: 64px; flex: none; }
+    .tp-primary {
+      width: 100%; height: 64px;
+      display: none; align-items: center; justify-content: center; gap: 10px;
+      border-radius: 16px; padding: 8px 20px;
+      font-size: 18px; font-weight: 800; font-family: inherit;
+      text-decoration: none; text-align: center; line-height: 1.35;
     }
-    .tp-swap-pane {
-      grid-area: 1 / 1; width: 100%;
-      opacity: 0; visibility: hidden; pointer-events: none;
-      transform: translateY(6px);
-      transition: opacity 0.35s ease, transform 0.35s ease,
-        visibility 0s linear 0.35s;
+    button.tp-primary { border: 0; cursor: pointer; }
+    /* Install button: present from first paint in a calm waiting
+       state; when beforeinstallprompt is ready it only brightens
+       (state change, zero layout shift). */
+    #tp-install-btn {
+      background: #1565D8; color: #FFFFFF;
+      opacity: 0.55; box-shadow: none; cursor: default;
+      transition: opacity 0.3s ease, box-shadow 0.3s ease;
     }
-    .tp-swap-pane.tp-active {
-      opacity: 1; visibility: visible; pointer-events: auto;
-      transform: none;
-      transition: opacity 0.35s ease, transform 0.35s ease,
-        visibility 0s;
-    }
-    /* One-tap install hero (beforeinstallprompt available),
-       centred in the reserved region. */
-    #tp-hero {
-      align-self: center; justify-self: center;
-      display: flex; flex-direction: column; align-items: center; gap: 8px;
-    }
-    .tp-install-btn {
-      width: 100%;
-      display: inline-flex; align-items: center; justify-content: center; gap: 10px;
-      background: #1565D8; color: #FFFFFF; border: 0; border-radius: 16px;
-      padding: 18px 20px; font-size: 18px; font-weight: 800;
-      font-family: inherit; cursor: pointer;
+    html.tp-prompt-ready #tp-install-btn {
+      opacity: 1; cursor: pointer;
       box-shadow: 0 10px 26px rgba(21, 101, 216, 0.35);
     }
-    .tp-install-btn:active { background: #0D47A1; }
-    .tp-hero-sub { font-size: 13px; color: #6B7280; line-height: 1.6; }
-
-    /* Guided tutorial: browser mockup + numbered steps */
-    #tp-tutorial {
-      align-self: start; justify-self: center;
-      display: flex; flex-direction: column; align-items: center; gap: 14px;
-    }
-    .tp-mock {
-      width: 100%; max-width: 320px; text-align: left;
-      background: #FFFFFF; border: 1px solid #E5E7EB; border-radius: 18px;
-      overflow: hidden; box-shadow: 0 8px 24px rgba(13, 71, 161, 0.10);
-    }
-    .tp-mock-bar {
-      display: flex; align-items: center; gap: 8px;
-      padding: 10px 12px; background: #F8FAFC;
-      border-bottom: 1px solid #EEF2F7;
-    }
-    .tp-mock-url {
-      flex: 1; min-width: 0; background: #EEF2F7; border-radius: 999px;
-      padding: 6px 12px; font-size: 12px; color: #6B7280;
-      white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
-    }
-    .tp-mock-title {
-      flex: 1; min-width: 0; font-size: 13px; font-weight: 700; color: #374151;
-      white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
-    }
-    .tp-mock-menu { padding: 8px; display: flex; flex-direction: column; gap: 2px; }
-    .tp-mock-row {
-      display: flex; align-items: center; gap: 10px;
-      padding: 10px 12px; border-radius: 10px;
-      font-size: 14px; color: #6B7280; line-height: 1.4;
-    }
-    .tp-mock-row svg { flex: none; }
-    .tp-mock-row.hl {
-      background: #E8F0FE; color: #0D47A1; font-weight: 800;
-      box-shadow: inset 0 0 0 2px #1565D8;
-    }
-    .tp-mock-row.hl-soft { background: #F0F6FF; color: #0D47A1; font-weight: 700; }
-    .tp-mock-bottom {
-      display: flex; align-items: center; justify-content: space-around;
-      padding: 10px 14px; background: #F8FAFC;
-      border-top: 1px solid #EEF2F7;
-    }
-    .tp-mock-icon {
-      width: 32px; height: 32px; flex: none; position: relative;
-      display: flex; align-items: center; justify-content: center;
-      border-radius: 50%; color: #4B5563;
-    }
-    .tp-mock-icon svg { display: block; }
-    /* Calm breathing ring on the exact spot to tap next: always
-       visible, gently swelling, never flashing on/off. */
-    .tp-tap::after {
-      content: ""; position: absolute; inset: -4px;
-      border: 2px solid rgba(21, 101, 216, 0.65); border-radius: 50%;
-      animation: tp-pulse 2.8s ease-in-out infinite; pointer-events: none;
-    }
-    @keyframes tp-pulse {
-      0%, 100% { transform: scale(0.96); opacity: 0.5; }
-      50% { transform: scale(1.12); opacity: 0.95; }
-    }
-    .tp-tut-steps {
-      width: 100%; text-align: left;
-      display: flex; flex-direction: column; gap: 10px;
-    }
-    .tp-tut-step {
-      display: flex; gap: 10px; align-items: flex-start;
-      font-size: 15px; line-height: 1.65; color: #374151;
-    }
-    .tp-step-num {
-      flex: none; width: 24px; height: 24px; border-radius: 50%;
+    html.tp-prompt-ready #tp-install-btn:active { background: #0D47A1; }
+    /* Open-in-browser button (Android WebViews): always active. */
+    #tp-open-btn {
       background: #1565D8; color: #FFFFFF;
-      font-size: 13px; font-weight: 800;
-      display: flex; align-items: center; justify-content: center;
-      margin-top: 1px;
+      box-shadow: 0 10px 26px rgba(21, 101, 216, 0.35);
     }
+    #tp-open-btn:active { background: #0D47A1; }
+    /* One instruction line where no button can work (iOS, Mi
+       Browser, Firefox, desktop non-Chrome, iOS WebViews). Same
+       fixed-height area, so layout is identical in every context. */
+    .tp-instruct {
+      background: #E8F0FE; color: #0D47A1;
+      border: 1px solid #C7DBF8; font-size: 16px; font-weight: 700;
+    }
+    /* Which primary element shows, decided pre-paint by context. */
+    html[class*="tp-ctx-install-"] #tp-install-btn { display: inline-flex; }
+    html.tp-ctx-webview-android #tp-open-btn { display: inline-flex; }
+    html[class*="tp-ctx-instruct-"] .tp-instruct,
+    html.tp-ctx-webview-ios .tp-instruct { display: flex; }
+    .tp-var { display: none; }
+    html.tp-ctx-webview-ios .tp-var-webview-ios,
+    html.tp-ctx-instruct-ios .tp-var-ios,
+    html.tp-ctx-instruct-mi .tp-var-mi,
+    html.tp-ctx-instruct-firefox .tp-var-firefox,
+    html.tp-ctx-instruct-desktop .tp-var-desktop { display: block; }
 
-    /* Already-installed guidance (menu Install option hides once
-       installed, while a browser tab stays gated) */
+    /* One help line under the action, reserved height, static text
+       per context (never changes after first paint). */
+    .tp-sub {
+      width: 100%; max-width: 340px; min-height: 48px; flex: none;
+      display: flex; align-items: center; justify-content: center;
+      font-size: 13px; color: #6B7280; line-height: 1.6; text-align: center;
+    }
+    .tp-subvar { display: none; }
+    html.tp-ctx-install-chrome .tp-subvar-chrome,
+    html.tp-ctx-install-chrome-desktop .tp-subvar-chrome-desktop,
+    html.tp-ctx-install-samsung .tp-subvar-samsung,
+    html.tp-ctx-install-edge .tp-subvar-edge,
+    html.tp-ctx-install-opera .tp-subvar-opera,
+    html.tp-ctx-install-generic .tp-subvar-generic,
+    html.tp-ctx-webview-android .tp-subvar-webview-android,
+    html.tp-ctx-webview-ios .tp-subvar-webview-ios,
+    html[class*="tp-ctx-instruct-"] .tp-subvar-instruct { display: block; }
+
+    /* Already-installed guidance, always visible, stable position
+       (the menu Install entry hides once installed, while a
+       browser tab remains gated). */
     .tp-already {
-      width: 100%; max-width: 340px;
+      width: 100%; max-width: 340px; min-height: 68px; flex: none;
+      display: flex; align-items: center; justify-content: center;
       background: #FFFBEB; border: 1px solid #FDE68A; border-radius: 12px;
       padding: 10px 14px; font-size: 14px; line-height: 1.65; color: #92400E;
     }
-    .tp-gate-note { font-size: 13px; color: #6B7280; margin: 0; }
-    /* Installed state fades these out in place instead of removing
-       them, so the card layout does not collapse or jump. */
-    .tp-already, .tp-gate-note {
-      transition: opacity 0.35s ease, visibility 0s linear 0.35s;
-    }
-    .tp-soft-hide {
-      opacity: 0 !important; visibility: hidden !important;
-      pointer-events: none;
+    .tp-gate-note {
+      font-size: 13px; color: #6B7280; margin: 0; height: 20px; flex: none;
+      display: flex; align-items: center; justify-content: center;
     }
     @media (prefers-reduced-motion: reduce) {
-      .tp-tap::after, .tp-progress-bar { animation: none; }
-      .tp-tap::after { opacity: 0.85; }
-      #loading, #install-gate, .tp-gate-card, .tp-lang-toggle,
-      .tp-tagline, .tp-swap-pane, .tp-already, .tp-gate-note {
-        transition: none;
-      }
-      .tp-swap-pane { transform: none; }
+      .tp-progress-bar { animation: none; }
+      #loading, #install-gate, #tp-install-btn { transition: none; }
     }
   </style>
   <script>
-    // Early gate state, decided before first paint: is this the installed
-    // app, which language, and capture the install prompt as soon as the
-    // browser offers it (it can fire before the body script runs).
+    // Early gate state, decided before first paint: installed or not,
+    // which language, what the link was opened with, and capture the
+    // install prompt as soon as the browser offers it (it can fire
+    // before the body script runs). Published as classes on <html>
+    // so CSS renders the final screen from the first frame: nothing
+    // is rendered, rewritten, or resized by JS afterwards.
     (function () {
       var standalone = false;
       try {
@@ -325,15 +272,62 @@
         }
       } catch (e) { /* storage unavailable: keep default */ }
 
-      // Publish the decided state on <html> before the body paints:
-      // CSS shows gate-vs-loading correctly from the first frame
-      // (no loading-then-gate flicker) and the document language
-      // already matches the stored language (no text flash).
+      function isIOS() {
+        var ua = window.navigator.userAgent || "";
+        return /iphone|ipad|ipod/i.test(ua) ||
+          (window.navigator.platform === "MacIntel" &&
+            window.navigator.maxTouchPoints > 1);
+      }
+
+      // What was the link opened with? Order matters: in-app WebViews
+      // embed Chrome/Safari tokens, and several Android browsers embed
+      // the Chrome token, so specific checks run before generic ones.
+      //   webview-android: cannot install; one tap bounces to the
+      //     phone's default browser via intent URL, install there.
+      //   webview-ios: iOS cannot open Safari programmatically; one
+      //     instruction line (menu -> Open in Safari).
+      //   install-*: browser offers beforeinstallprompt (one-tap
+      //     Install button) with a static menu fallback line.
+      //   instruct-*: no install prompt exists; one instruction line.
+      function detectContext() {
+        var ua = window.navigator.userAgent || "";
+        var mobile = /Android|iPhone|iPad|iPod|Mobile/i.test(ua);
+        var webview = /Messenger/i.test(ua) ||
+          /FBAN|FBAV|FB_IAB|FBIOS/i.test(ua) ||
+          /Instagram/i.test(ua) ||
+          /Line\//i.test(ua) ||
+          /MicroMessenger/i.test(ua) ||
+          /TikTok|musical_ly|Bytedance/i.test(ua) ||
+          /Twitter|Snapchat/i.test(ua) ||
+          /; wv\)/i.test(ua); // generic Android WebView
+        if (webview) return isIOS() ? "webview-ios" : "webview-android";
+        if (isIOS()) {
+          // Real iOS browsers (Safari, Chrome/Firefox/Edge for iOS)
+          // can Add to Home Screen from Share. An iOS context with
+          // no browser token is an in-app WebView: guide to Safari.
+          if (/Safari|CriOS|FxiOS|EdgiOS|OPiOS/i.test(ua)) return "instruct-ios";
+          return "webview-ios";
+        }
+        if (/SamsungBrowser/i.test(ua)) return "install-samsung";
+        if (/MiuiBrowser/i.test(ua)) return "instruct-mi";
+        if (/EdgA/i.test(ua)) return "install-edge";
+        if (/OPR\/|Opera/i.test(ua)) return "install-opera";
+        if (/Firefox/i.test(ua)) return mobile ? "instruct-firefox" : "instruct-desktop";
+        if (/Edg\//i.test(ua)) return "install-chrome-desktop";
+        if (/Chrome|Chromium/i.test(ua)) {
+          return mobile ? "install-chrome" : "install-chrome-desktop";
+        }
+        if (/Safari/i.test(ua) && !mobile) return "instruct-desktop";
+        return mobile ? "install-generic" : "instruct-desktop";
+      }
+
       try {
         document.documentElement.lang = lang;
         document.documentElement.classList.add(
-          standalone ? "tp-standalone" : "tp-gated");
-      } catch (e) { /* body script still applies the same state */ }
+          standalone ? "tp-standalone" : "tp-gated",
+          "tp-lang-" + lang,
+          "tp-ctx-" + detectContext());
+      } catch (e) { /* body script still applies the gated state */ }
 
       window.__tpGate = {
         standalone: standalone,
@@ -363,8 +357,8 @@
       if ("serviceWorker" in navigator) {
         try {
           var reg = navigator.serviceWorker.register("tp-sw.js");
-          if (reg && reg.catch) reg.catch(function () { /* gate tutorial still guides the user */ });
-        } catch (e) { /* no SW: manual tutorial paths still work */ }
+          if (reg && reg.catch) reg.catch(function () { /* gate fallback line still guides the user */ });
+        } catch (e) { /* no SW: fallback paths still work */ }
       }
     })();
   </script>
@@ -378,12 +372,12 @@
       </svg>
     </div>
     <div class="tp-wordmark">TrustPay</div>
-    <div class="tp-tagline" id="tp-tagline">Escrow နဲ့ ကာကွယ်ထားတဲ့ လုံခြုံတဲ့ P2P အရောင်းအဝယ်။</div>
+    <div class="tp-tagline"><span class="tp-my">Escrow နဲ့ ကာကွယ်ထားတဲ့ လုံခြုံတဲ့ P2P အရောင်းအဝယ်။</span><span class="tp-en">Safe P2P trades, protected by escrow.</span></div>
     <div class="tp-progress"><div class="tp-progress-bar"></div></div>
   </div>
 
-  <div id="install-gate" hidden translate="no" class="notranslate">
-    <button id="tp-lang-toggle" class="tp-lang-toggle" type="button">English</button>
+  <div id="install-gate" translate="no" class="notranslate">
+    <button id="tp-lang-toggle" class="tp-lang-toggle" type="button"><span class="tp-my">English</span><span class="tp-en">မြန်မာ</span></button>
     <div class="tp-gate-card">
       <div class="tp-mark">
         <svg viewBox="0 0 100 100" aria-hidden="true">
@@ -392,478 +386,142 @@
         </svg>
       </div>
       <div class="tp-wordmark">TrustPay</div>
-      <h1 class="tp-gate-title" id="tp-gate-title">TrustPay ကို Install လုပ်ပါ</h1>
-      <p class="tp-gate-reason" id="tp-gate-reason">App အဖြစ် install လုပ်မှ သုံးလို့ရပါမယ်။ ပိုမြန်မြန် ပွင့်ပြီး အကြောင်းကြားချက်တွေလည်း ရောက်ပါမယ်။</p>
+      <h1 class="tp-gate-title"><span class="tp-my">TrustPay ကို Install လုပ်ပါ</span><span class="tp-en">Install TrustPay</span></h1>
+      <p class="tp-gate-reason"><span class="tp-my">App အဖြစ် install လုပ်မှ သုံးလို့ရပါမယ်။ ပိုမြန်ပြီး အကြောင်းကြားချက်လည်း ရောက်ပါမယ်။</span><span class="tp-en">TrustPay works only as an installed app — faster, with notifications.</span></p>
 
-      <!-- One-tap path: shown only when the browser offers an install
-           prompt. The tutorial below is the fallback for every other
-           opening context, so there is never a dead end. -->
-      <div id="tp-swap">
-      <div id="tp-hero" class="tp-swap-pane" aria-hidden="true" inert>
-        <button id="tp-install-btn" class="tp-install-btn" type="button">
+      <!-- The one primary action. Exactly one of these shows, chosen
+           pre-paint by the opening context; all share the same
+           fixed-height area, so layout never changes. -->
+      <div class="tp-action">
+        <button id="tp-install-btn" class="tp-primary" type="button" aria-disabled="true">
           <svg width="20" height="20" viewBox="0 0 24 24" fill="none" aria-hidden="true">
             <path d="M12 3v11m0 0l-4.5-4.5M12 14l4.5-4.5" stroke="#FFFFFF" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/>
             <path d="M4 17v2a2 2 0 002 2h12a2 2 0 002-2v-2" stroke="#FFFFFF" stroke-width="2.2" stroke-linecap="round"/>
           </svg>
-          <span id="tp-install-label">Install လုပ်ရန်</span>
+          <span class="tp-my">Install လုပ်ရန်</span><span class="tp-en">Install TrustPay</span>
         </button>
-        <div class="tp-hero-sub" id="tp-hero-sub">ဒီခလုတ်ကို နှိပ်ရုံပါပဲ — စက္ကန့်ပိုင်းပဲ ကြာပါတယ်။</div>
+        <!-- Android in-app WebViews cannot install: one tap opens
+             this page in the phone's default browser (no package is
+             forced), where the Install button appears. If no app can
+             handle the intent, the fallback URL reloads this page
+             and the help line below gives the manual menu path. -->
+        <a id="tp-open-btn" class="tp-primary" href="intent://trustpay-ashen.vercel.app#Intent;action=android.intent.action.VIEW;scheme=https;S.browser_fallback_url=https%3A%2F%2Ftrustpay-ashen.vercel.app;end">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#FFFFFF" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M14 5h5v5"/><path d="M19 5l-7 7"/><path d="M19 14v5a1 1 0 01-1 1H5a1 1 0 01-1-1V6a1 1 0 011-1h5"/>
+          </svg>
+          <span class="tp-my">Browser မှာ ဖွင့်ရန်</span><span class="tp-en">Open in browser</span>
+        </a>
+        <div class="tp-primary tp-instruct">
+          <span class="tp-var tp-var-webview-ios"><span class="tp-my">⋯ menu ကို နှိပ်ပြီး 'Open in Safari' ကို ရွေးပါ</span><span class="tp-en">Tap the ⋯ menu, then 'Open in Safari'</span></span>
+          <span class="tp-var tp-var-ios"><span class="tp-my">Share ခလုတ် → 'Add to Home Screen' ကို နှိပ်ပါ</span><span class="tp-en">Tap Share → 'Add to Home Screen'</span></span>
+          <span class="tp-var tp-var-mi"><span class="tp-my">Menu (≡) → 'Add to Home screen' ကို နှိပ်ပါ</span><span class="tp-en">Tap menu (≡) → 'Add to Home screen'</span></span>
+          <span class="tp-var tp-var-firefox"><span class="tp-my">⋮ menu → 'Install' ကို နှိပ်ပါ</span><span class="tp-en">Tap ⋮ menu → 'Install'</span></span>
+          <span class="tp-var tp-var-desktop"><span class="tp-my">Chrome (သို့) Edge မှာ ဒီ link ကို ဖွင့်ပါ</span><span class="tp-en">Open this link in Chrome or Edge</span></span>
+        </div>
       </div>
 
-      <!-- Guided tutorial (mockup + numbered steps), rendered by JS
-           for the detected opening context. -->
-      <div id="tp-tutorial" class="tp-swap-pane" aria-hidden="true" inert></div>
+      <!-- One static help line per context, reserved height. -->
+      <div class="tp-sub">
+        <span class="tp-subvar tp-subvar-chrome"><span class="tp-my">ခလုတ် မလင်းရင် ⋮ menu → 'Install app' ကို နှိပ်ပါ</span><span class="tp-en">If the button stays dim, tap ⋮ menu → 'Install app'</span></span>
+        <span class="tp-subvar tp-subvar-chrome-desktop"><span class="tp-my">ခလုတ် မလင်းရင် address bar က install icon ကို နှိပ်ပါ</span><span class="tp-en">If the button stays dim, click the install icon in the address bar</span></span>
+        <span class="tp-subvar tp-subvar-samsung"><span class="tp-my">ခလုတ် မလင်းရင် ☰ menu → 'Add page to' → 'Home screen'</span><span class="tp-en">If the button stays dim, tap ☰ menu → 'Add page to' → 'Home screen'</span></span>
+        <span class="tp-subvar tp-subvar-edge"><span class="tp-my">ခလုတ် မလင်းရင် … menu → 'Add to phone' ကို နှိပ်ပါ</span><span class="tp-en">If the button stays dim, tap … menu → 'Add to phone'</span></span>
+        <span class="tp-subvar tp-subvar-opera"><span class="tp-my">ခလုတ် မလင်းရင် menu → 'Add to Home screen' ကို နှိပ်ပါ</span><span class="tp-en">If the button stays dim, tap menu → 'Add to Home screen'</span></span>
+        <span class="tp-subvar tp-subvar-generic"><span class="tp-my">ခလုတ် မလင်းရင် browser menu → 'Install app' ကို နှိပ်ပါ</span><span class="tp-en">If the button stays dim, open the browser menu → 'Install app'</span></span>
+        <span class="tp-subvar tp-subvar-webview-android"><span class="tp-my">မပွင့်ရင် ⋯ menu → 'Open in Chrome' ကို နှိပ်ပါ</span><span class="tp-en">If nothing opens, tap ⋯ menu → 'Open in Chrome'</span></span>
+        <span class="tp-subvar tp-subvar-webview-ios"><span class="tp-my">Safari ရောက်ရင် Install လုပ်ရပါမယ်</span><span class="tp-en">Then install TrustPay in Safari</span></span>
+        <span class="tp-subvar tp-subvar-instruct"><span class="tp-my">ပြီးရင် Home screen က TrustPay ကို ဖွင့်ပါ</span><span class="tp-en">Then open TrustPay from your home screen</span></span>
       </div>
 
-      <div class="tp-already" id="tp-already">Install လုပ်ပြီးသားလား? Home screen က TrustPay icon ကို နှိပ်ဖွင့်ပါ။</div>
-      <p class="tp-gate-note" id="tp-gate-note">အခမဲ့ • စက္ကန့်ပိုင်းပဲ ကြာပါတယ်</p>
+      <div class="tp-already"><span class="tp-my">Install လုပ်ပြီးသားလား? Home screen က TrustPay icon ကို နှိပ်ဖွင့်ပါ။</span><span class="tp-en">Already installed? Open TrustPay from your home screen.</span></div>
+      <p class="tp-gate-note"><span class="tp-my">အခမဲ့ • စက္ကန့်ပိုင်းပဲ ကြာပါတယ်</span><span class="tp-en">Free • takes a few seconds</span></p>
     </div>
   </div>
   <script>
     (function () {
-      // Install is mandatory in every opening context. Whatever the
-      // link was opened with, the gate shows a tutorial for that exact
-      // context (mockup with the tap target highlighted + numbered
-      // steps), so there is never a dead end. Contexts that cannot
-      // install (in-app WebViews, desktop Firefox/Safari) are blocked
-      // too and guided to open the link in Chrome/Safari first.
-      var STRINGS = {
-        my: {
-          tagline: "Escrow နဲ့ ကာကွယ်ထားတဲ့ လုံခြုံတဲ့ P2P အရောင်းအဝယ်။",
-          gateTitle: "TrustPay ကို Install လုပ်ပါ",
-          gateReason: "App အဖြစ် install လုပ်မှ သုံးလို့ရပါမယ်။ ပိုမြန်မြန် ပွင့်ပြီး အကြောင်းကြားချက်တွေလည်း ရောက်ပါမယ်။ အောက်က ပုံအတိုင်း နှိပ်သွားရုံပါပဲ။",
-          install: "Install လုပ်ရန်",
-          heroSub: "ဒီခလုတ်ကို နှိပ်ရုံပါပဲ — စက္ကန့်ပိုင်းပဲ ကြာပါတယ်။",
-          already: "Install လုပ်ပြီးသားလား? Home screen က TrustPay icon ကို နှိပ်ဖွင့်ပါ။",
-          note: "အခမဲ့ • စက္ကန့်ပိုင်းပဲ ကြာပါတယ်",
-          installedTitle: "Install လုပ်ပြီးပါပြီ",
-          installedReason: "Home screen က TrustPay ကို ဖွင့်ပြီး သုံးပါ။",
-          toggle: "English",
-          steps: {
-            chrome: [
-              "အပေါ်ညာဘက်က ⋮ menu ကို နှိပ်ပါ",
-              "ပြာရောင် 'Install app' ကို နှိပ်ပါ",
-              "'Install' နှိပ်ပြီး Home screen က TrustPay ကို ဖွင့်ပါ"
-            ],
-            chromeDesktop: [
-              "Address bar ညာဘက်က install icon ကို နှိပ်ပါ",
-              "'Install' ကို နှိပ်ပါ",
-              "TrustPay app ကို ဖွင့်သုံးပါ"
-            ],
-            samsung: [
-              "အောက်ညာဘက်က ☰ menu ကို နှိပ်ပါ",
-              "'Add page to' ကို နှိပ်ပါ",
-              "'Home screen' ရွေးပြီး Home screen က TrustPay ကို ဖွင့်ပါ"
-            ],
-            mi: [
-              "အောက်ဘက်က menu (≡) ကို နှိပ်ပါ",
-              "'Add to Home screen' ကို နှိပ်ပါ",
-              "Home screen က TrustPay ကို ဖွင့်ပါ"
-            ],
-            edge: [
-              "အောက်ဘက်က … menu ကို နှိပ်ပါ",
-              "'Add to phone' ကို နှိပ်ပါ",
-              "Home screen က TrustPay ကို ဖွင့်ပါ"
-            ],
-            opera: [
-              "အောက်ဘက်က menu ကို နှိပ်ပါ",
-              "'Add to Home screen' ကို နှိပ်ပါ",
-              "Home screen က TrustPay ကို ဖွင့်ပါ"
-            ],
-            firefox: [
-              "အပေါ်ညာဘက်က ⋮ menu ကို နှိပ်ပါ",
-              "'Install' ကို နှိပ်ပါ",
-              "Home screen က TrustPay ကို ဖွင့်ပါ"
-            ],
-            ios: [
-              "အောက်ခြေက Share ခလုတ်ကို နှိပ်ပါ",
-              "'Add to Home Screen' ကို နှိပ်ပါ (အောက်ကို scroll လုပ်ရနိုင်ပါတယ်)",
-              "'Add' နှိပ်ပြီး Home screen က TrustPay ကို ဖွင့်ပါ"
-            ],
-            webview: [
-              "အပေါ်ညာဘက်က ⋯ menu ကို နှိပ်ပါ",
-              "'Open in Chrome' (သို့) 'Open in browser' ကို နှိပ်ပါ",
-              "Browser မှာ Install ခလုတ် ပေါ်လာမယ် — နှိပ်ရုံပါပဲ"
-            ],
-            desktop: [
-              "Chrome (သို့) Edge browser မှာ ဒီ link ကို ဖွင့်ပါ",
-              "Install ခလုတ် ပေါ်လာမယ် — နှိပ်ရုံပါပဲ",
-              "TrustPay app ကို ဖွင့်သုံးပါ"
-            ],
-            generic: [
-              "Browser menu ကို နှိပ်ပါ",
-              "'Install app' (သို့) 'Add to Home Screen' ကို နှိပ်ပါ",
-              "Home screen က TrustPay ကို ဖွင့်ပါ"
-            ]
-          }
-        },
-        en: {
-          tagline: "Safe P2P trades, protected by escrow.",
-          gateTitle: "Install TrustPay",
-          gateReason: "TrustPay works only as an installed app. It opens faster and notifications reach you. Just follow the picture below.",
-          install: "Install TrustPay",
-          heroSub: "Just tap this button — it takes a few seconds.",
-          already: "Already installed? Open TrustPay from your Home screen.",
-          note: "Free • takes a few seconds",
-          installedTitle: "Installed",
-          installedReason: "Open TrustPay from your home screen to start.",
-          toggle: "မြန်မာ",
-          steps: {
-            chrome: [
-              "Tap the ⋮ menu at the top right",
-              "Tap 'Install app' (highlighted in blue)",
-              "Tap 'Install', then open TrustPay from your home screen"
-            ],
-            chromeDesktop: [
-              "Tap the install icon at the right of the address bar",
-              "Tap 'Install'",
-              "Open the TrustPay app and start"
-            ],
-            samsung: [
-              "Tap the ☰ menu at the bottom right",
-              "Tap 'Add page to'",
-              "Choose 'Home screen', then open TrustPay from your home screen"
-            ],
-            mi: [
-              "Tap the menu (≡) in the bottom bar",
-              "Tap 'Add to Home screen'",
-              "Open TrustPay from your home screen"
-            ],
-            edge: [
-              "Tap the … menu in the bottom bar",
-              "Tap 'Add to phone'",
-              "Open TrustPay from your home screen"
-            ],
-            opera: [
-              "Tap the menu in the bottom bar",
-              "Tap 'Add to Home screen'",
-              "Open TrustPay from your home screen"
-            ],
-            firefox: [
-              "Tap the ⋮ menu at the top right",
-              "Tap 'Install'",
-              "Open TrustPay from your home screen"
-            ],
-            ios: [
-              "Tap the Share button at the bottom",
-              "Tap 'Add to Home Screen' (you may need to scroll down)",
-              "Tap 'Add', then open TrustPay from your home screen"
-            ],
-            webview: [
-              "Tap the ⋯ menu at the top right",
-              "Tap 'Open in Chrome' or 'Open in browser'",
-              "An Install button will appear in the browser — just tap it"
-            ],
-            desktop: [
-              "Open this link in Chrome or Edge",
-              "An Install button will appear — just tap it",
-              "Open the TrustPay app and start"
-            ],
-            generic: [
-              "Open your browser menu",
-              "Tap 'Install app' or 'Add to Home Screen'",
-              "Open TrustPay from your home screen"
-            ]
-          }
-        }
-      };
-
+      // The gate screen itself is fully static (head script + CSS
+      // decided everything before first paint). This script only
+      // wires interactions; it never renders or rewrites content,
+      // so nothing can jump, flash, or reflow after first paint.
       var state = window.__tpGate ||
         { standalone: false, lang: "my", deferredPrompt: null };
-      var lang = state.lang === "en" ? "en" : "my";
-      var installedShown = false;
-
-      var loading = document.getElementById("loading");
+      var root = document.documentElement;
       var gate = document.getElementById("install-gate");
-      var hero = document.getElementById("tp-hero");
+      var loading = document.getElementById("loading");
       var installBtn = document.getElementById("tp-install-btn");
-      var tutorial = document.getElementById("tp-tutorial");
-      var already = document.getElementById("tp-already");
-      var note = document.getElementById("tp-gate-note");
+      var toggle = document.getElementById("tp-lang-toggle");
 
-      function isIOS() {
-        var ua = window.navigator.userAgent || "";
-        return /iphone|ipad|ipod/i.test(ua) ||
-          (window.navigator.platform === "MacIntel" &&
-            window.navigator.maxTouchPoints > 1);
-      }
-
-      // What was the link opened with? Order matters: in-app WebViews
-      // embed Chrome/Safari tokens, and several Android browsers embed
-      // the Chrome token, so specific checks run before generic ones.
-      function detectContext() {
-        var ua = window.navigator.userAgent || "";
-        var mobile = /Android|iPhone|iPad|iPod|Mobile/i.test(ua);
-        // In-app WebViews cannot install a PWA: guide out to a browser.
-        if (/Messenger/i.test(ua)) return { kind: "webview" };
-        if (/FBAN|FBAV|FB_IAB|FBIOS/i.test(ua)) return { kind: "webview" };
-        if (/Instagram/i.test(ua)) return { kind: "webview" };
-        if (/Line\//i.test(ua)) return { kind: "webview" };
-        if (/MicroMessenger/i.test(ua)) return { kind: "webview" };
-        if (/TikTok|musical_ly|Bytedance/i.test(ua)) return { kind: "webview" };
-        if (/Twitter|Snapchat/i.test(ua)) return { kind: "webview" };
-        if (/; wv\)/i.test(ua)) return { kind: "webview" }; // generic Android WebView
-        if (isIOS()) return { kind: "ios" };
-        if (/SamsungBrowser/i.test(ua)) return { kind: "samsung" };
-        if (/MiuiBrowser/i.test(ua)) return { kind: "mi" };
-        if (/EdgA/i.test(ua)) return { kind: "edge" };
-        if (/OPR\/|Opera/i.test(ua)) return { kind: mobile ? "opera" : "desktop" };
-        if (/Firefox/i.test(ua)) return { kind: mobile ? "firefox" : "desktop" };
-        if (/Edg\//i.test(ua)) return { kind: "chromeDesktop" };
-        if (/Chrome|Chromium/i.test(ua)) {
-          return { kind: mobile ? "chrome" : "chromeDesktop" };
-        }
-        // Desktop Safari and anything unrecognised on desktop cannot
-        // install here; unknown mobile browsers usually have a menu
-        // install entry, so they get the generic tutorial.
-        if (/Safari/i.test(ua) && !mobile) return { kind: "desktop" };
-        return { kind: mobile ? "generic" : "desktop" };
-      }
-      var ctx = detectContext();
-
-      // --- Tutorial mockup pieces (inline SVG, no external assets) ---
-      function icon(path) {
-        return '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" ' +
-          'stroke="currentColor" stroke-width="2" stroke-linecap="round" ' +
-          'stroke-linejoin="round" aria-hidden="true">' + path + '</svg>';
-      }
-      var I = {
-        dotsV: icon('<circle cx="12" cy="5" r="1.6" fill="currentColor" stroke="none"/><circle cx="12" cy="12" r="1.6" fill="currentColor" stroke="none"/><circle cx="12" cy="19" r="1.6" fill="currentColor" stroke="none"/>'),
-        dotsH: icon('<circle cx="5" cy="12" r="1.6" fill="currentColor" stroke="none"/><circle cx="12" cy="12" r="1.6" fill="currentColor" stroke="none"/><circle cx="19" cy="12" r="1.6" fill="currentColor" stroke="none"/>'),
-        menu: icon('<path d="M4 7h16M4 12h16M4 17h16"/>'),
-        share: icon('<path d="M12 15V4m0 0L8.5 7.5M12 4l3.5 3.5"/><path d="M5 12H4a1 1 0 00-1 1v6a1 1 0 001 1h16a1 1 0 001-1v-6a1 1 0 00-1-1h-1"/>'),
-        plus: icon('<path d="M12 5v14M5 12h14"/>'),
-        download: icon('<path d="M12 4v10m0 0l-4-4m4 4l4-4"/><path d="M5 20h14"/>'),
-        home: icon('<path d="M4 11l8-7 8 7v9a1 1 0 01-1 1h-5v-6h-4v6H5a1 1 0 01-1-1z"/>'),
-        back: icon('<path d="M15 5l-7 7 7 7"/>'),
-        fwd: icon('<path d="M9 5l7 7-7 7"/>'),
-        tabs: icon('<rect x="4" y="7" width="13" height="13" rx="2"/><path d="M8 7V5a2 2 0 012-2h9a2 2 0 012 2v9a2 2 0 01-2 2h-2"/>'),
-        bookmark: icon('<path d="M7 4h10v16l-5-4-5 4z"/>'),
-        gear: icon('<path d="M5 8h9M18 8h1M5 16h3M12 16h7"/><circle cx="16" cy="8" r="2.2"/><circle cx="10" cy="16" r="2.2"/>'),
-        installMonitor: icon('<rect x="3" y="4" width="18" height="12" rx="2"/><path d="M12 7v5m0 0l-2.2-2.2M12 12l2.2-2.2"/><path d="M9 20h6"/>'),
-        external: icon('<path d="M14 5h5v5"/><path d="M19 5l-7 7"/><path d="M19 14v5a1 1 0 01-1 1H5a1 1 0 01-1-1V6a1 1 0 011-1h5"/>'),
-        copy: icon('<rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15V5a1 1 0 011-1h9"/>'),
-        star: icon('<path d="M12 4l2.3 4.9 5.2.7-3.8 3.6.9 5.3L12 16l-4.6 2.5.9-5.3L4.5 9.6l5.2-.7z"/>')
-      };
-
-      function mockBar(rightIcon) {
-        return '<div class="tp-mock-bar"><div class="tp-mock-url">' +
-          'trustpay-ashen.vercel.app</div>' +
-          '<div class="tp-mock-icon tp-tap">' + rightIcon + '</div></div>';
-      }
-      function mockTitleBar(rightIcon) {
-        return '<div class="tp-mock-bar"><div class="tp-mock-title">TrustPay</div>' +
-          '<div class="tp-mock-icon tp-tap">' + rightIcon + '</div></div>';
-      }
-      function mockRow(rowIcon, label, cls) {
-        return '<div class="tp-mock-row' + (cls ? ' ' + cls : '') + '">' +
-          rowIcon + '<span>' + label + '</span></div>';
-      }
-      function mockMenu(rows) {
-        return '<div class="tp-mock-menu">' + rows.join('') + '</div>';
-      }
-      function bottomIcon(rowIcon, tap) {
-        return '<div class="tp-mock-icon' + (tap ? ' tp-tap' : '') + '">' +
-          rowIcon + '</div>';
-      }
-      function mockBottom(icons) {
-        return '<div class="tp-mock-bottom">' + icons.join('') + '</div>';
-      }
-      function mock(inner) { return '<div class="tp-mock">' + inner + '</div>'; }
-
-      function openInLabel() {
-        var ua = window.navigator.userAgent || "";
-        if (isIOS()) return "Open in Safari";
-        if (/Android/i.test(ua)) return "Open in Chrome";
-        return "Open in browser";
+      // Backup only: the head script normally set these classes
+      // before first paint.
+      if (!root.classList.contains("tp-gated") &&
+          !root.classList.contains("tp-standalone")) {
+        root.classList.add(state.standalone ? "tp-standalone" : "tp-gated");
+        root.classList.add("tp-lang-" + (state.lang === "en" ? "en" : "my"));
       }
 
-      // A picture of the user's own browser with the next tap ringed
-      // in blue and the menu entry to choose highlighted. Menu labels
-      // stay in English, matching the real browser UI.
-      function tutorialMock() {
-        switch (ctx.kind) {
-          case "chrome":
-            return mock(mockBar(I.dotsV) + mockMenu([
-              mockRow(I.plus, "New tab"),
-              mockRow(I.download, "Install app", "hl"),
-              mockRow(I.gear, "Settings")
-            ]));
-          case "chromeDesktop":
-            return mock(mockBar(I.installMonitor) + mockMenu([
-              mockRow(I.installMonitor, "Install TrustPay…", "hl"),
-              mockRow(I.star, "Bookmark this tab")
-            ]));
-          case "samsung":
-            return mock(mockMenu([
-              mockRow(I.plus, "Add page to", "hl"),
-              mockRow(I.home, "Home screen", "hl-soft"),
-              mockRow(I.bookmark, "Bookmarks")
-            ]) + mockBottom([
-              bottomIcon(I.back), bottomIcon(I.fwd), bottomIcon(I.home),
-              bottomIcon(I.tabs), bottomIcon(I.menu, true)
-            ]));
-          case "mi":
-            return mock(mockMenu([
-              mockRow(I.home, "Add to Home screen", "hl"),
-              mockRow(I.bookmark, "Bookmarks"),
-              mockRow(I.gear, "Settings")
-            ]) + mockBottom([
-              bottomIcon(I.back), bottomIcon(I.fwd), bottomIcon(I.home),
-              bottomIcon(I.menu, true), bottomIcon(I.tabs)
-            ]));
-          case "edge":
-            return mock(mockMenu([
-              mockRow(I.plus, "Add to phone", "hl"),
-              mockRow(I.star, "Favorites"),
-              mockRow(I.gear, "Settings")
-            ]) + mockBottom([
-              bottomIcon(I.back), bottomIcon(I.fwd), bottomIcon(I.plus),
-              bottomIcon(I.tabs), bottomIcon(I.dotsH, true)
-            ]));
-          case "opera":
-            return mock(mockMenu([
-              mockRow(I.home, "Add to Home screen", "hl"),
-              mockRow(I.bookmark, "Bookmarks"),
-              mockRow(I.gear, "Settings")
-            ]) + mockBottom([
-              bottomIcon(I.back), bottomIcon(I.fwd), bottomIcon(I.home),
-              bottomIcon(I.tabs), bottomIcon(I.menu, true)
-            ]));
-          case "firefox":
-            return mock(mockBar(I.dotsV) + mockMenu([
-              mockRow(I.home, "Install", "hl"),
-              mockRow(I.bookmark, "Bookmarks"),
-              mockRow(I.gear, "Settings")
-            ]));
-          case "ios":
-            return mock(mockMenu([
-              mockRow(I.copy, "Copy"),
-              mockRow(I.plus, "Add to Home Screen", "hl"),
-              mockRow(I.bookmark, "Add Bookmark")
-            ]) + mockBottom([
-              bottomIcon(I.back), bottomIcon(I.fwd),
-              bottomIcon(I.share, true), bottomIcon(I.bookmark),
-              bottomIcon(I.tabs)
-            ]));
-          case "webview":
-            return mock(mockTitleBar(I.dotsH) + mockMenu([
-              mockRow(I.external, openInLabel(), "hl"),
-              mockRow(I.copy, "Copy link")
-            ]));
-          case "desktop":
-            return mock(mockBar(I.dotsV) + mockMenu([
-              mockRow(I.external, "Open in Chrome / Edge", "hl"),
-              mockRow(I.copy, "Copy link")
-            ]));
-          default: // generic mobile browser
-            return mock(mockBar(I.dotsV) + mockMenu([
-              mockRow(I.download, "Install app / Add to Home Screen", "hl"),
-              mockRow(I.gear, "Settings")
-            ]));
+      // Language toggle: class flip only. Both languages are already
+      // in the markup inside reserved heights, so layout is stable.
+      if (toggle) toggle.addEventListener("click", function () {
+        var toEnglish = !root.classList.contains("tp-lang-en");
+        root.classList.toggle("tp-lang-en", toEnglish);
+        root.classList.toggle("tp-lang-my", !toEnglish);
+        root.lang = toEnglish ? "en" : "my";
+        try {
+          window.localStorage.setItem(
+            "trustpay_language_v1", toEnglish ? "en" : "my");
+        } catch (e) { /* storage unavailable: language just won't persist */ }
+      });
+
+      // Install button readiness is a visual state only (dim ->
+      // bright). The button occupies its reserved area from first
+      // paint either way; activation never moves anything.
+      function setReady(ready) {
+        root.classList.toggle("tp-prompt-ready", ready);
+        if (installBtn) {
+          installBtn.setAttribute("aria-disabled", ready ? "false" : "true");
         }
       }
-
-      var renderedTutorialKey = "";
-      function renderTutorial() {
-        // Skip identical re-renders: rebuilding the mockup DOM
-        // would restart the highlight animation and churn layout.
-        var key = lang + ":" + ctx.kind;
-        if (key === renderedTutorialKey) return;
-        renderedTutorialKey = key;
-        var list = STRINGS[lang].steps[ctx.kind] ||
-          STRINGS[lang].steps.generic;
-        var html = tutorialMock() + '<div class="tp-tut-steps">';
-        for (var i = 0; i < list.length; i++) {
-          html += '<div class="tp-tut-step"><div class="tp-step-num">' +
-            (i + 1) + '</div><div>' + list[i] + '</div></div>';
-        }
-        tutorial.innerHTML = html + '</div>';
+      function hideGate() {
+        if (!gate || gate.classList.contains("tp-gate-hide")) return;
+        gate.classList.add("tp-gate-hide");
+        setTimeout(function () {
+          gate.classList.add("tp-gate-gone");
+          root.classList.remove("tp-gated");
+          root.classList.add("tp-standalone");
+        }, 320);
       }
-
-      // One-tap hero when the browser offers a prompt; the tutorial is
-      // the always-available fallback. Already-installed guidance
-      // stays visible in both (the menu Install entry hides once
-      // installed, while a browser tab remains gated).
-      function setPaneActive(pane, active) {
-        // Idempotent class toggle: repeated calls (initial render,
-        // prompt-ready, dismissal) never restart transitions.
-        if (pane.classList.contains("tp-active") === active) return;
-        pane.classList.toggle("tp-active", active);
-        pane.setAttribute("aria-hidden", active ? "false" : "true");
-        try { pane.inert = !active; } catch (e) { /* older browser */ }
-      }
-      function refreshGateMode() {
-        var showHero = !!state.deferredPrompt && !installedShown;
-        // Cross-fade inside the reserved #tp-swap region: the
-        // tutorial and hero trade places smoothly, layout stable.
-        setPaneActive(hero, showHero);
-        setPaneActive(tutorial, !showHero && !installedShown);
-        already.classList.toggle("tp-soft-hide", installedShown);
-        note.classList.toggle("tp-soft-hide", installedShown);
-        already.setAttribute("aria-hidden", installedShown ? "true" : "false");
-        note.setAttribute("aria-hidden", installedShown ? "true" : "false");
-      }
-
-      function applyLanguage() {
-        var s = STRINGS[lang];
-        document.documentElement.lang = lang;
-        document.getElementById("tp-tagline").textContent = s.tagline;
-        document.getElementById("tp-gate-title").textContent =
-          installedShown ? s.installedTitle : s.gateTitle;
-        document.getElementById("tp-gate-reason").textContent =
-          installedShown ? s.installedReason : s.gateReason;
-        document.getElementById("tp-install-label").textContent = s.install;
-        document.getElementById("tp-hero-sub").textContent = s.heroSub;
-        already.textContent = s.already;
-        note.textContent = s.note;
-        document.getElementById("tp-lang-toggle").textContent = s.toggle;
-        renderTutorial();
-        refreshGateMode();
-      }
-
-      document.getElementById("tp-lang-toggle")
-        .addEventListener("click", function () {
-          lang = lang === "en" ? "my" : "en";
-          try {
-            window.localStorage.setItem("trustpay_language_v1", lang);
-          } catch (e) { /* storage unavailable: language just won't persist */ }
-          applyLanguage();
-        });
-
-      installBtn.addEventListener("click", function () {
+      if (installBtn) installBtn.addEventListener("click", function () {
         var promptEvent = state.deferredPrompt;
-        if (!promptEvent) {
-          refreshGateMode();
-          return;
-        }
+        if (!promptEvent) return; // dim state: fallback line already visible
         promptEvent.prompt();
         promptEvent.userChoice.then(function (choice) {
           // A beforeinstallprompt event can only be used once.
           state.deferredPrompt = null;
           if (choice && choice.outcome === "accepted") {
-            installedShown = true;
-            applyLanguage();
+            hideGate();
           } else {
-            // Dismissed: the tutorial keeps the gate actionable.
-            refreshGateMode();
+            // Dismissed: button returns to dim, stays in place for
+            // a later prompt; the menu fallback line never moved.
+            setReady(false);
           }
         }).catch(function () {
           state.deferredPrompt = null;
-          refreshGateMode();
+          setReady(false);
         });
       });
 
-      applyLanguage();
-      // Correct language + tutorial are rendered: fade the gate
-      // card in once (CSS held it at opacity 0 until now).
-      try { document.documentElement.classList.add("tp-ready"); }
-      catch (e) { /* CSS failsafe reveals the card regardless */ }
+      if (!state.standalone) {
+        // Hard gate in every context: block the app until installed.
+        // Flutter still loads behind the gate (bootstrap below); the
+        // installability service worker was registered in the head
+        // script so the one-tap prompt can fire where supported.
+        if (state.deferredPrompt) setReady(true);
+        state.onPromptReady = function () { setReady(true); };
+        state.onInstalled = hideGate;
+      }
 
-      // Loading screen removal. Registered whether gated or not: when
-      // gated it sits hidden under the opaque gate, and if the user
-      // installs before Flutter is ready it is still there to cover
-      // the wait. The 30s fallback means it can never stick.
+      // Loading screen removal. The 30s fallback means it can
+      // never stick.
       var removeLoading = function () {
         if (!loading || !loading.parentNode) return;
         loading.classList.add("tp-hide");
@@ -873,28 +531,6 @@
       };
       window.addEventListener("flutter-first-frame", removeLoading);
       setTimeout(removeLoading, 30000);
-
-      if (!state.standalone) {
-        // Hard gate in every context: block the app until installed.
-        // Flutter still loads behind the gate (bootstrap below); the
-        // installability service worker was registered in the head
-        // script so the one-tap prompt can fire where supported.
-        gate.hidden = false;
-        refreshGateMode();
-        state.onPromptReady = refreshGateMode;
-        state.onInstalled = function () {
-          // Fade the gate out over the app/loading beneath instead
-          // of vanishing in one frame, then remove it for good.
-          gate.classList.add("tp-gate-hide");
-          setTimeout(function () {
-            gate.hidden = true;
-            try {
-              document.documentElement.classList.remove("tp-gated");
-              document.documentElement.classList.add("tp-standalone");
-            } catch (e) { /* gate is hidden either way */ }
-          }, 320);
-        };
-      }
     })();
   </script>
   <script src="flutter_bootstrap.js" async></script>
