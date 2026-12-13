@@ -202,15 +202,41 @@
     html.tp-ctx-webview-ios .tp-var-webview-ios,
     html.tp-ctx-instruct-ios .tp-var-ios,
     html.tp-ctx-instruct-mi .tp-var-mi,
+    html.tp-ctx-instruct-kiwi .tp-var-kiwi,
     html.tp-ctx-instruct-firefox .tp-var-firefox,
     html.tp-ctx-instruct-desktop .tp-var-desktop { display: block; }
 
     /* One help line under the action, reserved height, static text
-       per context (never changes after first paint). */
+       per context. This reserved 48px slot is shared with the
+       no-prompt fallback button below: if beforeinstallprompt has
+       not fired within a few seconds (Telegram Custom Tab, Kiwi,
+       any Chrome-lookalike that never offers install), the help
+       text cross-fades to an "Open in browser" button in exactly
+       the same box. Visibility/opacity only: nothing moves,
+       resizes, or re-centres, so there is no jump. */
+    .tp-subwrap {
+      position: relative; width: 100%; max-width: 340px;
+      height: 48px; flex: none;
+    }
     .tp-sub {
-      width: 100%; max-width: 340px; min-height: 48px; flex: none;
+      position: absolute; inset: 0;
       display: flex; align-items: center; justify-content: center;
       font-size: 13px; color: #6B7280; line-height: 1.6; text-align: center;
+      transition: opacity 0.3s ease;
+    }
+    #tp-open2-btn {
+      position: absolute; inset: 0;
+      display: flex; align-items: center; justify-content: center; gap: 8px;
+      border: 2px solid #1565D8; border-radius: 14px;
+      background: #FFFFFF; color: #1565D8;
+      font-size: 16px; font-weight: 800; text-decoration: none;
+      opacity: 0; visibility: hidden; pointer-events: none;
+      transition: opacity 0.3s ease, visibility 0.3s;
+    }
+    #tp-open2-btn:active { background: #E8F0FE; }
+    html.tp-fallback-open .tp-sub { opacity: 0; }
+    html.tp-fallback-open #tp-open2-btn {
+      opacity: 1; visibility: visible; pointer-events: auto;
     }
     .tp-subvar { display: none; }
     html.tp-ctx-install-chrome .tp-subvar-chrome,
@@ -238,7 +264,7 @@
     }
     @media (prefers-reduced-motion: reduce) {
       .tp-progress-bar { animation: none; }
-      #loading, #install-gate, #tp-install-btn { transition: none; }
+      #loading, #install-gate, #tp-install-btn, .tp-sub, #tp-open2-btn { transition: none; }
     }
   </style>
   <script>
@@ -292,15 +318,25 @@
       function detectContext() {
         var ua = window.navigator.userAgent || "";
         var mobile = /Android|iPhone|iPad|iPod|Mobile/i.test(ua);
+        // Telegram has no reliable UA token on either platform (its
+        // Android in-app browser is a Chrome Custom Tab that looks
+        // like Chrome); the token is matched when present, and the
+        // no-prompt fallback button (body script) rescues the
+        // Custom Tab case where no token exists. Same for other
+        // messengers whose WebViews masquerade as Chrome/Safari.
         var webview = /Messenger/i.test(ua) ||
           /FBAN|FBAV|FB_IAB|FBIOS/i.test(ua) ||
           /Instagram/i.test(ua) ||
+          /Telegram/i.test(ua) ||
+          /Viber|WhatsApp|KAKAOTALK|Slack|Discord/i.test(ua) ||
           /Line\//i.test(ua) ||
           /MicroMessenger/i.test(ua) ||
           /TikTok|musical_ly|Bytedance/i.test(ua) ||
           /Twitter|Snapchat/i.test(ua) ||
           /; wv\)/i.test(ua); // generic Android WebView
-        if (webview) return isIOS() ? "webview-ios" : "webview-android";
+        if (webview && (mobile || isIOS())) {
+          return isIOS() ? "webview-ios" : "webview-android";
+        }
         if (isIOS()) {
           // Real iOS browsers (Safari, Chrome/Firefox/Edge for iOS)
           // can Add to Home Screen from Share. An iOS context with
@@ -308,6 +344,10 @@
           if (/Safari|CriOS|FxiOS|EdgiOS|OPiOS/i.test(ua)) return "instruct-ios";
           return "webview-ios";
         }
+        // Kiwi Browser is a Chromium fork whose UA carries the
+        // Chrome token, but it never fires beforeinstallprompt:
+        // route it to its real menu path instead of a dim button.
+        if (/Kiwi/i.test(ua)) return mobile ? "instruct-kiwi" : "instruct-desktop";
         if (/SamsungBrowser/i.test(ua)) return "install-samsung";
         if (/MiuiBrowser/i.test(ua)) return "instruct-mi";
         if (/EdgA/i.test(ua)) return "install-edge";
@@ -347,13 +387,25 @@
         if (window.__tpGate.onInstalled) window.__tpGate.onInstalled();
       });
 
-      // Installability service worker (web/tp-sw.js): a root-scope
-      // fetch handler so Chrome offers one-tap Install. Flutter's own
-      // flutter_service_worker.js is now a self-unregistering stub
-      // with no fetch handler, which made TrustPay uninstallable.
-      // Registered early so beforeinstallprompt can fire on the first
-      // visit. Network pass-through: never caches, never stale.
-      // FCM push keeps its own registration and is unaffected.
+      // Installability service worker (web/tp-sw.js): the ONE
+      // root-scope registration, a fetch handler so Chrome offers
+      // one-tap Install. Network pass-through: never caches, never
+      // stale. FCM push keeps its own registration/scope.
+      //
+      // RELOAD-LOOP WARNING: Flutter's generated bootstrap used to
+      // register flutter_service_worker.js (now a self-unregistering
+      // stub whose activate handler unregisters and RELOADS clients)
+      // whenever the origin already had a registration. With tp-sw
+      // registered here, the loader replaced it with the stub, the
+      // stub unregistered + reloaded the page, this script
+      // re-registered tp-sw, and the cycle repeated every ~3s.
+      // web/flutter_bootstrap.js is therefore custom and calls
+      // _flutter.loader.load() with NO serviceWorkerSettings, so
+      // Flutter never touches service workers; and vercel-build.sh
+      // overwrites build/web/flutter_service_worker.js with tp-sw.js
+      // so even a legacy registration's update check installs this
+      // fetch worker instead of the stub. Do not re-add
+      // serviceWorkerSettings or a second root registration.
       if ("serviceWorker" in navigator) {
         try {
           var reg = navigator.serviceWorker.register("tp-sw.js");
@@ -415,12 +467,16 @@
           <span class="tp-var tp-var-webview-ios"><span class="tp-my">⋯ menu ကို နှိပ်ပြီး 'Open in Safari' ကို ရွေးပါ</span><span class="tp-en">Tap the ⋯ menu, then 'Open in Safari'</span></span>
           <span class="tp-var tp-var-ios"><span class="tp-my">Share ခလုတ် → 'Add to Home Screen' ကို နှိပ်ပါ</span><span class="tp-en">Tap Share → 'Add to Home Screen'</span></span>
           <span class="tp-var tp-var-mi"><span class="tp-my">Menu (≡) → 'Add to Home screen' ကို နှိပ်ပါ</span><span class="tp-en">Tap menu (≡) → 'Add to Home screen'</span></span>
+          <span class="tp-var tp-var-kiwi"><span class="tp-my">⋮ menu → 'Add to Home screen' ကို နှိပ်ပါ</span><span class="tp-en">Tap ⋮ menu → 'Add to Home screen'</span></span>
           <span class="tp-var tp-var-firefox"><span class="tp-my">⋮ menu → 'Install' ကို နှိပ်ပါ</span><span class="tp-en">Tap ⋮ menu → 'Install'</span></span>
           <span class="tp-var tp-var-desktop"><span class="tp-my">Chrome (သို့) Edge မှာ ဒီ link ကို ဖွင့်ပါ</span><span class="tp-en">Open this link in Chrome or Edge</span></span>
         </div>
       </div>
 
-      <!-- One static help line per context, reserved height. -->
+      <!-- One static help line per context, in a reserved 48px slot
+           shared with the no-prompt fallback button (same box, so
+           revealing it cannot move anything). -->
+      <div class="tp-subwrap">
       <div class="tp-sub">
         <span class="tp-subvar tp-subvar-chrome"><span class="tp-my">ခလုတ် မလင်းရင် ⋮ menu → 'Install app' ကို နှိပ်ပါ</span><span class="tp-en">If the button stays dim, tap ⋮ menu → 'Install app'</span></span>
         <span class="tp-subvar tp-subvar-chrome-desktop"><span class="tp-my">ခလုတ် မလင်းရင် address bar က install icon ကို နှိပ်ပါ</span><span class="tp-en">If the button stays dim, click the install icon in the address bar</span></span>
@@ -431,6 +487,10 @@
         <span class="tp-subvar tp-subvar-webview-android"><span class="tp-my">မပွင့်ရင် ⋯ menu → 'Open in Chrome' ကို နှိပ်ပါ</span><span class="tp-en">If nothing opens, tap ⋯ menu → 'Open in Chrome'</span></span>
         <span class="tp-subvar tp-subvar-webview-ios"><span class="tp-my">Safari ရောက်ရင် Install လုပ်ရပါမယ်</span><span class="tp-en">Then install TrustPay in Safari</span></span>
         <span class="tp-subvar tp-subvar-instruct"><span class="tp-my">ပြီးရင် Home screen က TrustPay ကို ဖွင့်ပါ</span><span class="tp-en">Then open TrustPay from your home screen</span></span>
+      </div>
+      <a id="tp-open2-btn" href="intent://trustpay-ashen.vercel.app#Intent;action=android.intent.action.VIEW;scheme=https;S.browser_fallback_url=https%3A%2F%2Ftrustpay-ashen.vercel.app;end">
+        <span class="tp-my">Browser မှာ ဖွင့်ရန်</span><span class="tp-en">Open in browser</span>
+      </a>
       </div>
 
       <div class="tp-already"><span class="tp-my">Install လုပ်ပြီးသားလား? Home screen က TrustPay icon ကို နှိပ်ဖွင့်ပါ။</span><span class="tp-en">Already installed? Open TrustPay from your home screen.</span></div>
@@ -475,7 +535,18 @@
       // Install button readiness is a visual state only (dim ->
       // bright). The button occupies its reserved area from first
       // paint either way; activation never moves anything.
+      // Mobile contexts that expect beforeinstallprompt. If it has
+      // not fired within a few seconds, this is really a Chrome
+      // Custom Tab / in-app browser (e.g. Telegram) or a Chromium
+      // fork that never offers install: reveal the reserved-slot
+      // "Open in browser" fallback instead of a permanently dim
+      // dead button. Visibility only; layout cannot move.
+      var mobileInstallCtx = ["chrome", "samsung", "edge", "opera", "generic"]
+        .some(function (c) {
+          return root.classList.contains("tp-ctx-install-" + c);
+        });
       function setReady(ready) {
+        if (ready) root.classList.remove("tp-fallback-open");
         root.classList.toggle("tp-prompt-ready", ready);
         if (installBtn) {
           installBtn.setAttribute("aria-disabled", ready ? "false" : "true");
@@ -498,26 +569,53 @@
           // A beforeinstallprompt event can only be used once.
           state.deferredPrompt = null;
           if (choice && choice.outcome === "accepted") {
-            hideGate();
+            hideGateAndLoad();
           } else {
-            // Dismissed: button returns to dim, stays in place for
-            // a later prompt; the menu fallback line never moved.
+            // Dismissed: button returns to dim in place; reveal the
+            // reserved-slot Open-in-browser fallback immediately so
+            // the user is never stuck with a dead button.
             setReady(false);
+            if (mobileInstallCtx) root.classList.add("tp-fallback-open");
           }
         }).catch(function () {
           state.deferredPrompt = null;
           setReady(false);
+          if (mobileInstallCtx) root.classList.add("tp-fallback-open");
         });
       });
 
-      if (!state.standalone) {
+      // Flutter loads ONLY for the installed app (standalone, or
+      // just installed via the prompt). While gated, the bootstrap
+      // never runs: the gate sits stable indefinitely, no app
+      // download behind it, and nothing can trigger a reload.
+      var flutterLoaded = false;
+      function loadFlutter() {
+        if (flutterLoaded) return;
+        flutterLoaded = true;
+        var script = document.createElement("script");
+        script.src = "flutter_bootstrap.js";
+        script.async = true;
+        document.body.appendChild(script);
+      }
+      var hideGateAndLoad = function () { hideGate(); loadFlutter(); };
+
+      if (state.standalone) {
+        loadFlutter();
+      } else {
         // Hard gate in every context: block the app until installed.
-        // Flutter still loads behind the gate (bootstrap below); the
-        // installability service worker was registered in the head
-        // script so the one-tap prompt can fire where supported.
+        // The installability service worker was registered in the
+        // head script so the one-tap prompt can fire where supported.
         if (state.deferredPrompt) setReady(true);
         state.onPromptReady = function () { setReady(true); };
-        state.onInstalled = hideGate;
+        state.onInstalled = hideGateAndLoad;
+        if (mobileInstallCtx && !state.deferredPrompt) {
+          setTimeout(function () {
+            if (!state.deferredPrompt &&
+                !root.classList.contains("tp-prompt-ready")) {
+              root.classList.add("tp-fallback-open");
+            }
+          }, 4000);
+        }
       }
 
       // Loading screen removal. The 30s fallback means it can
@@ -533,6 +631,7 @@
       setTimeout(removeLoading, 30000);
     })();
   </script>
-  <script src="flutter_bootstrap.js" async></script>
+  <!-- flutter_bootstrap.js is injected by the body script ONLY for
+       the installed app; while gated it never loads (see above). -->
 </body>
 </html>

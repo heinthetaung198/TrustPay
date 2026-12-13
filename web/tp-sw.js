@@ -8,7 +8,11 @@
 // no longer generates one: flutter_service_worker.js is a
 // self-unregistering cleanup stub with no fetch handler, so without
 // this file TrustPay can never be installed from Chrome. This worker
-// is registered from web/index.html at root scope.
+// is registered from web/index.html at root scope. In production
+// builds vercel-build.sh also copies this file over
+// build/web/flutter_service_worker.js, so Flutter's
+// self-unregistering stub (which reloads clients on activate) is
+// never served and can never fight this registration.
 //
 // UPDATE SAFETY
 // -------------

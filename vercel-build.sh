@@ -26,3 +26,12 @@ while read -r icon_path icon_b64; do
 done < web-icons.b64
 
 flutter build web --release
+
+# Replace Flutter's self-unregistering service-worker stub with the
+# TrustPay installability worker. A legacy flutter_service_worker.js
+# registration's update check then installs this fetch worker (stable,
+# no unregister, no client reload) instead of the stub, and the file
+# can never fight the tp-sw.js registration from index.html. The
+# custom web/flutter_bootstrap.js passes no serviceWorkerSettings, so
+# Flutter itself registers nothing.
+cp web/tp-sw.js build/web/flutter_service_worker.js
