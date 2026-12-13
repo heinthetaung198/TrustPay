@@ -60,13 +60,16 @@
          card fits one phone screen, so nothing scrolls (mobile
          URL bars never show/hide and resize the overlay), nothing
          re-centres, and no height ever changes after first paint.
-       - ONE primary action area of fixed height: an Install button
-         (browsers that offer beforeinstallprompt), an
-         "Open in browser" button (Android in-app WebViews, bounced
-         to the phone's default browser via intent URL), or one
-         instruction line (iOS, Mi Browser, Firefox, desktop
-         non-Chrome). The Install button is present from first paint
-         and only changes visual state when the prompt is ready. */
+       - ONE capability-flow slot of fixed height with grid-stacked
+         layers swapped by opacity/visibility only: Install button
+         first where the browser can offer beforeinstallprompt
+         (dim while checking, bright when ready); if it cannot
+         install via button, a compact step-by-step tutorial for
+         that browser's menu path (Kiwi, iOS, Firefox, Mi,
+         desktop, or a prompt that never arrives); Open-in-browser
+         button for Android in-app WebViews. The tutorial is
+         compact, all steps visible, no auto-swap: it fits the
+         same reserved slot, so it cannot jump like the old one. */
     * { box-sizing: border-box; }
     html, body { margin: 0; padding: 0; }
     body {
@@ -85,12 +88,12 @@
     html.tp-lang-en .tp-my { display: none; }
 
     .tp-mark {
-      width: 80px; height: 80px; border-radius: 22px; flex: none;
+      width: 72px; height: 72px; border-radius: 22px; flex: none;
       background: linear-gradient(145deg, #1E74E8, #0D47A1);
       display: flex; align-items: center; justify-content: center;
       box-shadow: 0 10px 28px rgba(21, 101, 216, 0.28);
     }
-    .tp-mark svg { width: 54px; height: 54px; display: block; }
+    .tp-mark svg { width: 48px; height: 48px; display: block; }
     .tp-wordmark {
       font-size: 32px; font-weight: 800; letter-spacing: 0.5px;
       color: #0D47A1; line-height: 37px; height: 37px;
@@ -147,12 +150,14 @@
     }
     .tp-gate-card {
       width: 100%; max-width: 400px; text-align: center;
-      /* Exact total: 80 + 37 + 65 + 78 + 64 + 48 + 68 + 20
-         + eight 12px gaps = 556px. Top-anchored with a stable
-         small-viewport offset instead of flex centring, so the
-         card's position cannot change after first paint. */
-      height: 556px; min-height: 556px; max-height: 556px; flex: none;
-      margin-top: max(0px, calc((100svh - 596px) / 2));
+      /* Exact total: 72 + 37 + 65 + 56 + 184 + 64 + 20
+         + six 12px gaps = 570px; with 40px gate padding = 610px,
+         inside a 640px phone viewport with no scrolling.
+         Top-anchored with a stable small-viewport offset instead
+         of flex centring, so the card's position cannot change
+         after first paint. */
+      height: 570px; min-height: 570px; max-height: 570px; flex: none;
+      margin-top: max(0px, calc((100svh - 610px) / 2));
       display: flex; flex-direction: column; align-items: center; gap: 12px;
     }
     .tp-gate-title {
@@ -163,23 +168,50 @@
       overflow: hidden;
     }
     .tp-gate-reason {
-      font-size: 15px; line-height: 1.7; color: #4B5563;
+      font-size: 14px; line-height: 1.65; color: #4B5563;
       margin: 0; max-width: 340px;
-      height: 78px; min-height: 78px; max-height: 78px; flex: none;
+      height: 56px; min-height: 56px; max-height: 56px; flex: none;
       display: flex; align-items: center; justify-content: center;
       overflow: hidden;
     }
 
-    /* The one primary action area: fixed height in every context. */
-    .tp-action {
-      width: 100%; max-width: 340px;
-      height: 64px; min-height: 64px; max-height: 64px;
-      flex: 0 0 64px; margin: 0; overflow: hidden;
+    /* Capability flow slot: ONE reserved area, exact height in
+       every context and state. Layers are grid-stacked in the same
+       box and swap by opacity/visibility only, so checking ->
+       button, checking -> tutorial, and tutorial -> button can
+       never move, resize, or re-centre anything.
+       - .tp-layer-btn: Install button (browser can install via
+         beforeinstallprompt; dim while checking, bright when the
+         prompt is ready) + one static menu hint line.
+       - .tp-layer-tut: compact step-by-step tutorial for the
+         browser's own menu install path, shown pre-paint for
+         known no-prompt browsers (Kiwi, iOS, Firefox, Mi,
+         desktop) and after the capability-check window when a
+         prompt-expected browser never offers a prompt.
+       - .tp-layer-open: Open-in-browser button for Android
+         in-app WebViews (auto-bounce + manual fallback). */
+    .tp-flow {
+      position: relative; width: 100%; max-width: 340px;
+      display: grid; grid-template-rows: 184px;
+      height: 184px; min-height: 184px; max-height: 184px;
+      flex: 0 0 184px; margin: 0; overflow: hidden;
+      contain: size layout;
+    }
+    .tp-layer {
+      grid-area: 1 / 1; width: 100%; height: 184px;
+      min-height: 184px; max-height: 184px; margin: 0;
+      overflow: hidden;
+      opacity: 0; visibility: hidden; pointer-events: none;
+      transition: opacity 0.3s ease, visibility 0.3s;
+    }
+    .tp-layer-btn, .tp-layer-open {
+      display: flex; flex-direction: column; align-items: center;
+      justify-content: center; gap: 12px;
     }
     .tp-primary {
-      width: 100%; height: 64px; min-height: 64px; max-height: 64px;
-      margin: 0; overflow: hidden;
-      display: none; align-items: center; justify-content: center; gap: 10px;
+      width: 100%; height: 60px; min-height: 60px; max-height: 60px;
+      flex: 0 0 60px; margin: 0; overflow: hidden;
+      display: inline-flex; align-items: center; justify-content: center; gap: 10px;
       border-radius: 16px; padding: 8px 20px;
       font-size: 18px; font-weight: 800; font-family: inherit;
       text-decoration: none; text-align: center; line-height: 1.35;
@@ -204,70 +236,13 @@
       box-shadow: 0 10px 26px rgba(21, 101, 216, 0.35);
     }
     #tp-open-btn:active { background: #0D47A1; }
-    /* One instruction line where no button can work (iOS, Mi
-       Browser, Firefox, desktop non-Chrome, iOS WebViews). Same
-       fixed-height area, so layout is identical in every context. */
-    .tp-instruct {
-      background: #E8F0FE; color: #0D47A1;
-      border: 1px solid #C7DBF8; font-size: 16px; font-weight: 700;
-    }
-    /* Which primary element shows, decided pre-paint by context. */
-    html[class*="tp-ctx-install-"] #tp-install-btn { display: inline-flex; }
-    html.tp-ctx-webview-android #tp-open-btn { display: inline-flex; }
-    html[class*="tp-ctx-instruct-"] .tp-instruct,
-    html.tp-ctx-webview-ios .tp-instruct { display: flex; }
-    .tp-var { display: none; }
-    html.tp-ctx-webview-ios .tp-var-webview-ios,
-    html.tp-ctx-instruct-ios .tp-var-ios,
-    html.tp-ctx-instruct-mi .tp-var-mi,
-    html.tp-ctx-instruct-kiwi .tp-var-kiwi,
-    html.tp-ctx-instruct-firefox .tp-var-firefox,
-    html.tp-ctx-instruct-desktop .tp-var-desktop { display: block; }
-
-    /* One help line under the action, reserved height, static text
-       per context. This reserved 48px slot is shared with the
-       no-prompt fallback button below: if beforeinstallprompt has
-       not fired within a few seconds (Telegram Custom Tab, Kiwi,
-       any Chrome-lookalike that never offers install), the help
-       text cross-fades to an "Open in browser" button in exactly
-       the same box. Visibility/opacity only: nothing moves,
-       resizes, or re-centres, so there is no jump. */
-    .tp-subwrap {
-      /* Measured at 390px (340px slot): the EN and Myanmar hints
-         are each one 20.8px line; the fallback button's designed
-         height is 48px. Reserve exactly the taller height. Grid
-         stacking + size containment make it structurally
-         impossible for either child to affect anything outside
-         this slot in any state. */
-      position: relative; width: 100%; max-width: 340px;
-      display: grid; grid-template-rows: 48px;
-      height: 48px; min-height: 48px; max-height: 48px;
-      flex: 0 0 48px; margin: 0; overflow: hidden;
-      contain: size layout;
-    }
+    /* One static hint line under the button, reserved height. */
     .tp-sub {
-      grid-area: 1 / 1; width: 100%;
-      height: 48px; min-height: 48px; max-height: 48px; margin: 0;
+      width: 100%; height: 42px; min-height: 42px; max-height: 42px;
+      flex: 0 0 42px; margin: 0; overflow: hidden;
       display: flex; align-items: center; justify-content: center;
       font-size: 13px; color: #6B7280; line-height: 1.6; text-align: center;
-      overflow: hidden; pointer-events: none;
-      transition: opacity 0.3s ease, visibility 0.3s;
-    }
-    #tp-open2-btn {
-      grid-area: 1 / 1; width: 100%;
-      height: 48px; min-height: 48px; max-height: 48px; margin: 0;
-      display: flex; align-items: center; justify-content: center; gap: 8px;
-      border: 2px solid #1565D8; border-radius: 14px;
-      background: #FFFFFF; color: #1565D8;
-      font-size: 16px; line-height: 1.25; font-weight: 800;
-      text-decoration: none; overflow: hidden;
-      opacity: 0; visibility: hidden; pointer-events: none;
-      transition: opacity 0.3s ease, visibility 0.3s;
-    }
-    #tp-open2-btn:active { background: #E8F0FE; }
-    html.tp-fallback-open .tp-sub { opacity: 0; visibility: hidden; }
-    html.tp-fallback-open #tp-open2-btn {
-      opacity: 1; visibility: visible; pointer-events: auto;
+      pointer-events: none;
     }
     .tp-subvar { display: none; }
     html.tp-ctx-install-chrome .tp-subvar-chrome,
@@ -275,21 +250,132 @@
     html.tp-ctx-install-samsung .tp-subvar-samsung,
     html.tp-ctx-install-edge .tp-subvar-edge,
     html.tp-ctx-install-opera .tp-subvar-opera,
-    html.tp-ctx-install-generic .tp-subvar-generic,
-    html.tp-ctx-webview-android .tp-subvar-webview-android,
-    html.tp-ctx-webview-ios .tp-subvar-webview-ios,
-    html[class*="tp-ctx-instruct-"] .tp-subvar-instruct { display: block; }
+    html.tp-ctx-install-generic .tp-subvar-generic { display: block; }
+
+    /* Step-by-step tutorial: heading + 3 numbered steps + bottom
+       row, exact grid rows 24 + 28x3 + 44 + four 7px gaps = 180px
+       inside the 184px slot (2px vertical padding). All steps
+       visible at once; no stepper, no auto-swap, no animation. */
+    .tp-layer-tut {
+      display: grid;
+      grid-template-rows: 24px 28px 28px 28px 44px;
+      row-gap: 7px; align-content: start;
+      background: #E8F0FE; border: 1px solid #C7DBF8;
+      border-radius: 16px; padding: 2px 14px;
+      text-align: left;
+    }
+    .tp-tut-head {
+      height: 24px; margin: 0; overflow: hidden;
+      display: flex; align-items: center;
+      font-size: 15px; font-weight: 800; color: #0D47A1; line-height: 24px;
+    }
+    .tp-tutvar { display: none; }
+    html.tp-ctx-install-chrome .tp-tutvar-chrome,
+    html.tp-ctx-install-chrome-desktop .tp-tutvar-chrome-desktop,
+    html.tp-ctx-install-samsung .tp-tutvar-samsung,
+    html.tp-ctx-install-edge .tp-tutvar-edge,
+    html.tp-ctx-install-opera .tp-tutvar-opera,
+    html.tp-ctx-install-generic .tp-tutvar-generic,
+    html.tp-ctx-instruct-kiwi .tp-tutvar-kiwi,
+    html.tp-ctx-instruct-firefox .tp-tutvar-firefox,
+    html.tp-ctx-instruct-mi .tp-tutvar-mi,
+    html.tp-ctx-instruct-ios .tp-tutvar-ios,
+    html.tp-ctx-instruct-desktop .tp-tutvar-desktop,
+    html.tp-ctx-webview-ios .tp-tutvar-webview-ios { display: contents; }
+    .tp-step {
+      height: 28px; margin: 0; overflow: hidden;
+      display: flex; align-items: center; gap: 8px;
+    }
+    .tp-step-num {
+      width: 22px; height: 22px; flex: 0 0 22px; border-radius: 999px;
+      background: #1565D8; color: #FFFFFF;
+      display: flex; align-items: center; justify-content: center;
+      font-size: 13px; font-weight: 800; line-height: 22px;
+    }
+    .tp-step-text {
+      font-size: 14px; font-weight: 600; color: #1A1D21;
+      line-height: 1.45; white-space: nowrap; overflow: hidden;
+    }
+    /* Bottom row of the tutorial: for mobile prompt-expected
+       browsers that never offered a prompt this may really be a
+       Chrome Custom Tab (e.g. Telegram) with no menu install, so
+       the Open-in-browser rescue stays here under the steps.
+       Browsers that install in place (Kiwi/Firefox/Mi/iOS) and
+       desktop get the done line instead. Same 44px row either
+       way, so geometry is identical. */
+    .tp-tut-bottom {
+      position: relative; height: 44px; min-height: 44px;
+      max-height: 44px; margin: 0; overflow: hidden;
+      display: grid; grid-template-rows: 44px;
+    }
+    #tp-open2-btn {
+      grid-area: 1 / 1; width: 100%;
+      height: 44px; min-height: 44px; max-height: 44px; margin: 0;
+      display: none; align-items: center; justify-content: center; gap: 8px;
+      border: 2px solid #1565D8; border-radius: 12px;
+      background: #FFFFFF; color: #1565D8;
+      font-size: 15px; line-height: 1.25; font-weight: 800;
+      text-decoration: none; overflow: hidden;
+    }
+    #tp-open2-btn:active { background: #E8F0FE; }
+    html.tp-ctx-install-chrome #tp-open2-btn,
+    html.tp-ctx-install-samsung #tp-open2-btn,
+    html.tp-ctx-install-edge #tp-open2-btn,
+    html.tp-ctx-install-opera #tp-open2-btn,
+    html.tp-ctx-install-generic #tp-open2-btn { display: flex; }
+    .tp-done-line {
+      grid-area: 1 / 1; width: 100%;
+      height: 44px; min-height: 44px; max-height: 44px; margin: 0;
+      display: flex; align-items: center; justify-content: center;
+      font-size: 13px; font-weight: 700; color: #0D47A1;
+      line-height: 1.5; text-align: center; overflow: hidden;
+      pointer-events: none;
+    }
+    html.tp-ctx-install-chrome .tp-done-line,
+    html.tp-ctx-install-samsung .tp-done-line,
+    html.tp-ctx-install-edge .tp-done-line,
+    html.tp-ctx-install-opera .tp-done-line,
+    html.tp-ctx-install-generic .tp-done-line { display: none; }
+    .tp-done-desktop { display: none; }
+    html.tp-ctx-instruct-desktop .tp-done-home,
+    html.tp-ctx-install-chrome-desktop .tp-done-home { display: none; }
+    html.tp-ctx-instruct-desktop .tp-done-desktop,
+    html.tp-ctx-install-chrome-desktop .tp-done-desktop { display: inline; }
+
+    /* Which layer shows. Decided pre-paint by opening context;
+       JS only flips tp-tutorial (capability check found no
+       prompt) and tp-prompt-ready (prompt arrived; button path
+       always wins, including in Kiwi if it ever fires one). */
+    html[class*="tp-ctx-install-"] .tp-layer-btn,
+    html.tp-ctx-webview-android .tp-layer-open,
+    html[class*="tp-ctx-instruct-"] .tp-layer-tut,
+    html.tp-ctx-webview-ios .tp-layer-tut {
+      opacity: 1; visibility: visible; pointer-events: auto;
+    }
+    html.tp-tutorial[class*="tp-ctx-install-"] .tp-layer-btn {
+      opacity: 0; visibility: hidden; pointer-events: none;
+    }
+    html.tp-tutorial[class*="tp-ctx-install-"] .tp-layer-tut {
+      opacity: 1; visibility: visible; pointer-events: auto;
+    }
+    html.tp-prompt-ready .tp-layer-btn {
+      opacity: 1; visibility: visible; pointer-events: auto;
+    }
+    html.tp-prompt-ready .tp-layer-tut,
+    html.tp-prompt-ready .tp-layer-open {
+      opacity: 0; visibility: hidden; pointer-events: none;
+    }
 
     /* Already-installed guidance, always visible, stable position
        (the menu Install entry hides once installed, while a
        browser tab remains gated). */
     .tp-already {
       width: 100%; max-width: 340px;
-      height: 68px; min-height: 68px; max-height: 68px;
-      flex: 0 0 68px; margin: 0; overflow: hidden;
+      height: 64px; min-height: 64px; max-height: 64px;
+      flex: 0 0 64px; margin: 0; overflow: hidden;
       display: flex; align-items: center; justify-content: center;
       background: #FFFBEB; border: 1px solid #FDE68A; border-radius: 12px;
-      padding: 10px 14px; font-size: 14px; line-height: 1.65; color: #92400E;
+      padding: 8px 14px; font-size: 14px; line-height: 1.6; color: #92400E;
       text-align: center;
     }
     .tp-gate-note {
@@ -300,7 +386,7 @@
     }
     @media (prefers-reduced-motion: reduce) {
       .tp-progress-bar { animation: none; }
-      #loading, #install-gate, #tp-install-btn, .tp-sub, #tp-open2-btn { transition: none; }
+      #loading, #install-gate, #tp-install-btn, .tp-layer { transition: none; }
     }
   </style>
   <script>
@@ -348,11 +434,17 @@
       //     one bounce to the phone's default browser via intent
       //     URL (manual button remains if that attempt is blocked),
       //     then install there.
-      //   webview-ios: iOS cannot open Safari programmatically; one
-      //     instruction line (menu -> Open in Safari).
-      //   install-*: browser offers beforeinstallprompt (one-tap
-      //     Install button) with a static menu fallback line.
-      //   instruct-*: no install prompt exists; one instruction line.
+      //   webview-ios: iOS cannot open Safari programmatically;
+      //     step-by-step tutorial (menu -> Open in Safari -> add).
+      //   install-*: capability check first: one-tap Install
+      //     button if beforeinstallprompt fires; if it does not
+      //     within the check window, the step-by-step menu
+      //     tutorial for that browser replaces it in the same
+      //     reserved slot.
+      //   instruct-*: browser cannot install via button (Kiwi
+      //     installs from its menu; iOS/Firefox/Mi likewise), so
+      //     the step-by-step tutorial shows pre-paint. If a
+      //     prompt ever fires anyway, the button path wins.
       function detectContext() {
         var ua = window.navigator.userAgent || "";
         var mobile = /Android|iPhone|iPad|iPod|Mobile/i.test(ua);
@@ -383,8 +475,9 @@
           return "webview-ios";
         }
         // Kiwi Browser is a Chromium fork whose UA carries the
-        // Chrome token, but it never fires beforeinstallprompt:
-        // route it to its real menu path instead of a dim button.
+        // Chrome token and CAN install, from its menu
+        // (Add to Home screen), but does not offer the one-tap
+        // prompt: guide it step by step instead of a dim button.
         if (/Kiwi/i.test(ua)) return mobile ? "instruct-kiwi" : "instruct-desktop";
         if (/SamsungBrowser/i.test(ua)) return "install-samsung";
         if (/MiuiBrowser/i.test(ua)) return "instruct-mi";
@@ -479,60 +572,125 @@
       </div>
       <div class="tp-wordmark">TrustPay</div>
       <h1 class="tp-gate-title"><span class="tp-my">TrustPay ကို Install လုပ်ပါ</span><span class="tp-en">Install TrustPay</span></h1>
-      <p class="tp-gate-reason"><span class="tp-my">App အဖြစ် install လုပ်မှ သုံးလို့ရပါမယ်။ ပိုမြန်ပြီး အကြောင်းကြားချက်လည်း ရောက်ပါမယ်။</span><span class="tp-en">TrustPay works only as an installed app — faster, with notifications.</span></p>
+      <p class="tp-gate-reason"><span class="tp-my">App အဖြစ် install လုပ်မှ သုံးလို့ရပါမယ်။</span><span class="tp-en">TrustPay works only as an installed app — faster, with notifications.</span></p>
 
-      <!-- The one primary action. Exactly one of these shows, chosen
-           pre-paint by the opening context; all share the same
-           fixed-height area, so layout never changes. -->
-      <div class="tp-action">
-        <button id="tp-install-btn" class="tp-primary" type="button" aria-disabled="true">
-          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" aria-hidden="true">
-            <path d="M12 3v11m0 0l-4.5-4.5M12 14l4.5-4.5" stroke="#FFFFFF" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/>
-            <path d="M4 17v2a2 2 0 002 2h12a2 2 0 002-2v-2" stroke="#FFFFFF" stroke-width="2.2" stroke-linecap="round"/>
-          </svg>
-          <span class="tp-my">Install လုပ်ရန်</span><span class="tp-en">Install TrustPay</span>
-        </button>
+      <!-- Capability flow slot: exactly one layer shows, chosen
+           pre-paint by opening context; all layers share the same
+           reserved 184px box, so swaps cannot move anything.
+           Install button first where the browser can offer a
+           prompt; step-by-step menu tutorial where it cannot. -->
+      <div class="tp-flow">
+        <div class="tp-layer tp-layer-btn">
+          <button id="tp-install-btn" class="tp-primary" type="button" aria-disabled="true">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+              <path d="M12 3v11m0 0l-4.5-4.5M12 14l4.5-4.5" stroke="#FFFFFF" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/>
+              <path d="M4 17v2a2 2 0 002 2h12a2 2 0 002-2v-2" stroke="#FFFFFF" stroke-width="2.2" stroke-linecap="round"/>
+            </svg>
+            <span class="tp-my">Install လုပ်ရန်</span><span class="tp-en">Install TrustPay</span>
+          </button>
+          <div class="tp-sub">
+            <span class="tp-subvar tp-subvar-chrome"><span class="tp-my">ခလုတ် မလင်းရင် ⋮ menu → 'Install app' ကို နှိပ်ပါ</span><span class="tp-en">If the button stays dim, tap ⋮ menu → 'Install app'</span></span>
+            <span class="tp-subvar tp-subvar-chrome-desktop"><span class="tp-my">ခလုတ် မလင်းရင် address bar က install icon ကို နှိပ်ပါ</span><span class="tp-en">If the button stays dim, click the install icon in the address bar</span></span>
+            <span class="tp-subvar tp-subvar-samsung"><span class="tp-my">ခလုတ် မလင်းရင် ☰ menu → 'Add page to' → 'Home screen'</span><span class="tp-en">If the button stays dim, tap ☰ menu → 'Add page to' → 'Home screen'</span></span>
+            <span class="tp-subvar tp-subvar-edge"><span class="tp-my">ခလုတ် မလင်းရင် … menu → 'Add to phone' ကို နှိပ်ပါ</span><span class="tp-en">If the button stays dim, tap … menu → 'Add to phone'</span></span>
+            <span class="tp-subvar tp-subvar-opera"><span class="tp-my">ခလုတ် မလင်းရင် menu → 'Add to Home screen' ကို နှိပ်ပါ</span><span class="tp-en">If the button stays dim, tap menu → 'Add to Home screen'</span></span>
+            <span class="tp-subvar tp-subvar-generic"><span class="tp-my">ခလုတ် မလင်းရင် browser menu → 'Install app' ကို နှိပ်ပါ</span><span class="tp-en">If the button stays dim, open the browser menu → 'Install app'</span></span>
+          </div>
+        </div>
+
         <!-- Android in-app WebViews cannot install: the body script
              automatically attempts this default-browser intent once
              per session (no package is forced), where the Install
              button appears. This same button remains as the manual
              fallback if the automatic attempt is blocked. If no app
              can handle the intent, the fallback URL reloads this
-             page and the help line below gives the manual menu path. -->
-        <a id="tp-open-btn" class="tp-primary" href="intent://trustpay-ashen.vercel.app#Intent;action=android.intent.action.VIEW;scheme=https;S.browser_fallback_url=https%3A%2F%2Ftrustpay-ashen.vercel.app;end">
-          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#FFFFFF" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-            <path d="M14 5h5v5"/><path d="M19 5l-7 7"/><path d="M19 14v5a1 1 0 01-1 1H5a1 1 0 01-1-1V6a1 1 0 011-1h5"/>
-          </svg>
-          <span class="tp-my">Browser မှာ ဖွင့်ရန်</span><span class="tp-en">Open in browser</span>
-        </a>
-        <div class="tp-primary tp-instruct">
-          <span class="tp-var tp-var-webview-ios"><span class="tp-my">⋯ menu ကို နှိပ်ပြီး 'Open in Safari' ကို ရွေးပါ</span><span class="tp-en">Tap the ⋯ menu, then 'Open in Safari'</span></span>
-          <span class="tp-var tp-var-ios"><span class="tp-my">Share ခလုတ် → 'Add to Home Screen' ကို နှိပ်ပါ</span><span class="tp-en">Tap Share → 'Add to Home Screen'</span></span>
-          <span class="tp-var tp-var-mi"><span class="tp-my">Menu (≡) → 'Add to Home screen' ကို နှိပ်ပါ</span><span class="tp-en">Tap menu (≡) → 'Add to Home screen'</span></span>
-          <span class="tp-var tp-var-kiwi"><span class="tp-my">⋮ menu → 'Add to Home screen' ကို နှိပ်ပါ</span><span class="tp-en">Tap ⋮ menu → 'Add to Home screen'</span></span>
-          <span class="tp-var tp-var-firefox"><span class="tp-my">⋮ menu → 'Install' ကို နှိပ်ပါ</span><span class="tp-en">Tap ⋮ menu → 'Install'</span></span>
-          <span class="tp-var tp-var-desktop"><span class="tp-my">Chrome (သို့) Edge မှာ ဒီ link ကို ဖွင့်ပါ</span><span class="tp-en">Open this link in Chrome or Edge</span></span>
+             page and the hint below gives the manual menu path. -->
+        <div class="tp-layer tp-layer-open">
+          <a id="tp-open-btn" class="tp-primary" href="intent://trustpay-ashen.vercel.app#Intent;action=android.intent.action.VIEW;scheme=https;S.browser_fallback_url=https%3A%2F%2Ftrustpay-ashen.vercel.app;end">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#FFFFFF" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M14 5h5v5"/><path d="M19 5l-7 7"/><path d="M19 14v5a1 1 0 01-1 1H5a1 1 0 01-1-1V6a1 1 0 011-1h5"/>
+            </svg>
+            <span class="tp-my">Browser မှာ ဖွင့်ရန်</span><span class="tp-en">Open in browser</span>
+          </a>
+          <div class="tp-sub">
+            <span><span class="tp-my">မပွင့်ရင် ⋯ menu → 'Open in Chrome' ကို နှိပ်ပါ</span><span class="tp-en">If nothing opens, tap ⋯ menu → 'Open in Chrome'</span></span>
+          </div>
         </div>
-      </div>
 
-      <!-- One static help line per context, in a reserved 48px slot
-           shared with the no-prompt fallback button (same box, so
-           revealing it cannot move anything). -->
-      <div class="tp-subwrap">
-      <div class="tp-sub">
-        <span class="tp-subvar tp-subvar-chrome"><span class="tp-my">ခလုတ် မလင်းရင် ⋮ menu → 'Install app' ကို နှိပ်ပါ</span><span class="tp-en">If the button stays dim, tap ⋮ menu → 'Install app'</span></span>
-        <span class="tp-subvar tp-subvar-chrome-desktop"><span class="tp-my">ခလုတ် မလင်းရင် address bar က install icon ကို နှိပ်ပါ</span><span class="tp-en">If the button stays dim, click the install icon in the address bar</span></span>
-        <span class="tp-subvar tp-subvar-samsung"><span class="tp-my">ခလုတ် မလင်းရင် ☰ menu → 'Add page to' → 'Home screen'</span><span class="tp-en">If the button stays dim, tap ☰ menu → 'Add page to' → 'Home screen'</span></span>
-        <span class="tp-subvar tp-subvar-edge"><span class="tp-my">ခလုတ် မလင်းရင် … menu → 'Add to phone' ကို နှိပ်ပါ</span><span class="tp-en">If the button stays dim, tap … menu → 'Add to phone'</span></span>
-        <span class="tp-subvar tp-subvar-opera"><span class="tp-my">ခလုတ် မလင်းရင် menu → 'Add to Home screen' ကို နှိပ်ပါ</span><span class="tp-en">If the button stays dim, tap menu → 'Add to Home screen'</span></span>
-        <span class="tp-subvar tp-subvar-generic"><span class="tp-my">ခလုတ် မလင်းရင် browser menu → 'Install app' ကို နှိပ်ပါ</span><span class="tp-en">If the button stays dim, open the browser menu → 'Install app'</span></span>
-        <span class="tp-subvar tp-subvar-webview-android"><span class="tp-my">မပွင့်ရင် ⋯ menu → 'Open in Chrome' ကို နှိပ်ပါ</span><span class="tp-en">If nothing opens, tap ⋯ menu → 'Open in Chrome'</span></span>
-        <span class="tp-subvar tp-subvar-webview-ios"><span class="tp-my">Safari ရောက်ရင် Install လုပ်ရပါမယ်</span><span class="tp-en">Then install TrustPay in Safari</span></span>
-        <span class="tp-subvar tp-subvar-instruct"><span class="tp-my">ပြီးရင် Home screen က TrustPay ကို ဖွင့်ပါ</span><span class="tp-en">Then open TrustPay from your home screen</span></span>
-      </div>
-      <a id="tp-open2-btn" href="intent://trustpay-ashen.vercel.app#Intent;action=android.intent.action.VIEW;scheme=https;S.browser_fallback_url=https%3A%2F%2Ftrustpay-ashen.vercel.app;end">
-        <span class="tp-my">Browser မှာ ဖွင့်ရန်</span><span class="tp-en">Open in browser</span>
-      </a>
+        <!-- Step-by-step tutorial for browsers that cannot install
+             via the button: guide the menu taps one by one. Shown
+             pre-paint for known no-prompt browsers (Kiwi installs
+             from its menu), or after the capability-check window
+             when a prompt-expected browser offers no prompt. -->
+        <div class="tp-layer tp-layer-tut">
+          <p class="tp-tut-head"><span class="tp-my">ဒီအဆင့်တွေ လုပ်ပါ</span><span class="tp-en">Follow these steps</span></p>
+          <div class="tp-tutvar tp-tutvar-chrome">
+            <p class="tp-step"><span class="tp-step-num">1</span><span class="tp-step-text"><span class="tp-my">ညာအပေါ်က ⋮ menu ကို နှိပ်ပါ</span><span class="tp-en">Tap ⋮ menu (top right)</span></span></p>
+            <p class="tp-step"><span class="tp-step-num">2</span><span class="tp-step-text"><span class="tp-my">'Install app' ကို ရွေးပါ</span><span class="tp-en">Tap 'Install app'</span></span></p>
+            <p class="tp-step"><span class="tp-step-num">3</span><span class="tp-step-text"><span class="tp-my">'Install' ကို နှိပ် အတည်ပြုပါ</span><span class="tp-en">Tap 'Install' to confirm</span></span></p>
+          </div>
+          <div class="tp-tutvar tp-tutvar-chrome-desktop">
+            <p class="tp-step"><span class="tp-step-num">1</span><span class="tp-step-text"><span class="tp-my">Address bar က install icon ကို နှိပ်ပါ</span><span class="tp-en">Click install icon in address bar</span></span></p>
+            <p class="tp-step"><span class="tp-step-num">2</span><span class="tp-step-text"><span class="tp-my">'Install' ကို နှိပ်ပါ</span><span class="tp-en">Click 'Install'</span></span></p>
+            <p class="tp-step"><span class="tp-step-num">3</span><span class="tp-step-text"><span class="tp-my">TrustPay app ပွင့်လာပါမယ်</span><span class="tp-en">TrustPay opens as an app</span></span></p>
+          </div>
+          <div class="tp-tutvar tp-tutvar-samsung">
+            <p class="tp-step"><span class="tp-step-num">1</span><span class="tp-step-text"><span class="tp-my">☰ menu ကို နှိပ်ပါ</span><span class="tp-en">Tap ☰ menu</span></span></p>
+            <p class="tp-step"><span class="tp-step-num">2</span><span class="tp-step-text"><span class="tp-my">'Add page to' ကို ရွေးပါ</span><span class="tp-en">Tap 'Add page to'</span></span></p>
+            <p class="tp-step"><span class="tp-step-num">3</span><span class="tp-step-text"><span class="tp-my">'Home screen' ကို ရွေးပါ</span><span class="tp-en">Tap 'Home screen'</span></span></p>
+          </div>
+          <div class="tp-tutvar tp-tutvar-edge">
+            <p class="tp-step"><span class="tp-step-num">1</span><span class="tp-step-text"><span class="tp-my">… menu ကို နှိပ်ပါ</span><span class="tp-en">Tap … menu</span></span></p>
+            <p class="tp-step"><span class="tp-step-num">2</span><span class="tp-step-text"><span class="tp-my">'Add to phone' ကို ရွေးပါ</span><span class="tp-en">Tap 'Add to phone'</span></span></p>
+            <p class="tp-step"><span class="tp-step-num">3</span><span class="tp-step-text"><span class="tp-my">'Add' ကို နှိပ် အတည်ပြုပါ</span><span class="tp-en">Tap 'Add' to confirm</span></span></p>
+          </div>
+          <div class="tp-tutvar tp-tutvar-opera">
+            <p class="tp-step"><span class="tp-step-num">1</span><span class="tp-step-text"><span class="tp-my">Menu ကို နှိပ်ပါ</span><span class="tp-en">Tap the menu</span></span></p>
+            <p class="tp-step"><span class="tp-step-num">2</span><span class="tp-step-text"><span class="tp-my">'Add to Home screen' ကို ရွေးပါ</span><span class="tp-en">Tap 'Add to Home screen'</span></span></p>
+            <p class="tp-step"><span class="tp-step-num">3</span><span class="tp-step-text"><span class="tp-my">'Add' ကို နှိပ် အတည်ပြုပါ</span><span class="tp-en">Tap 'Add' to confirm</span></span></p>
+          </div>
+          <div class="tp-tutvar tp-tutvar-generic">
+            <p class="tp-step"><span class="tp-step-num">1</span><span class="tp-step-text"><span class="tp-my">Browser menu ကို ဖွင့်ပါ</span><span class="tp-en">Open the browser menu</span></span></p>
+            <p class="tp-step"><span class="tp-step-num">2</span><span class="tp-step-text"><span class="tp-my">'Install app' ကို ရွေးပါ</span><span class="tp-en">Tap 'Install app'</span></span></p>
+            <p class="tp-step"><span class="tp-step-num">3</span><span class="tp-step-text"><span class="tp-my">'Install' ကို နှိပ် အတည်ပြုပါ</span><span class="tp-en">Tap 'Install' to confirm</span></span></p>
+          </div>
+          <div class="tp-tutvar tp-tutvar-kiwi">
+            <p class="tp-step"><span class="tp-step-num">1</span><span class="tp-step-text"><span class="tp-my">ညာအပေါ်က ⋮ menu ကို နှိပ်ပါ</span><span class="tp-en">Tap ⋮ menu (top right)</span></span></p>
+            <p class="tp-step"><span class="tp-step-num">2</span><span class="tp-step-text"><span class="tp-my">'Add to Home screen' ကို ရွေးပါ</span><span class="tp-en">Tap 'Add to Home screen'</span></span></p>
+            <p class="tp-step"><span class="tp-step-num">3</span><span class="tp-step-text"><span class="tp-my">'Add' ကို နှိပ် အတည်ပြုပါ</span><span class="tp-en">Tap 'Add' to confirm</span></span></p>
+          </div>
+          <div class="tp-tutvar tp-tutvar-firefox">
+            <p class="tp-step"><span class="tp-step-num">1</span><span class="tp-step-text"><span class="tp-my">⋮ menu ကို နှိပ်ပါ</span><span class="tp-en">Tap ⋮ menu</span></span></p>
+            <p class="tp-step"><span class="tp-step-num">2</span><span class="tp-step-text"><span class="tp-my">'Install' ကို ရွေးပါ</span><span class="tp-en">Tap 'Install'</span></span></p>
+            <p class="tp-step"><span class="tp-step-num">3</span><span class="tp-step-text"><span class="tp-my">'Add' ကို နှိပ် အတည်ပြုပါ</span><span class="tp-en">Tap 'Add' to confirm</span></span></p>
+          </div>
+          <div class="tp-tutvar tp-tutvar-mi">
+            <p class="tp-step"><span class="tp-step-num">1</span><span class="tp-step-text"><span class="tp-my">Menu (≡) ကို နှိပ်ပါ</span><span class="tp-en">Tap menu (≡)</span></span></p>
+            <p class="tp-step"><span class="tp-step-num">2</span><span class="tp-step-text"><span class="tp-my">'Add to Home screen' ကို ရွေးပါ</span><span class="tp-en">Tap 'Add to Home screen'</span></span></p>
+            <p class="tp-step"><span class="tp-step-num">3</span><span class="tp-step-text"><span class="tp-my">'Add' ကို နှိပ် အတည်ပြုပါ</span><span class="tp-en">Tap 'Add' to confirm</span></span></p>
+          </div>
+          <div class="tp-tutvar tp-tutvar-ios">
+            <p class="tp-step"><span class="tp-step-num">1</span><span class="tp-step-text"><span class="tp-my">Share ခလုတ်ကို နှိပ်ပါ</span><span class="tp-en">Tap the Share button</span></span></p>
+            <p class="tp-step"><span class="tp-step-num">2</span><span class="tp-step-text"><span class="tp-my">'Add to Home Screen' ကို ရွေးပါ</span><span class="tp-en">Tap 'Add to Home Screen'</span></span></p>
+            <p class="tp-step"><span class="tp-step-num">3</span><span class="tp-step-text"><span class="tp-my">'Add' ကို နှိပ် အတည်ပြုပါ</span><span class="tp-en">Tap 'Add' to confirm</span></span></p>
+          </div>
+          <div class="tp-tutvar tp-tutvar-desktop">
+            <p class="tp-step"><span class="tp-step-num">1</span><span class="tp-step-text"><span class="tp-my">Chrome (သို့) Edge ကို ဖွင့်ပါ</span><span class="tp-en">Open Chrome or Edge</span></span></p>
+            <p class="tp-step"><span class="tp-step-num">2</span><span class="tp-step-text"><span class="tp-my">trustpay-ashen.vercel.app ကို ဖွင့်ပါ</span><span class="tp-en">Go to trustpay-ashen.vercel.app</span></span></p>
+            <p class="tp-step"><span class="tp-step-num">3</span><span class="tp-step-text"><span class="tp-my">Install ခလုတ်ကို နှိပ်ပါ</span><span class="tp-en">Tap the Install button</span></span></p>
+          </div>
+          <div class="tp-tutvar tp-tutvar-webview-ios">
+            <p class="tp-step"><span class="tp-step-num">1</span><span class="tp-step-text"><span class="tp-my">⋯ menu ကို နှိပ်ပါ</span><span class="tp-en">Tap the ⋯ menu</span></span></p>
+            <p class="tp-step"><span class="tp-step-num">2</span><span class="tp-step-text"><span class="tp-my">'Open in Safari' ကို ရွေးပါ</span><span class="tp-en">Tap 'Open in Safari'</span></span></p>
+            <p class="tp-step"><span class="tp-step-num">3</span><span class="tp-step-text"><span class="tp-my">Safari မှာ Home Screen ထဲ ထည့်ပါ</span><span class="tp-en">Then Add to Home Screen</span></span></p>
+          </div>
+          <div class="tp-tut-bottom">
+            <a id="tp-open2-btn" href="intent://trustpay-ashen.vercel.app#Intent;action=android.intent.action.VIEW;scheme=https;S.browser_fallback_url=https%3A%2F%2Ftrustpay-ashen.vercel.app;end">
+              <span class="tp-my">Browser မှာ ဖွင့်ရန်</span><span class="tp-en">Open in browser</span>
+            </a>
+            <div class="tp-done-line"><span class="tp-done-home"><span class="tp-my">ပြီးရင် Home screen က TrustPay ကို ဖွင့်ပါ</span><span class="tp-en">Then open TrustPay from home screen</span></span><span class="tp-done-desktop"><span class="tp-my">ပြီးရင် TrustPay app ကို ဖွင့်ပါ</span><span class="tp-en">Then open the TrustPay app</span></span></div>
+          </div>
+        </div>
       </div>
 
       <div class="tp-already"><span class="tp-my">Install လုပ်ပြီးသားလား? Home screen က TrustPay icon ကို နှိပ်ဖွင့်ပါ။</span><span class="tp-en">Already installed? Open TrustPay from your home screen.</span></div>
@@ -621,18 +779,23 @@
       // Install button readiness is a visual state only (dim ->
       // bright). The button occupies its reserved area from first
       // paint either way; activation never moves anything.
-      // Mobile contexts that expect beforeinstallprompt. If it has
-      // not fired within a few seconds, this is really a Chrome
-      // Custom Tab / in-app browser (e.g. Telegram) or a Chromium
-      // fork that never offers install: reveal the reserved-slot
-      // "Open in browser" fallback instead of a permanently dim
-      // dead button. Visibility only; layout cannot move.
-      var mobileInstallCtx = ["chrome", "samsung", "edge", "opera", "generic"]
+      // Capability check: contexts that may offer
+      // beforeinstallprompt get the Install button first. If it
+      // has not fired within a few seconds, this browser cannot
+      // install via button (a Chrome Custom Tab / in-app browser
+      // such as Telegram, a Chromium fork, or already installed):
+      // swap the same reserved slot to the step-by-step menu
+      // tutorial for this browser (with the Open-in-browser
+      // rescue under the steps on mobile) instead of a
+      // permanently dim dead button. Opacity/visibility only;
+      // layout cannot move. A late prompt swaps back to the
+      // bright button (setReady removes tp-tutorial).
+      var installCtx = ["chrome", "chrome-desktop", "samsung", "edge", "opera", "generic"]
         .some(function (c) {
           return root.classList.contains("tp-ctx-install-" + c);
         });
       function setReady(ready) {
-        if (ready) root.classList.remove("tp-fallback-open");
+        if (ready) root.classList.remove("tp-tutorial");
         root.classList.toggle("tp-prompt-ready", ready);
         if (installBtn) {
           installBtn.setAttribute("aria-disabled", ready ? "false" : "true");
@@ -649,7 +812,7 @@
       }
       if (installBtn) installBtn.addEventListener("click", function () {
         var promptEvent = state.deferredPrompt;
-        if (!promptEvent) return; // dim state: fallback line already visible
+        if (!promptEvent) return; // dim checking state: hint/tutorial guides instead
         promptEvent.prompt();
         promptEvent.userChoice.then(function (choice) {
           // A beforeinstallprompt event can only be used once.
@@ -657,16 +820,17 @@
           if (choice && choice.outcome === "accepted") {
             hideGateAndLoad();
           } else {
-            // Dismissed: button returns to dim in place; reveal the
-            // reserved-slot Open-in-browser fallback immediately so
-            // the user is never stuck with a dead button.
+            // Dismissed: swap to the step-by-step menu tutorial
+            // immediately so the user is never stuck with a dead
+            // button (mobile tutorial keeps the Open-in-browser
+            // rescue under the steps).
             setReady(false);
-            if (mobileInstallCtx) root.classList.add("tp-fallback-open");
+            if (installCtx) root.classList.add("tp-tutorial");
           }
         }).catch(function () {
           state.deferredPrompt = null;
           setReady(false);
-          if (mobileInstallCtx) root.classList.add("tp-fallback-open");
+          if (installCtx) root.classList.add("tp-tutorial");
         });
       });
 
@@ -694,11 +858,11 @@
         if (state.deferredPrompt) setReady(true);
         state.onPromptReady = function () { setReady(true); };
         state.onInstalled = hideGateAndLoad;
-        if (mobileInstallCtx && !state.deferredPrompt) {
+        if (installCtx && !state.deferredPrompt) {
           setTimeout(function () {
             if (!state.deferredPrompt &&
                 !root.classList.contains("tp-prompt-ready")) {
-              root.classList.add("tp-fallback-open");
+              root.classList.add("tp-tutorial");
             }
           }, 4000);
         }
