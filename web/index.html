@@ -443,6 +443,37 @@
         standalone = false;
       }
 
+      // Rescue-landing marker: every Chrome-rescue intent (social
+      // bounce, Kiwi/Mi/Firefox rescue, Telegram/Custom-Tab
+      // after-check rescue, manual Chrome buttons) targets
+      // /?tp_from=rescue. The guard that authorised the rescue was
+      // written in the SOURCE browser's storage (Kiwi/WebView),
+      // which Chrome cannot see, so without this marker a rescue
+      // landing in Chrome whose install prompt is delayed >4s or
+      // never fires would run the after-check rescue again and
+      // open a SECOND Chrome tab. The body script suppresses the
+      // after-check auto bounce when this marker is present (the
+      // user has already arrived in Chrome; Install button /
+      // tutorial / manual button show normally and a late prompt
+      // still brightens the button). Clean the marker from the
+      // URL immediately, before first paint, via replaceState:
+      // no reload, no layout shift, and manifest/start_url,
+      // standalone detection, and language are unaffected. If
+      // Chrome is absent and the intent fallback reloads this
+      // page in Kiwi/the WebView with the marker, the session
+      // guard already set by the attempt/tap prevents any loop
+      // and the manual buttons remain usable.
+      var fromRescue = false;
+      try {
+        var gateUrl = new URL(window.location.href);
+        if (gateUrl.searchParams.get("tp_from") === "rescue") {
+          fromRescue = true;
+          gateUrl.searchParams.delete("tp_from");
+          window.history.replaceState(null, "",
+            gateUrl.pathname + gateUrl.search + gateUrl.hash);
+        }
+      } catch (e) { /* marker just stays in the URL; gate still works */ }
+
       // Same key/values the Flutter app persists (lib/language_storage_web.dart):
       // "my" = Myanmar, "en" = English. Default Myanmar for new users.
       var lang = "my";
@@ -544,6 +575,7 @@
         standalone: standalone,
         context: context,
         lang: lang,
+        fromRescue: fromRescue,
         deferredPrompt: null,
         onPromptReady: null,
         onInstalled: null
@@ -647,7 +679,7 @@
              the fallback URL reloads this page and the hint below
              gives the manual menu path. -->
         <div class="tp-layer tp-layer-open">
-          <a id="tp-open-btn" class="tp-primary" href="intent://trustpay-ashen.vercel.app#Intent;action=android.intent.action.VIEW;scheme=https;S.browser_fallback_url=https%3A%2F%2Ftrustpay-ashen.vercel.app;end">
+          <a id="tp-open-btn" class="tp-primary" href="intent://trustpay-ashen.vercel.app/?tp_from=rescue#Intent;action=android.intent.action.VIEW;scheme=https;S.browser_fallback_url=https%3A%2F%2Ftrustpay-ashen.vercel.app%2F%3Ftp_from%3Drescue;end">
             <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#FFFFFF" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
               <path d="M14 5h5v5"/><path d="M19 5l-7 7"/><path d="M19 14v5a1 1 0 01-1 1H5a1 1 0 01-1-1V6a1 1 0 011-1h5"/>
             </svg>
@@ -726,10 +758,10 @@
             <p class="tp-step"><span class="tp-step-num">3</span><span class="tp-step-text"><span class="tp-my">Safari မှာ Home Screen ထဲ ထည့်ပါ</span><span class="tp-en">Then Add to Home Screen</span></span></p>
           </div>
           <div class="tp-tut-bottom">
-            <a id="tp-open2-btn" href="intent://trustpay-ashen.vercel.app#Intent;action=android.intent.action.VIEW;scheme=https;package=com.android.chrome;S.browser_fallback_url=https%3A%2F%2Ftrustpay-ashen.vercel.app;end">
+            <a id="tp-open2-btn" href="intent://trustpay-ashen.vercel.app/?tp_from=rescue#Intent;action=android.intent.action.VIEW;scheme=https;package=com.android.chrome;S.browser_fallback_url=https%3A%2F%2Ftrustpay-ashen.vercel.app%2F%3Ftp_from%3Drescue;end">
               <span class="tp-my">Chrome မှာ ဖွင့်ရန်</span><span class="tp-en">Open in Chrome</span>
             </a>
-            <a id="tp-chrome-btn" href="intent://trustpay-ashen.vercel.app#Intent;action=android.intent.action.VIEW;scheme=https;package=com.android.chrome;S.browser_fallback_url=https%3A%2F%2Ftrustpay-ashen.vercel.app;end">
+            <a id="tp-chrome-btn" href="intent://trustpay-ashen.vercel.app/?tp_from=rescue#Intent;action=android.intent.action.VIEW;scheme=https;package=com.android.chrome;S.browser_fallback_url=https%3A%2F%2Ftrustpay-ashen.vercel.app%2F%3Ftp_from%3Drescue;end">
               <span class="tp-my">Chrome မှာ ဖွင့်ရန်</span><span class="tp-en">Open in Chrome</span>
             </a>
             <div class="tp-done-line"><span class="tp-done-home"><span class="tp-my">ပြီးရင် Home screen က TrustPay ကို ဖွင့်ပါ</span><span class="tp-en">Then open TrustPay from home screen</span></span><span class="tp-done-desktop"><span class="tp-my">ပြီးရင် TrustPay app ကို ဖွင့်ပါ</span><span class="tp-en">Then open the TrustPay app</span></span></div>
@@ -748,7 +780,7 @@
       // wires interactions; it never renders or rewrites content,
       // so nothing can jump, flash, or reflow after first paint.
       var state = window.__tpGate ||
-        { standalone: false, context: null, lang: "my", deferredPrompt: null };
+        { standalone: false, context: null, lang: "my", fromRescue: false, deferredPrompt: null };
       var root = document.documentElement;
       var gate = document.getElementById("install-gate");
       var loading = document.getElementById("loading");
@@ -818,13 +850,35 @@
       // fails, the stable gate simply remains -- tutorial steps
       // plus prominent manual Chrome button -- and never loops.
       // Storage unavailable -> no auto-open at all (manual only).
-      var chromeIntentUrl = "intent://trustpay-ashen.vercel.app" +
+      var chromeIntentUrl = "intent://trustpay-ashen.vercel.app/?tp_from=rescue" +
         "#Intent;action=android.intent.action.VIEW;scheme=https;" +
         "package=com.android.chrome;" +
-        "S.browser_fallback_url=https%3A%2F%2Ftrustpay-ashen.vercel.app;end";
+        "S.browser_fallback_url=https%3A%2F%2Ftrustpay-ashen.vercel.app%2F%3Ftp_from%3Drescue;end";
       var autoBounceKey = "trustpay_chrome_rescue_attempted_v1";
       var rescueAtKey = "trustpay_chrome_rescue_at_v1";
       var rescueGuardMs = 120000; // 2 minutes: blocks tab loops, allows later re-entry
+      // Rescue landing (head script detected ?tp_from=rescue and
+      // cleaned it from the URL): already arrived in Chrome, so
+      // the after-check auto bounce must not fire again and open
+      // a second tab. Body-side re-check covers a head-script
+      // failure. Manual buttons are unaffected.
+      var fromRescue = !!state.fromRescue;
+      if (!fromRescue && /[?&]tp_from=rescue(?:&|$)/.test(window.location.search || "")) {
+        fromRescue = true;
+        try {
+          var cleanUrl = new URL(window.location.href);
+          cleanUrl.searchParams.delete("tp_from");
+          window.history.replaceState(null, "",
+            cleanUrl.pathname + cleanUrl.search + cleanUrl.hash);
+        } catch (e) { /* marker stays in URL; suppression still applies */ }
+      }
+      // Prompt dismissed/errored: the user is already in a
+      // capable browser and chose not now. Tutorial + manual
+      // Chrome button only; NEVER auto-rescue -- including from
+      // the 4s capability timer, which may fire after dismissal
+      // (deferredPrompt is null and tp-prompt-ready is removed
+      // by then, so without this flag it would bounce).
+      var promptDismissed = false;
       function markAutoBounceAttempted() {
         try {
           window.sessionStorage.setItem(autoBounceKey, "1");
@@ -909,6 +963,12 @@
               root.classList.contains("tp-ctx-" + c);
           });
         if (state.standalone || !rescueCtx) return;
+        // Rescue-marker fallback reload (Chrome absent, intent
+        // fallback landed back here in Kiwi/the WebView): a
+        // rescue was already attempted; never auto-attempt
+        // again on this landing, even if session storage was
+        // lost. Tutorial + manual buttons remain usable.
+        if (fromRescue) return;
         if (state.deferredPrompt ||
             root.classList.contains("tp-prompt-ready")) return;
         try {
@@ -921,13 +981,15 @@
           !root.classList.contains("tp-ctx-webview-android"));
       }
       // After-check rescue for tokenless Custom Tabs (Telegram):
-      // Chrome-classified or generic mobile, no prompt arrived.
-      // Also used after prompt dismissal: the user is in a
-      // context that just proved it cannot complete button
-      // install here, so push to full Chrome once, guarded;
-      // the tutorial + manual button remain underneath either
-      // way, and the timestamp guard stops any tab loop.
+      // Chrome-classified or generic mobile, no prompt arrived:
+      // push to full Chrome once, timestamp-guarded; the
+      // tutorial + manual button remain underneath either way.
+      // Suppressed on a rescue landing (?tp_from=rescue: already
+      // in Chrome -- a delayed/absent prompt must not open a
+      // second tab) and after prompt dismissal/error (capable
+      // browser, user chose not now: tutorial + manual only).
       function rescueAfterCheck() {
+        if (fromRescue || promptDismissed) return;
         var ctx = ["install-chrome", "install-generic"].some(function (c) {
           return state.context === c ||
             root.classList.contains("tp-ctx-" + c);
@@ -989,18 +1051,21 @@
           } else {
             // Dismissed: swap to the step-by-step menu tutorial
             // immediately so the user is never stuck with a dead
-            // button, and make the one guarded Chrome attempt
-            // (mobile tutorial keeps the Open-in-Chrome rescue
-            // under the steps either way).
+            // button. NO auto Chrome bounce: this browser just
+            // proved it can install and the user chose not now;
+            // the manual Open-in-Chrome button under the steps
+            // remains if they want it.
+            promptDismissed = true;
             setReady(false);
             if (installCtx) root.classList.add("tp-tutorial");
-            rescueAfterCheck();
           }
         }).catch(function () {
+          // Prompt error: same as dismissal -- tutorial + manual
+          // button only, no auto bounce into a new Chrome tab.
+          promptDismissed = true;
           state.deferredPrompt = null;
           setReady(false);
           if (installCtx) root.classList.add("tp-tutorial");
-          rescueAfterCheck();
         });
       });
 
