@@ -15,6 +15,7 @@ import 'screens/escrow_screen.dart';
 import 'screens/home_screen.dart';
 import 'screens/marketplace_screen.dart';
 import 'screens/notifications_screen.dart';
+import 'screens/orders_screen.dart';
 import 'screens/profile_screen.dart';
 import 'services/applications_service.dart';
 import 'services/auth_service.dart';
@@ -74,10 +75,22 @@ class TrustPayApp extends StatefulWidget {
   /// storage when omitted.
   final LanguageStorage? languageStorage;
 
+  /// Test seams: widget tests inject a signed-in fake auth (the
+  /// Marketplace order gate requires sign-in) plus fake
+  /// orders/chat services, so order landing can be tested
+  /// without Firebase. Null in production — the real services
+  /// are built by the State.
+  final AuthService? authService;
+  final OrdersService? ordersService;
+  final ChatService? chatService;
+
   const TrustPayApp({
     super.key,
     this.initialMyanmar = false,
     this.languageStorage,
+    this.authService,
+    this.ordersService,
+    this.chatService,
   });
 
   @override
@@ -85,12 +98,22 @@ class TrustPayApp extends StatefulWidget {
 }
 
 class _TrustPayAppState extends State<TrustPayApp> {
-  late final AuthService _authService = AuthService();
+  late final AuthService _authService =
+      widget.authService ?? AuthService();
   late final ListingsStore _listingsStore =
       ListingsStore(authService: _authService);
   late final OrdersService _ordersService =
-      OrdersService(authService: _authService);
-  late final ChatService _chatService = ChatService();
+      widget.ordersService ?? OrdersService(authService: _authService);
+  late final ChatService _chatService =
+      widget.chatService ?? ChatService();
+
+  // This State sits ABOVE MaterialApp, so Navigator.of /
+  // ScaffoldMessenger.of cannot reach the app's navigator or
+  // messenger from here — these keys can. The navigator pushes
+  // the escrow chat on order confirm; the messenger surfaces a
+  // failed order persist (see _persistOrder).
+  final _navigatorKey = GlobalKey<NavigatorState>();
+  final _messengerKey = GlobalKey<ScaffoldMessengerState>();
   late final ApplicationsService _applicationsService =
       ApplicationsService(authService: _authService);
   late final FcmService _fcmService = FcmService(auth: _authService);
@@ -99,15 +122,15 @@ class _TrustPayAppState extends State<TrustPayApp> {
   late bool _myanmar = widget.initialMyanmar;
   late final LanguageStorage _languageStorage =
       widget.languageStorage ?? createLanguageStorage();
-  Order? _activeOrder;
-  String? _activeOrderId;
-  // Bumps on every order landing: the EscrowScreen gets a fresh
-  // key, so a new order always starts a fresh chat screen
-  // (messages at the latest, input visible) — even when the new
-  // order has identical content to the previous one, which
-  // didUpdateWidget alone could not detect. Tapping the Orders
-  // tab does not bump it, so the scroll position is kept across
-  // tab switches.
+  // The order just confirmed on the Marketplace, while its
+  // escrow chat route is open: the route listens to this so the
+  // Firestore id can attach when the background persist lands,
+  // without resetting the chat. The nonce bumps on every
+  // landing and keys the pushed screen, so a new order always
+  // starts a fresh chat (messages at the latest, input visible)
+  // even when its content is identical to the previous order's.
+  final _activeEscrow =
+      ValueNotifier<({Order order, String? orderId, int nonce})?>(null);
   int _escrowNonce = 0;
   // Foreground-notification banner (see _onForegroundMessage):
   // the message being shown, with its resolved title/body.
@@ -140,6 +163,7 @@ class _TrustPayAppState extends State<TrustPayApp> {
   void dispose() {
     _fcmService.lastMessage.removeListener(_onForegroundMessage);
     _bannerTimer?.cancel();
+    _activeEscrow.dispose();
     _authService.dispose();
     _listingsStore.dispose();
     _fcmService.dispose();
@@ -188,41 +212,70 @@ class _TrustPayAppState extends State<TrustPayApp> {
   }
 
   /// Marketplace order-card confirm: land in the escrow chat
-  /// IMMEDIATELY with the local order, then persist the order in
-  /// Firestore in the background (status 'pending_payment') and
-  /// attach the returned id when it lands. The old code awaited
-  /// the Firestore write before switching tabs, so on a real phone
-  /// the user sat on the Marketplace with no feedback for the
-  /// network round-trip instead of landing straight in the chat.
-  /// Degraded mode (Firebase unavailable / offline / signed out):
-  /// the write fails or is skipped and the chat stays local-only.
+  /// IMMEDIATELY with the local order — pushed as a route above
+  /// the Orders tab list, so Back returns to the list (which now
+  /// contains the order) — then persist the order in Firestore
+  /// in the background (status 'pending_payment') and attach the
+  /// returned id when it lands. Awaiting the Firestore write
+  /// first left the user sitting on the Marketplace with no
+  /// feedback for the network round-trip.
+  /// Degraded mode (Firebase unavailable / offline): the write
+  /// fails, the chat stays local-only, and _persistOrder shows
+  /// the failure instead of hiding it.
   void _openEscrow(Order order) {
-    setState(() {
-      _activeOrder = order;
-      _activeOrderId = null;
-      _escrowNonce++;
-      _index = 2; // Orders tab = Chat & Escrow.
-    });
-    unawaited(_persistOrder(order));
+    final nonce = ++_escrowNonce;
+    _activeEscrow.value = (order: order, orderId: null, nonce: nonce);
+    setState(() => _index = 2); // Orders tab, under the chat route.
+    _navigatorKey.currentState?.push(
+      MaterialPageRoute(
+        builder: (_) => _ActiveEscrowRoute(
+          active: _activeEscrow,
+          l10n: l10n,
+          myanmar: _myanmar,
+          onLanguageChanged: _setLanguage,
+        ),
+      ),
+    );
+    unawaited(_persistOrder(order, nonce));
   }
 
-  Future<void> _persistOrder(Order order) async {
+  Future<void> _persistOrder(Order order, int nonce) async {
     try {
-      final buyerId = _authService.currentUser?.uid;
-      if (buyerId == null) return;
+      final buyerId = _authService.uid;
+      if (buyerId == null) {
+        // The Marketplace gate blocks signed-out orders, so this
+        // is only a sign-out race — still say so, never leave a
+        // silent local-only chat the agent/admin cannot see.
+        _showSnackBar(l10n('signInToOrder'));
+        return;
+      }
       final withBuyer = order.copyWith(
         buyerId: buyerId,
         agentId: order.resolvedAgentId,
       );
       final orderId = await _ordersService.createOrder(withBuyer);
-      if (!mounted) return;
-      setState(() {
-        _activeOrder = withBuyer.copyWith(id: orderId);
-        _activeOrderId = orderId;
-      });
+      if (!mounted || nonce != _escrowNonce) return;
+      _activeEscrow.value = (
+        order: withBuyer.copyWith(id: orderId),
+        orderId: orderId,
+        nonce: nonce,
+      );
     } catch (e) {
-      debugPrint('TrustPay: createOrder failed, staying on local escrow: $e');
+      // Optimistic landing stays, but the failure is VISIBLE:
+      // a rejected create means the agent and Admin Gary see
+      // nothing, and the buyer must know. The Firebase error
+      // code (e.g. permission-denied) makes a screenshot
+      // diagnostic; the code alone carries no sensitive data.
+      debugPrint(
+          'TrustPay: createOrder failed, staying on local escrow: $e');
+      final code = e is FirebaseException ? ' (${e.code})' : '';
+      _showSnackBar('${l10n('somethingWentWrong')}$code');
     }
+  }
+
+  void _showSnackBar(String message) {
+    _messengerKey.currentState
+        ?.showSnackBar(SnackBar(content: Text(message)));
   }
 
   @override
@@ -235,11 +288,13 @@ class _TrustPayAppState extends State<TrustPayApp> {
         myanmar: _myanmar,
         onLanguageChanged: _setLanguage,
       ),
-      EscrowScreen(
-          key: ValueKey('escrow-$_escrowNonce'),
-          l10n: l10n,
-          order: _activeOrder,
-          orderId: _activeOrderId),
+      // Orders tab: role-scoped order list (admin all, agent
+      // incoming + own, user own, signed-out sign-in prompt).
+      OrdersScreen(
+        l10n: l10n,
+        myanmar: _myanmar,
+        onLanguageChanged: _setLanguage,
+      ),
       ProfileScreen(
         l10n: l10n,
         onOpenOrders: () => setState(() => _index = 2),
@@ -257,6 +312,8 @@ class _TrustPayAppState extends State<TrustPayApp> {
         ChangeNotifierProvider(create: (_) => RatesStore()),
       ],
       child: MaterialApp(
+        navigatorKey: _navigatorKey,
+        scaffoldMessengerKey: _messengerKey,
         title: 'TrustPay',
         debugShowCheckedModeBanner: false,
         theme: TpTheme.light(),
@@ -359,6 +416,44 @@ class _TrustPayAppState extends State<TrustPayApp> {
           ],
         ),
       ),
+    );
+  }
+}
+
+
+/// The escrow chat route pushed on Marketplace order confirm.
+/// Listens to the active-order notifier so the Firestore id
+/// attaches when the background persist lands — same screen
+/// (keyed by landing nonce), so typed messages and scroll
+/// position survive the id arriving.
+class _ActiveEscrowRoute extends StatelessWidget {
+  final ValueNotifier<({Order order, String? orderId, int nonce})?> active;
+  final L10n l10n;
+  final bool myanmar;
+  final ValueChanged<bool> onLanguageChanged;
+  const _ActiveEscrowRoute({
+    required this.active,
+    required this.l10n,
+    required this.myanmar,
+    required this.onLanguageChanged,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return ValueListenableBuilder<
+        ({Order order, String? orderId, int nonce})?>(
+      valueListenable: active,
+      builder: (context, value, _) {
+        if (value == null) return const SizedBox.shrink();
+        return PushedEscrowScreen(
+          key: ValueKey('escrow-${value.nonce}'),
+          l10n: l10n,
+          order: value.order,
+          orderId: value.orderId,
+          myanmar: myanmar,
+          onLanguageChanged: onLanguageChanged,
+        );
+      },
     );
   }
 }

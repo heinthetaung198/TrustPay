@@ -241,6 +241,29 @@ class _MarketplaceScreenState extends State<MarketplaceScreen> {
   }
 
   Future<void> _openOrderSheet(Listing listing) async {
+    // Order gate: an order is a Firestore document owned by the
+    // signed-in buyer, and the rules reject agentId == buyerId.
+    // Block both cases here with a clear message instead of
+    // landing the user in a local-only chat that the agent and
+    // Admin Gary can never see.
+    AuthService? auth;
+    try {
+      auth = context.read<AuthService?>();
+    } catch (_) {
+      auth = null;
+    }
+    if (auth == null || !auth.isSignedIn) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(l10n('signInToOrder'))),
+      );
+      return;
+    }
+    if (auth.uid != null && auth.uid == listing.agentId) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(l10n('cannotOrderOwnListing'))),
+      );
+      return;
+    }
     final order = await showModalBottomSheet<Order>(
       context: context,
       isScrollControlled: true,

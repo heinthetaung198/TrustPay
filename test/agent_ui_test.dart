@@ -1,8 +1,10 @@
 import 'dart:async';
+import 'dart:io';
 
 import 'package:cloud_firestore/cloud_firestore.dart' hide Order;
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:provider/provider.dart';
 import 'package:trustpay/data.dart';
@@ -29,16 +31,21 @@ class FakeAuthService extends ChangeNotifier implements AuthService {
     this.signedIn = false,
     this.role = 'user',
     this.admin = false,
+    this.uidValue,
   });
 
   bool signedIn;
   String role;
   bool admin;
+  String? uidValue;
   int signInCalls = 0;
   int signOutCalls = 0;
 
   @override
   User? get currentUser => null; // firebase_auth User has no ctor.
+
+  @override
+  String? get uid => uidValue;
 
   @override
   Stream<User?> get authStateChanges => Stream.value(currentUser);
@@ -124,20 +131,48 @@ class FakeListingsStore extends ChangeNotifier implements ListingsStore {
 
 class FakeOrdersService implements OrdersService {
   List<Order> agentOrders = [];
+  List<Order> buyerOrders = [];
+  List<Order> allOrders = [];
 
   @override
   Future<String> createOrder(Order order) async => 'order1';
 
   @override
   Stream<List<Order>> watchOrdersForBuyer(String uid) =>
-      Stream.value(const []);
+      Stream.value(buyerOrders);
 
   @override
   Stream<List<Order>> watchOrdersForAgent(String uid) =>
       Stream.value(agentOrders);
 
   @override
+  Stream<List<Order>> watchAllOrders() => Stream.value(allOrders);
+
+  @override
   Future<void> updateOrderStatus(String orderId, String status) async {}
+}
+
+
+/// Real fonts so text measures like a phone (the Ahem test font
+/// overflows rows that fit on a real device). Loaded ONCE in
+/// setUpAll — FontLoader inside testWidgets hangs on this VM.
+Future<void> _loadFonts() async {
+  Future<void> load(String family, String path) async {
+    final bytes = await File(path).readAsBytes();
+    final loader = FontLoader(family)
+      ..addFont(Future.value(ByteData.view(bytes.buffer)));
+    await loader.load();
+  }
+
+  const m = '/home/hatch/flutter/bin/cache/artifacts/material_fonts';
+  await load('Roboto', '$m/Roboto-Regular.ttf');
+  await load('Roboto', '$m/Roboto-Medium.ttf');
+  await load('Roboto', '$m/Roboto-Bold.ttf');
+  await load('Noto Sans Myanmar',
+      '/usr/share/fonts/truetype/noto/NotoSansMyanmar-Regular.ttf');
+  await load('Noto Sans Myanmar',
+      '/usr/share/fonts/truetype/noto/NotoSansMyanmar-Bold.ttf');
+  await load('MaterialIcons', '$m/MaterialIcons-Regular.otf');
 }
 
 const _l10n = L10n(false);
@@ -159,6 +194,7 @@ Widget _wrap(Widget child,
       ChangeNotifierProvider<RatesStore>(create: (_) => RatesStore()),
     ],
     child: MaterialApp(
+      theme: TpTheme.light(),
       home: Scaffold(body: child),
     ),
   );
@@ -173,6 +209,10 @@ Future<void> _pump(WidgetTester tester, Widget widget) async {
 }
 
 void main() {
+  setUpAll(() async {
+    await _loadFonts();
+  });
+
   group('AgentApplicationScreen', () {
     testWidgets('validation blocks empty submit', (tester) async {
       final apps = FakeApplicationsService();
@@ -845,6 +885,121 @@ void main() {
       expect(find.byKey(const ValueKey('newListingButton')), findsOneWidget);
     });
   });
+  group('Order visibility: agent/admin rows open the escrow chat', () {
+    Order testOrder({String id = 'o1', String agentId = 'agent-1'}) =>
+        Order(
+          listing: Listing(
+            id: 'l1',
+            agentId: agentId,
+            agentName: 'Test Agent',
+            currency: 'USD',
+            sellPrice: 5359,
+            buyPrice: 5253,
+            minAmount: 10,
+            maxAmount: 1000,
+            createdAt: DateTime.utc(2026, 12, 14),
+          ),
+          direction: 'buy',
+          amount: 10,
+          payMmk: 54126,
+          id: id,
+          buyerId: 'buyer-1',
+          agentId: agentId,
+        );
+
+    testWidgets('agent incoming order row tap opens escrow chat',
+        (tester) async {
+      final orders = FakeOrdersService()..agentOrders = [testOrder()];
+      await _pump(
+          tester,
+          _wrap(
+              AgentDashboardScreen(
+                  l10n: _l10n, myanmar: false, onLanguageChanged: (_) {}),
+              auth: FakeAuthService(
+                  signedIn: true, role: 'agent', uidValue: 'agent-1'),
+              listings: FakeListingsStore(),
+              orders: orders));
+      final row = find.byKey(const ValueKey('incomingOrder_o1'));
+      await tester.ensureVisible(row);
+      await tester.pumpAndSettle();
+      await tester.tap(row);
+      await tester.pumpAndSettle();
+      expect(find.text(_l10n('chatEscrow')), findsOneWidget);
+      expect(find.byType(BackButton), findsOneWidget);
+    });
+
+    testWidgets('admin All Orders row tap opens escrow chat',
+        (tester) async {
+      final orders = FakeOrdersService()..allOrders = [testOrder()];
+      await _pump(
+          tester,
+          _wrap(
+              DashboardScreen(
+                  l10n: _l10n, myanmar: false, onLanguageChanged: (_) {}),
+              auth: FakeAuthService(
+                  signedIn: true,
+                  role: 'admin',
+                  admin: true,
+                  uidValue: 'admin-1'),
+              apps: FakeApplicationsService(),
+              listings: FakeListingsStore(),
+              orders: orders));
+      expect(find.text(_l10n('allOrders')), findsOneWidget);
+      final row = find.byKey(const ValueKey('adminOrder_o1'));
+      await tester.ensureVisible(row);
+      await tester.pumpAndSettle();
+      await tester.tap(row);
+      await tester.pumpAndSettle();
+      expect(find.text(_l10n('chatEscrow')), findsOneWidget);
+      expect(find.byType(BackButton), findsOneWidget);
+    });
+
+    testWidgets('marketplace: signed-out tap is gated with a message',
+        (tester) async {
+      final listings = FakeListingsStore()
+        ..mine = [testOrder().listing];
+      await _pump(
+          tester,
+          _wrap(
+              MarketplaceScreen(
+                  l10n: _l10n,
+                  onOpenEscrow: (_) {},
+                  myanmar: false,
+                  onLanguageChanged: (_) {}),
+              auth: FakeAuthService(signedIn: false),
+              listings: listings));
+      await tester.tap(find.byKey(const ValueKey('agentRow_l1')));
+      await tester.pumpAndSettle();
+      expect(find.text(_l10n('signInToOrder')), findsOneWidget);
+      expect(find.byKey(const ValueKey('orderConfirmButton')),
+          findsNothing);
+      await tester.pump(const Duration(seconds: 5));
+    });
+
+    testWidgets('marketplace: own listing tap is gated with a message',
+        (tester) async {
+      final listings = FakeListingsStore()
+        ..mine = [testOrder().listing];
+      await _pump(
+          tester,
+          _wrap(
+              MarketplaceScreen(
+                  l10n: _l10n,
+                  onOpenEscrow: (_) {},
+                  myanmar: false,
+                  onLanguageChanged: (_) {}),
+              auth: FakeAuthService(
+                  signedIn: true, role: 'agent', uidValue: 'agent-1'),
+              listings: listings));
+      await tester.tap(find.byKey(const ValueKey('agentRow_l1')));
+      await tester.pumpAndSettle();
+      expect(find.text(_l10n('cannotOrderOwnListing')), findsOneWidget);
+      expect(find.byKey(const ValueKey('orderConfirmButton')),
+          findsNothing);
+      await tester.pump(const Duration(seconds: 5));
+    });
+  });
+
 }
 
 // Fakes for the My Listings load tests. The fake query serves a

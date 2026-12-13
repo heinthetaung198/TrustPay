@@ -1,4 +1,4 @@
-import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:cloud_firestore/cloud_firestore.dart' hide Order;
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
@@ -6,17 +6,34 @@ import '../data.dart';
 import '../l10n.dart';
 import '../services/applications_service.dart';
 import '../services/auth_service.dart';
+import '../services/orders_service.dart';
 import '../widgets.dart';
+import 'escrow_screen.dart';
+import 'orders_screen.dart';
 
 /// Admin panel — Gary only (guarded by [AuthService.isAdmin]).
 ///
-/// Lists pending applications with Approve / Reject, and a simple
-/// list of approved agents. The data layer provides no
-/// approved-agents stream, so that list is read here with a direct
-/// Firestore query on `users` where role == 'agent'.
+/// All Orders first (every trade, tappable into its escrow chat —
+/// Gary is a participant in every chat and must be able to open
+/// any of them; the same list is his Orders tab), then pending
+/// applications with Approve / Reject, and a simple list of
+/// approved agents. The data layer provides no approved-agents
+/// stream, so that list is read here with a direct Firestore
+/// query on `users` where role == 'agent'.
 class AdminPanelScreen extends StatefulWidget {
   final L10n l10n;
-  const AdminPanelScreen({required this.l10n, super.key});
+
+  /// Current language + switch callback — the pushed escrow
+  /// screen's shared TpAppBar needs them. Optional so existing
+  /// constructions keep working; DashboardScreen passes both.
+  final bool? myanmar;
+  final ValueChanged<bool>? onLanguageChanged;
+  const AdminPanelScreen({
+    required this.l10n,
+    this.myanmar,
+    this.onLanguageChanged,
+    super.key,
+  });
 
   @override
   State<AdminPanelScreen> createState() => _AdminPanelScreenState();
@@ -77,6 +94,8 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
                     color: TpColors.green,
                     height: kMyLineHeight)),
           ),
+        SectionTitle(l10n('allOrders')),
+        _allOrders(),
         SectionTitle(l10n('pendingApplications')),
         StreamBuilder<List<AgentApplication>>(
           stream: service.watchPendingApplications(),
@@ -111,6 +130,67 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
         SectionTitle(l10n('approvedAgents')),
         _approvedAgents(),
       ],
+    );
+  }
+
+  /// Every order (admin read-all in the rules), newest first.
+  /// Tapping a row opens that order's escrow chat as Admin Gary.
+  Widget _allOrders() {
+    final service = context.watch<OrdersService?>();
+    if (service == null) {
+      return _centered(Text(l10n('servicesUnavailable'),
+          style: const TextStyle(
+              fontSize: 13, color: TpColors.muted, height: kMyLineHeight)));
+    }
+    return StreamBuilder<List<Order>>(
+      stream: service.watchAllOrders(),
+      builder: (context, snapshot) {
+        if (snapshot.hasError) {
+          return _centered(Text(l10n('somethingWentWrong'),
+              style: const TextStyle(
+                  fontSize: 13,
+                  color: TpColors.muted,
+                  height: kMyLineHeight)));
+        }
+        if (snapshot.connectionState == ConnectionState.waiting &&
+            !snapshot.hasData) {
+          return const Center(
+              child: Padding(
+                  padding: EdgeInsets.all(16),
+                  child: CircularProgressIndicator()));
+        }
+        final orders = snapshot.data ?? const <Order>[];
+        if (orders.isEmpty) {
+          return _centered(Text(l10n('noOrders'),
+              style: const TextStyle(
+                  fontSize: 13,
+                  color: TpColors.muted,
+                  height: kMyLineHeight)));
+        }
+        return Column(
+          children: orders
+              .map((order) => OrderRow(
+                    key: ValueKey('adminOrder_${order.id}'),
+                    l10n: l10n,
+                    order: order,
+                    detail: '${l10n('agent')}: ${order.agentName} · '
+                        '${l10n('buyer')}: ${order.buyerId}',
+                    onTap: () => Navigator.of(context).push(
+                      MaterialPageRoute(
+                        builder: (_) => PushedEscrowScreen(
+                          l10n: l10n,
+                          order: order,
+                          orderId: order.id.isEmpty ? null : order.id,
+                          myanmar: widget.myanmar ?? l10n.my,
+                          onLanguageChanged:
+                              widget.onLanguageChanged ?? (_) {},
+                        ),
+                      ),
+                    ),
+                  ))
+              .toList(),
+        );
+      },
     );
   }
 

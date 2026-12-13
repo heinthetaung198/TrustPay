@@ -67,7 +67,7 @@ class OrdersService {
     }
     final buyerId = order.buyerId.isNotEmpty
         ? order.buyerId
-        : (_auth?.currentUser?.uid ?? '');
+        : (_auth?.uid ?? '');
     if (buyerId.isEmpty) {
       throw StateError('Sign in to place an order.');
     }
@@ -86,32 +86,37 @@ class OrdersService {
     return doc.id;
   }
 
-  Stream<List<Order>> _watch(String field, String uid) async* {
-    final collection = _collection;
-    if (collection == null) {
-      yield const <Order>[];
-      return;
-    }
-    try {
-      yield* collection
-          .where(field, isEqualTo: uid)
-          .orderBy('createdAt', descending: true)
-          .snapshots()
-          .map((snap) => snap.docs
-              .map((d) {
-                try {
-                  return Order.fromMap(d.data(), docId: d.id);
-                } catch (_) {
-                  // A malformed order must not kill the whole list.
-                  return null;
-                }
-              })
-              .whereType<Order>()
-              .toList());
-    } catch (_) {
-      yield const <Order>[];
-    }
+  // NOTE: no try/catch around the snapshot stream — a try/catch
+  // around `yield*` does NOT catch stream errors, it only hid
+  // them. Errors (permission-denied, missing index) must reach
+  // the StreamBuilder's hasError so the UI can say so instead of
+  // showing a misleading empty list. Only the null-Firestore
+  // degraded case yields an empty list.
+  //
+  // Query provability under firestore.rules (orders read:
+  // buyer / agent / admin): buyer and agent queries filter on
+  // their own uid, and the admin query is unfiltered but
+  // isAdmin() depends only on the auth email, so all three are
+  // provable for exactly the roles that use them.
+  Stream<List<Order>> _watchQuery(Query<Map<String, dynamic>>? query) {
+    if (query == null) return Stream.value(const <Order>[]);
+    return query.snapshots().map((snap) => snap.docs
+        .map((d) {
+          try {
+            return Order.fromMap(d.data(), docId: d.id);
+          } catch (_) {
+            // A malformed order must not kill the whole list.
+            return null;
+          }
+        })
+        .whereType<Order>()
+        .toList());
   }
+
+  Stream<List<Order>> _watch(String field, String uid) => _watchQuery(
+      _collection
+          ?.where(field, isEqualTo: uid)
+          .orderBy('createdAt', descending: true));
 
   /// "My orders" for the buyer, newest first.
   Stream<List<Order>> watchOrdersForBuyer(String uid) =>
@@ -120,6 +125,14 @@ class OrdersService {
   /// Incoming orders for the agent, newest first.
   Stream<List<Order>> watchOrdersForAgent(String uid) =>
       _watch('agentId', uid);
+
+  /// Every order, newest first — admin only (Admin Panel and the
+  /// admin Orders tab). The rules allow the admin to read all
+  /// orders, so the unfiltered query is provable for Gary's
+  /// account and denied for everyone else (the error then
+  /// surfaces via the StreamBuilder, not as an empty list).
+  Stream<List<Order>> watchAllOrders() =>
+      _watchQuery(_collection?.orderBy('createdAt', descending: true));
 
   /// Moves an order to [status]. Only the transitions in the file
   /// doc comment are allowed, and only by the party listed there
@@ -132,7 +145,7 @@ class OrdersService {
     if (collection == null) {
       throw StateError('Firestore is not available.');
     }
-    final uid = _auth?.currentUser?.uid;
+    final uid = _auth?.uid;
     final isAdmin = _auth?.isAdmin ?? false;
     if (uid != null) {
       final snap = await collection.doc(orderId).get();

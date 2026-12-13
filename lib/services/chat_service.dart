@@ -13,8 +13,10 @@
 //
 // Graceful degradation: with Firebase unavailable the
 // stream yields an empty list and [sendMessage] throws a
-// StateError the caller catches (the escrow screen falls back to
-// its local message list); nothing here crashes the app.
+// StateError the caller catches (the escrow screen shows the
+// error and keeps the typed text — it never silently falls back
+// to a local-only list for a real order); nothing here crashes
+// the app.
 
 import 'dart:async';
 
@@ -42,31 +44,28 @@ class ChatService {
   CollectionReference<Map<String, dynamic>>? _messages(String orderId) =>
       _db?.collection('chats').doc(orderId).collection('messages');
 
-  /// Chat history, oldest first. Empty when Firestore is unusable.
-  Stream<List<ChatMessage>> watchMessages(String orderId) async* {
+  /// Chat history, oldest first. Empty only when Firestore is
+  /// unusable (never initialised); stream errors (e.g.
+  /// permission-denied) propagate to the StreamBuilder's
+  /// hasError — a try/catch around `yield*` would not catch
+  /// them anyway, it only hid them behind an empty chat.
+  Stream<List<ChatMessage>> watchMessages(String orderId) {
     final messages = _messages(orderId);
     if (messages == null) {
-      yield const <ChatMessage>[];
-      return;
+      return Stream.value(const <ChatMessage>[]);
     }
-    try {
-      yield* messages
-          .orderBy('createdAt')
-          .snapshots()
-          .map((snap) => snap.docs
-              .map((d) {
-                try {
-                  return ChatMessage.fromMap(d.data(), docId: d.id);
-                } catch (_) {
-                  // A malformed message must not kill the chat.
-                  return null;
-                }
-              })
-              .whereType<ChatMessage>()
-              .toList());
-    } catch (_) {
-      yield const <ChatMessage>[];
-    }
+    return messages.orderBy('createdAt').snapshots().map((snap) =>
+        snap.docs
+            .map((d) {
+              try {
+                return ChatMessage.fromMap(d.data(), docId: d.id);
+              } catch (_) {
+                // A malformed message must not kill the chat.
+                return null;
+              }
+            })
+            .whereType<ChatMessage>()
+            .toList());
   }
 
   /// Sends one message. [senderRole] must be the sender's role in

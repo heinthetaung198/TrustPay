@@ -1,5 +1,7 @@
+import 'dart:async';
 import 'dart:io';
 
+import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -9,6 +11,7 @@ import 'package:trustpay/l10n.dart';
 import 'package:trustpay/main.dart';
 import 'package:trustpay/rates_store.dart';
 import 'package:trustpay/screens/escrow_screen.dart';
+import 'package:trustpay/services/auth_service.dart';
 import 'package:trustpay/services/chat_service.dart';
 import 'package:trustpay/services/listings_store.dart';
 import 'package:trustpay/services/orders_service.dart';
@@ -60,9 +63,10 @@ Future<void> _loadFonts() async {
 
 class _FakeOrdersService implements OrdersService {
   final List<String> paidIds = [];
+  int _next = 0;
 
   @override
-  Future<String> createOrder(Order order) async => 'order1';
+  Future<String> createOrder(Order order) async => 'order${++_next}';
 
   @override
   Stream<List<Order>> watchOrdersForBuyer(String uid) =>
@@ -73,8 +77,63 @@ class _FakeOrdersService implements OrdersService {
       Stream.value(const []);
 
   @override
+  Stream<List<Order>> watchAllOrders() => Stream.value(const []);
+
+  @override
   Future<void> updateOrderStatus(String orderId, String status) async {
     if (status == 'paid') paidIds.add(orderId);
+  }
+}
+
+/// Signed-in fake auth: the Marketplace order gate requires
+/// sign-in, so landing tests run as a signed-in buyer.
+class _FakeAuthService extends ChangeNotifier implements AuthService {
+  @override
+  User? get currentUser => null; // firebase_auth User has no ctor.
+  @override
+  String? get uid => 'test-buyer';
+  @override
+  Stream<User?> get authStateChanges => Stream.value(null);
+  @override
+  Future<void> signInWithGoogle() async {}
+  @override
+  Future<void> signOut() async {}
+  @override
+  bool get isSignedIn => true;
+  @override
+  bool get isAdmin => false;
+  @override
+  Stream<String> get roleStream => Stream.value('user');
+  @override
+  String get currentRole => 'user';
+}
+
+/// Stateful chat fake: sent messages appear in the stream, like
+/// Firestore. Fixed time keeps goldens deterministic.
+class _StatefulChatService extends ChatService {
+  final _messages = <String, List<ChatMessage>>{};
+  final _controllers = <String, StreamController<List<ChatMessage>>>{};
+
+  StreamController<List<ChatMessage>> _controller(String orderId) =>
+      _controllers.putIfAbsent(
+          orderId, () => StreamController<List<ChatMessage>>.broadcast());
+
+  @override
+  Stream<List<ChatMessage>> watchMessages(String orderId) async* {
+    yield List.of(_messages[orderId] ?? const []);
+    yield* _controller(orderId).stream;
+  }
+
+  @override
+  Future<void> sendMessage(String orderId,
+      {required String senderId,
+      required String senderRole,
+      required String senderName,
+      required String text}) async {
+    final list = _messages.putIfAbsent(orderId, () => []);
+    list.add(ChatMessage(text, false, '10:03',
+        senderId: senderId, senderRole: senderRole, senderName: senderName));
+    _controller(orderId).add(List.of(list));
   }
 }
 
@@ -111,7 +170,12 @@ void main() {
     tester.view.physicalSize = const Size(390, 844);
     tester.view.devicePixelRatio = 1.0;
     addTearDown(tester.view.resetPhysicalSize);
-    await tester.pumpWidget(TrustPayApp(initialMyanmar: myanmar));
+    await tester.pumpWidget(TrustPayApp(
+      initialMyanmar: myanmar,
+      authService: _FakeAuthService(),
+      ordersService: _FakeOrdersService(),
+      chatService: _StatefulChatService(),
+    ));
     await tester.pumpAndSettle();
   }
 
@@ -291,10 +355,13 @@ void main() {
         tester.getRect(find.widgetWithText(TextField, 'Type a message…')),
         inputBefore);
 
-    // Back to Marketplace, place ANOTHER order with identical
+    // Back out of the pushed chat (lands on the Orders list),
+    // then Marketplace, and place ANOTHER order with identical
     // content: the landing must still show the chat (fresh
     // screen — the previous order's messages are gone) with
     // the input on screen.
+    await tester.tap(find.byType(BackButton));
+    await tester.pumpAndSettle();
     await tester.tap(find.text('Marketplace'));
     await tester.pumpAndSettle();
     await confirmBuy(tester);

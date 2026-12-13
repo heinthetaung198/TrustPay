@@ -106,6 +106,11 @@ class AuthService extends ChangeNotifier {
 
   bool get isSignedIn => currentUser != null;
 
+  /// The signed-in uid, or null when signed out. (A getter of
+  /// its own so UI gates and tests do not need a firebase_auth
+  /// User object, which has no public constructor.)
+  String? get uid => currentUser?.uid;
+
   /// True only when the signed-in Google account is Gary's.
   bool get isAdmin => currentUser?.email == kAdminEmail;
 

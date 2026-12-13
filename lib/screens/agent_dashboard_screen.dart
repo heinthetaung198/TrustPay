@@ -13,6 +13,8 @@ import '../services/listings_store.dart';
 import '../services/orders_service.dart';
 import '../tp_app_bar.dart';
 import '../widgets.dart';
+import 'escrow_screen.dart';
+import 'orders_screen.dart';
 
 /// Agent Dashboard — approved agents only (admin may also open it
 /// from the Admin Panel's "View Agent Dashboard" button). Sections:
@@ -74,7 +76,7 @@ class _AgentDashboardScreenState extends State<AgentDashboardScreen> {
     // Signed in via Firebase always carries a uid; the '' fallback
     // only matters for tests, where the fake auth has no User object
     // (firebase_auth User has no public constructor).
-    final uid = auth.currentUser?.uid ?? '';
+    final uid = auth.uid ?? '';
     final listingsStore = context.watch<ListingsStore?>();
     final ordersService = context.watch<OrdersService?>();
     if (listingsStore == null || ordersService == null) {
@@ -352,75 +354,24 @@ class _AgentDashboardScreenState extends State<AgentDashboardScreen> {
     );
   }
 
+  /// Tappable: opens this order's escrow chat (buyer + agent +
+  /// Admin Gary). Without this the agent could see the order but
+  /// had no way into the chat at all.
   Widget _orderRow(Order order) {
-    final isBuy = order.direction == 'buy';
-    return Card(
+    return OrderRow(
       key: ValueKey('incomingOrder_${order.id}'),
-      margin: const EdgeInsets.only(bottom: 8),
-      elevation: 0,
-      color: TpColors.card,
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(12),
-        side: const BorderSide(color: TpColors.border),
-      ),
-      child: Padding(
-        padding: const EdgeInsets.all(12),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Row(
-              children: [
-                CurrencyChip(order.currency),
-                const SizedBox(width: 8),
-                Expanded(
-                  child: Text(
-                    '${isBuy ? l10n('buy') : l10n('sell')} '
-                    '${formatForeign(order.amount)} ${order.currency}',
-                    style: const TextStyle(
-                        fontSize: 13.5,
-                        fontWeight: FontWeight.w700,
-                        height: kMyLineHeight),
-                  ),
-                ),
-                Container(
-                  padding: const EdgeInsets.symmetric(
-                      horizontal: 8, vertical: 3),
-                  decoration: BoxDecoration(
-                    color: TpColors.blueLight,
-                    borderRadius: BorderRadius.circular(20),
-                  ),
-                  child: Text(
-                    order.status,
-                    style: const TextStyle(
-                        fontSize: 11,
-                        fontWeight: FontWeight.w600,
-                        color: TpColors.blue,
-                        height: kMyLineHeight),
-                  ),
-                ),
-              ],
-            ),
-            const SizedBox(height: 4),
-            Text(
-              '${l10n('buyer')}: ${order.buyerId}',
-              style: const TextStyle(
-                  fontSize: 12,
-                  color: TpColors.muted,
-                  height: kMyLineHeight),
-            ),
-            const SizedBox(height: 2),
-            Text(
-              isBuy
-                  ? '${l10n('youPay')}: ${formatMmk(order.payMmk ?? order.totalMmk)} MMK · '
-                      '${l10n('fee')}: ${formatMmk(order.feeMmk)} MMK'
-                  : '${l10n('exchangeValue')}: ${formatMmk(order.exchangeMmk)} MMK · '
-                      '${l10n('fee')}: ${formatMmk(order.feeMmk)} MMK',
-              style: const TextStyle(
-                  fontSize: 12,
-                  color: TpColors.muted,
-                  height: kMyLineHeight),
-            ),
-          ],
+      l10n: l10n,
+      order: order,
+      detail: '${l10n('buyer')}: ${order.buyerId}',
+      onTap: () => Navigator.of(context).push(
+        MaterialPageRoute(
+          builder: (_) => PushedEscrowScreen(
+            l10n: l10n,
+            order: order,
+            orderId: order.id.isEmpty ? null : order.id,
+            myanmar: widget.myanmar,
+            onLanguageChanged: widget.onLanguageChanged,
+          ),
         ),
       ),
     );

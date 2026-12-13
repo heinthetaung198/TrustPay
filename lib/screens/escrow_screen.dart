@@ -1,5 +1,7 @@
 import 'dart:async';
 
+import 'package:cloud_firestore/cloud_firestore.dart'
+    show FirebaseException;
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
@@ -10,10 +12,12 @@ import '../rates_store.dart';
 import '../services/auth_service.dart';
 import '../services/chat_service.dart';
 import '../services/fcm_service.dart';
+import '../tp_app_bar.dart';
 import '../widgets.dart';
 
-/// Orders tab: Chat + Escrow for the order confirmed on the
-/// Marketplace order card. No demo data: without an order it shows an
+/// Chat + Escrow for one order, pushed from the Orders tab list
+/// (or landed in directly when a Marketplace order is confirmed).
+/// No demo data: without an order it shows an
 /// empty state; with one, the amount defaults to the order's amount,
 /// the totals are amount x live effective rate +/- 1% fee, and the
 /// chat starts with an order-summary line plus an admin line.
@@ -25,13 +29,55 @@ import '../widgets.dart';
 /// ChatService.watchMessages and sends go through
 /// ChatService.sendMessage. Without an order id (degraded mode —
 /// Firebase unavailable / offline / signed out) the chat stays
-/// local-only exactly as before, and a failed remote send falls
-/// back to the local list so the message is never lost on screen.
+/// local-only. With an order id a failed remote send is shown as
+/// an error and the typed text is restored — it must NEVER
+/// silently fall back to the local list, or the sender thinks
+/// the message was delivered when nobody else can see it.
 ///
 /// The bell button notifies Admin & Agent: it tries the FCM
 /// permission/token flow first, and always keeps the local-only
 /// confirmation (system line + snackbar). A denied permission or a
 /// missing backend changes nothing about that confirmation.
+/// [EscrowScreen] as a pushed route — how the Orders tab list,
+/// the agent (Incoming Orders), the admin (All Orders) and the
+/// Marketplace order-confirm landing open an order's chat. Same
+/// pattern as every other pushed screen: Scaffold + shared
+/// TpAppBar (TrustPay + language + bell, blue back arrow that
+/// pops), body capped at the app's 640px column so it is
+/// phone-width safe.
+class PushedEscrowScreen extends StatelessWidget {
+  final L10n l10n;
+  final Order order;
+  final String? orderId;
+  final bool myanmar;
+  final ValueChanged<bool> onLanguageChanged;
+  const PushedEscrowScreen({
+    required this.l10n,
+    required this.order,
+    required this.orderId,
+    required this.myanmar,
+    required this.onLanguageChanged,
+    super.key,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      appBar: TpAppBar(
+        l10n: l10n,
+        myanmar: myanmar,
+        onLanguageChanged: onLanguageChanged,
+      ),
+      body: Center(
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 640),
+          child: EscrowScreen(l10n: l10n, order: order, orderId: orderId),
+        ),
+      ),
+    );
+  }
+}
+
 class EscrowScreen extends StatefulWidget {
   final L10n l10n;
   final Order? order;
@@ -163,7 +209,7 @@ class _EscrowScreenState extends State<EscrowScreen> {
     }
   }
 
-  String? get _myUid => _auth?.currentUser?.uid;
+  String? get _myUid => _auth?.uid;
 
   /// My role in THIS trade: 'admin' for Gary, 'agent' when I am
   /// the agent on the order, 'buyer' otherwise. The rules check
@@ -205,30 +251,46 @@ class _EscrowScreenState extends State<EscrowScreen> {
     _chatController.clear();
     final orderId = widget.orderId;
     final order = _order;
-    if (orderId != null && order != null) {
+    if (orderId != null) {
+      // A real order: the message MUST reach Firestore or the
+      // other participants never see it. Any failure (signed
+      // out, no chat service, rules rejection, offline) is
+      // surfaced and the typed text restored — never a silent
+      // local-only bubble that looks delivered.
       try {
         final uid = _myUid;
         final chat = _chatService;
-        if (uid != null && chat != null) {
-          final auth = _auth;
-          final name = auth?.currentUser?.displayName ??
-              auth?.currentUser?.email ??
-              widget.l10n('you');
-          await chat.sendMessage(
-            orderId,
-            senderId: uid,
-            senderRole: _myTradeRole(order, uid),
-            senderName: name,
-            text: text,
-          );
-          // Sent: the remote stream shows it. Nothing local to add.
-          return;
+        if (order == null || uid == null || chat == null) {
+          throw StateError('Chat is not available.');
         }
-      } catch (_) {
-        // Degraded mode (Firebase unavailable / offline): fall
-        // through to the local list below.
+        final auth = _auth;
+        final name = auth?.currentUser?.displayName ??
+            auth?.currentUser?.email ??
+            widget.l10n('you');
+        await chat.sendMessage(
+          orderId,
+          senderId: uid,
+          senderRole: _myTradeRole(order, uid),
+          senderName: name,
+          text: text,
+        );
+        // Sent: the remote stream shows it. Nothing local to add.
+        return;
+      } catch (e) {
+        if (!mounted) return;
+        _chatController.text = text;
+        _chatController.selection =
+            TextSelection.collapsed(offset: text.length);
+        final code = e is FirebaseException ? ' (${e.code})' : '';
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+              content:
+                  Text('${widget.l10n('somethingWentWrong')}$code')),
+        );
+        return;
       }
     }
+    // No order id yet (local-only degraded chat): local bubble.
     final now = DateTime.now();
     final time =
         '${now.hour.toString().padLeft(2, '0')}:${now.minute.toString().padLeft(2, '0')}';
@@ -338,18 +400,26 @@ class _EscrowScreenState extends State<EscrowScreen> {
       stream: chat.watchMessages(orderId),
       builder: (context, snapshot) {
         final remote = snapshot.data ?? const <ChatMessage>[];
-        return _chatCard(order, l10n, [
-          ..._systemMessages(rate),
-          ...remote.map((m) => _displayMessage(m, order)),
-          // Messages typed while the remote send failed stay
-          // visible locally below the shared history.
-          ..._userMessages,
-        ]);
+        return _chatCard(
+          order,
+          l10n,
+          [
+            ..._systemMessages(rate),
+            ...remote.map((m) => _displayMessage(m, order)),
+            // Local lines (e.g. the notify confirmation) stay
+            // visible below the shared history.
+            ..._userMessages,
+          ],
+          // A stream error (permission-denied, offline) must not
+          // look like an empty chat — say so in the card.
+          loadError: snapshot.hasError,
+        );
       },
     );
   }
 
-  Widget _chatCard(Order order, L10n l10n, List<ChatMessage> messages) {
+  Widget _chatCard(Order order, L10n l10n, List<ChatMessage> messages,
+      {bool loadError = false}) {
     // New messages arrived: scroll the messages list to the
     // latest one (after layout, so maxScrollExtent is known).
     // The list is the only scrollable part — the escrow card
@@ -406,6 +476,17 @@ class _EscrowScreenState extends State<EscrowScreen> {
                     Icons.shield, l10n('adminGary'), TpColors.gold),
               ],
             ),
+            if (loadError) ...[
+              const SizedBox(height: 8),
+              Text(
+                l10n('somethingWentWrong'),
+                key: const ValueKey('chatLoadError'),
+                style: const TextStyle(
+                    fontSize: 12.5,
+                    color: TpColors.red,
+                    height: kMyLineHeight),
+              ),
+            ],
             const SizedBox(height: 10),
             // Bounded scroll region: when many messages arrive,
             // only this list scrolls — the card above and the

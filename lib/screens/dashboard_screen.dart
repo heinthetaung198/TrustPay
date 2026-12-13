@@ -101,7 +101,11 @@ class DashboardScreen extends StatelessWidget {
   Widget _adminView(BuildContext context) {
     return Column(
       children: [
-        Expanded(child: AdminPanelScreen(l10n: l10n)),
+        Expanded(
+            child: AdminPanelScreen(
+                l10n: l10n,
+                myanmar: myanmar,
+                onLanguageChanged: onLanguageChanged)),
         Padding(
           padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
           child: SizedBox(

@@ -55,6 +55,9 @@ class _FakeAuthService extends ChangeNotifier implements AuthService {
   User? get currentUser => null; // firebase_auth User has no ctor.
 
   @override
+  String? get uid => signedIn ? 'test-uid' : null;
+
+  @override
   Stream<User?> get authStateChanges => Stream.value(currentUser);
 
   @override
@@ -160,9 +163,10 @@ void main() {
       await _openProfile(tester);
       await tester.tap(find.text(_l10n('myOrders')));
       await tester.pumpAndSettle();
-      // The Orders tab is the escrow screen; with no order it
-      // shows the empty state.
-      expect(find.text(_l10n('selectListing')), findsOneWidget);
+      // The Orders tab is the role-scoped order list; signed
+      // out in the full app it shows the sign-in prompt.
+      expect(find.byKey(const ValueKey('ordersSignInPrompt')),
+          findsOneWidget);
     });
 
     testWidgets('Boost opens the Boost screen', (tester) async {
