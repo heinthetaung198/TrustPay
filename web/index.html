@@ -60,8 +60,8 @@
          card fits one phone screen, so nothing scrolls (mobile
          URL bars never show/hide and resize the overlay), nothing
          re-centres, and no height ever changes after first paint.
-       - ONE capability-flow slot of fixed height with grid-stacked
-         layers swapped by opacity/visibility only: Install button
+       - ONE capability-flow slot of fixed height with absolutely
+         positioned layers swapped by opacity/visibility only: Install button
          first where the browser can offer beforeinstallprompt
          (dim while checking, bright when ready); if it cannot
          install via button, a compact step-by-step tutorial for
@@ -149,6 +149,7 @@
       font-family: inherit; cursor: pointer;
     }
     .tp-gate-card {
+      position: relative;
       width: 100%; max-width: 400px; text-align: center;
       /* Exact total: 72 + 37 + 65 + 56 + 184 + 64 + 20
          + six 12px gaps = 570px; with 40px gate padding = 610px,
@@ -176,10 +177,20 @@
     }
 
     /* Capability flow slot: ONE reserved area, exact height in
-       every context and state. Layers are grid-stacked in the same
-       box and swap by opacity/visibility only, so checking ->
-       button, checking -> tutorial, and tutorial -> button can
-       never move, resize, or re-centre anything.
+       every context and state. Layers are absolutely positioned
+       in the same box and swap by opacity/visibility only, so
+       checking -> button, checking -> tutorial, and tutorial ->
+       button can never move, resize, or re-centre anything.
+       LIVE REGRESSION (2026-12-13 device WebView): the previous
+       grid-stacked slot with contain:size collapsed to the
+       VISIBLE layer's content height despite fixed height
+       declarations (checking button+hint ~114px, tutorial
+       184px), pushing the already-installed box and footer down
+       when the tutorial appeared. Absolute layers cannot affect
+       the slot's height in any engine, and the already box /
+       footer below are pinned at exact offsets as a second
+       guarantee. Do not reintroduce grid stacking or size
+       containment here.
        - .tp-layer-btn: Install button (browser can install via
          beforeinstallprompt; dim while checking, bright when the
          prompt is ready) + one static menu hint line.
@@ -192,15 +203,13 @@
          in-app WebViews (auto-bounce + manual fallback). */
     .tp-flow {
       position: relative; width: 100%; max-width: 340px;
-      display: grid; grid-template-rows: 184px;
       height: 184px; min-height: 184px; max-height: 184px;
       flex: 0 0 184px; margin: 0; overflow: hidden;
-      contain: size layout;
     }
     .tp-layer {
-      grid-area: 1 / 1; width: 100%; height: 184px;
-      min-height: 184px; max-height: 184px; margin: 0;
-      overflow: hidden;
+      position: absolute; top: 0; left: 0; right: 0;
+      width: 100%; margin: 0; overflow: hidden;
+      height: 184px; min-height: 184px; max-height: 184px;
       opacity: 0; visibility: hidden; pointer-events: none;
       transition: opacity 0.3s ease, visibility 0.3s;
     }
@@ -306,10 +315,9 @@
     .tp-tut-bottom {
       position: relative; height: 44px; min-height: 44px;
       max-height: 44px; margin: 0; overflow: hidden;
-      display: grid; grid-template-rows: 44px;
     }
     #tp-open2-btn {
-      grid-area: 1 / 1; width: 100%;
+      position: absolute; top: 0; left: 0; right: 0; width: 100%;
       height: 44px; min-height: 44px; max-height: 44px; margin: 0;
       display: none; align-items: center; justify-content: center; gap: 8px;
       border: 2px solid #1565D8; border-radius: 12px;
@@ -324,7 +332,7 @@
     html.tp-ctx-install-opera #tp-open2-btn,
     html.tp-ctx-install-generic #tp-open2-btn { display: flex; }
     .tp-done-line {
-      grid-area: 1 / 1; width: 100%;
+      position: absolute; top: 0; left: 0; right: 0; width: 100%;
       height: 44px; min-height: 44px; max-height: 44px; margin: 0;
       display: flex; align-items: center; justify-content: center;
       font-size: 13px; font-weight: 700; color: #0D47A1;
@@ -366,22 +374,27 @@
       opacity: 0; visibility: hidden; pointer-events: none;
     }
 
-    /* Already-installed guidance, always visible, stable position
-       (the menu Install entry hides once installed, while a
-       browser tab remains gated). */
+    /* Already-installed guidance, always visible, pinned at its
+       exact offset (flow slot top 278 + 184 + 12 gap = 474) so
+       no state change above it can ever move it (the menu
+       Install entry hides once installed, while a browser tab
+       remains gated). */
     .tp-already {
+      position: absolute; top: 474px; left: 0; right: 0;
       width: 100%; max-width: 340px;
       height: 64px; min-height: 64px; max-height: 64px;
-      flex: 0 0 64px; margin: 0; overflow: hidden;
+      margin: 0 auto; overflow: hidden;
       display: flex; align-items: center; justify-content: center;
       background: #FFFBEB; border: 1px solid #FDE68A; border-radius: 12px;
       padding: 8px 14px; font-size: 14px; line-height: 1.6; color: #92400E;
       text-align: center;
     }
     .tp-gate-note {
+      /* Pinned: already 474 + 64 + 12 gap = 550; 550 + 20 = 570. */
+      position: absolute; top: 550px; left: 0; right: 0;
       font-size: 13px; color: #6B7280; margin: 0;
       height: 20px; min-height: 20px; max-height: 20px;
-      flex: 0 0 20px; overflow: hidden;
+      overflow: hidden;
       display: flex; align-items: center; justify-content: center;
     }
     @media (prefers-reduced-motion: reduce) {
