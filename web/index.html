@@ -143,11 +143,14 @@
     (function () {
       var standalone = false;
       try {
-        standalone = (window.matchMedia && (
-          window.matchMedia("(display-mode: standalone)").matches ||
-          window.matchMedia("(display-mode: fullscreen)").matches ||
-          window.matchMedia("(display-mode: minimal-ui)").matches
-        )) || window.navigator.standalone === true;
+        // Only a truly installed app passes: the manifest display is
+        // "standalone", so an installed TrustPay reports standalone
+        // (Chrome/Edge/Samsung/desktop) or navigator.standalone (iOS).
+        // fullscreen/minimal-ui are deliberately NOT accepted: many
+        // in-app WebViews report those and would slip past the gate.
+        standalone = (window.matchMedia &&
+          window.matchMedia("(display-mode: standalone)").matches
+        ) || window.navigator.standalone === true;
       } catch (e) {
         standalone = false;
       }
