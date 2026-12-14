@@ -37,6 +37,20 @@ class L10n {
       ? 'ပမာဏက $min မှ $max $currency အတွင်း ဖြစ်ရမယ်'
       : 'Amount must be between $min and $max $currency';
 
+  /// Localized order-status label for the escrow card and the
+  /// Orders list (raw Firestore status strings must never show).
+  String orderStatus(String status) => switch (status) {
+        'pending_payment' => get('statusPendingPayment'),
+        'paid' => get('statusPaid'),
+        'confirmed' => get('statusConfirmed'),
+        'agent_sent' => get('statusAgentSent'),
+        'completed' => get('statusCompleted'),
+        'disputed' => get('statusDisputed'),
+        'cancelled' => get('statusCancelled'),
+        'refunded' => get('statusRefunded'),
+        _ => status,
+      };
+
   /// Buy pay-amount range line under the input (MMK).
   String mmkRange(String min, String max) => my
       ? 'အနည်းဆုံး $min MMK – အများဆုံး $max MMK'
@@ -142,6 +156,25 @@ const Map<String, (String, String)> _strings = {
   'agentSentMmk': ('Agent sent MMK', 'Agent MMK ပို့ပြီး'),
   'done': ('Completed', 'ပြီးစီးပြီး'),
   'typeMessage': ('Type a message…', 'စာရိုက်ပါ…'),
+  'closeOrder': ('Close order', 'အော်ဒါ ပိတ်ရန်'),
+  'closeOrderConfirmTitle': ('Close this order?', 'ဒီအော်ဒါကို ပိတ်မလား?'),
+  'closeOrderConfirmBody': (
+    'Only close after the buy/sell is finished. Chat will be locked.',
+    'အရောင်းအဝယ် ပြီးမှသာ ပိတ်ပါ။ Chat ကို ပိတ်ထားပါမယ်။'
+  ),
+  'orderClosed': ('Order closed', 'အော်ဒါ ပိတ်ပြီးပါပြီ'),
+  'chatClosed': (
+    'This order is closed. Chat is locked.',
+    'ဒီအော်ဒါ ပိတ်ပြီးပါပြီ။ Chat ပိတ်ထားပါတယ်။'
+  ),
+  'statusPendingPayment': ('Pending payment', 'ငွေပေးချေရန် စောင့်နေ'),
+  'statusPaid': ('Paid', 'ပေးချေပြီး'),
+  'statusConfirmed': ('Confirmed', 'အတည်ပြုပြီး'),
+  'statusAgentSent': ('Agent sent', 'Agent ပို့ပြီး'),
+  'statusCompleted': ('Completed', 'ပြီးစီးပြီး'),
+  'statusDisputed': ('Disputed', 'အငြင်းပွားနေ'),
+  'statusCancelled': ('Cancelled', 'ပယ်ဖျက်ပြီး'),
+  'statusRefunded': ('Refunded', 'ငွေပြန်အမ်းပြီး'),
   // Chat participants & notification
   'you': ('You', 'သင်'),
   'adminGary': ('Admin Gary', 'Admin Gary'),

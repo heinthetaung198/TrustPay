@@ -12,6 +12,7 @@ import '../rates_store.dart';
 import '../services/auth_service.dart';
 import '../services/chat_service.dart';
 import '../services/fcm_service.dart';
+import '../services/orders_service.dart';
 import '../tp_app_bar.dart';
 import '../widgets.dart';
 
@@ -63,6 +64,12 @@ class PushedEscrowScreen extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
+      // Keyboard handling is manual in EscrowScreen (bottom
+      // viewInsets padding + compact card). With the default
+      // resize, Flutter Web/PWA does not reliably report the
+      // keyboard inset to the body, so the keyboard covered the
+      // chat input/messages on Gary's phone.
+      resizeToAvoidBottomInset: false,
       appBar: TpAppBar(
         l10n: l10n,
         myanmar: myanmar,
@@ -93,11 +100,20 @@ class EscrowScreen extends StatefulWidget {
   State<EscrowScreen> createState() => _EscrowScreenState();
 }
 
-class _EscrowScreenState extends State<EscrowScreen> {
+class _EscrowScreenState extends State<EscrowScreen>
+    with WidgetsBindingObserver {
   bool _notified = false;
   Timer? _notifyTimer;
+  Timer? _scrollTimer;
   final _chatController = TextEditingController();
+  final _chatFocusNode = FocusNode();
   final _scrollController = ScrollController();
+
+  /// Status after Admin Gary closes the order in this screen
+  /// (the passed-in [Order] is a snapshot; the list re-reads
+  /// Firestore, this screen updates locally on success).
+  String? _statusOverride;
+  bool _closing = false;
   final List<ChatMessage> _userMessages = [];
 
   /// Messages already shown: when the count grows (a new message
@@ -110,7 +126,29 @@ class _EscrowScreenState extends State<EscrowScreen> {
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    _chatFocusNode.addListener(_onChatFocusChanged);
     _resetForOrder();
+  }
+
+  /// Keyboard opening/closing changes the metrics: keep the
+  /// latest message visible above the input once the keyboard
+  /// animation settles.
+  @override
+  void didChangeMetrics() {
+    _scrollToBottomSoon();
+  }
+
+  void _onChatFocusChanged() {
+    if (_chatFocusNode.hasFocus) _scrollToBottomSoon();
+  }
+
+  void _scrollToBottomSoon() {
+    WidgetsBinding.instance.addPostFrameCallback((_) => _scrollToBottom());
+    _scrollTimer?.cancel();
+    _scrollTimer = Timer(const Duration(milliseconds: 350), () {
+      if (mounted) _scrollToBottom();
+    });
   }
 
   @override
@@ -127,10 +165,15 @@ class _EscrowScreenState extends State<EscrowScreen> {
         oldWidget.order?.amount != widget.order?.amount ||
         oldWidget.order?.payMmk != widget.order?.payMmk) {
       _resetForOrder();
+    } else if (oldWidget.order?.status != widget.order?.status) {
+      // Fresher snapshot from the list wins over a local override.
+      _statusOverride = null;
     }
   }
 
   void _resetForOrder() {
+    _statusOverride = null;
+    _closing = false;
     _notified = false;
     _notifyTimer?.cancel();
     _userMessages.clear();
@@ -153,7 +196,11 @@ class _EscrowScreenState extends State<EscrowScreen> {
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    _chatFocusNode.removeListener(_onChatFocusChanged);
+    _chatFocusNode.dispose();
     _notifyTimer?.cancel();
+    _scrollTimer?.cancel();
     _chatController.dispose();
     _scrollController.dispose();
     super.dispose();
@@ -211,6 +258,80 @@ class _EscrowScreenState extends State<EscrowScreen> {
 
   String? get _myUid => _auth?.uid;
 
+  OrdersService? get _ordersService {
+    try {
+      return context.read<OrdersService?>();
+    } catch (_) {
+      return null;
+    }
+  }
+
+  String get _status => _statusOverride ?? _order?.status ?? 'pending_payment';
+
+  bool get _isFinal =>
+      _status == 'completed' ||
+      _status == 'cancelled' ||
+      _status == 'refunded';
+
+  /// Only Admin Gary may close, only a real (persisted) order,
+  /// and only while it is still open.
+  bool get _canClose =>
+      _auth?.isAdmin == true && widget.orderId != null && !_isFinal;
+
+  /// Admin close: confirm first, then completed via
+  /// OrdersService (rules: admin may close any open order).
+  /// Failure is visible with the Firebase error code — never a
+  /// silent local-only close.
+  Future<void> _closeOrder() async {
+    final orderId = widget.orderId;
+    if (orderId == null || _closing) return;
+    final l10n = widget.l10n;
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: Text(l10n('closeOrderConfirmTitle'),
+            style: const TextStyle(height: kMyLineHeight)),
+        content: Text(l10n('closeOrderConfirmBody'),
+            style: const TextStyle(height: kMyLineHeight)),
+        actions: [
+          TextButton(
+            key: const ValueKey('closeOrderCancel'),
+            onPressed: () => Navigator.of(dialogContext).pop(false),
+            child: Text(l10n('cancel')),
+          ),
+          FilledButton(
+            key: const ValueKey('closeOrderConfirm'),
+            onPressed: () => Navigator.of(dialogContext).pop(true),
+            child: Text(l10n('closeOrder')),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true || !mounted) return;
+    setState(() => _closing = true);
+    try {
+      final orders = _ordersService;
+      if (orders == null) throw StateError('Orders are not available.');
+      await orders.updateOrderStatus(orderId, 'completed');
+      if (!mounted) return;
+      setState(() {
+        _statusOverride = 'completed';
+        _closing = false;
+      });
+      _chatFocusNode.unfocus();
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(l10n('orderClosed'))),
+      );
+    } catch (e) {
+      if (!mounted) return;
+      setState(() => _closing = false);
+      final code = e is FirebaseException ? ' (${e.code})' : '';
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('${l10n('somethingWentWrong')}$code')),
+      );
+    }
+  }
+
   /// My role in THIS trade: 'admin' for Gary, 'agent' when I am
   /// the agent on the order, 'buyer' otherwise. The rules check
   /// this against the parent order, so it must be derived, never
@@ -246,6 +367,7 @@ class _EscrowScreenState extends State<EscrowScreen> {
   }
 
   Future<void> _sendMessage() async {
+    if (_isFinal) return;
     final text = _chatController.text.trim();
     if (text.isEmpty) return;
     _chatController.clear();
@@ -333,17 +455,28 @@ class _EscrowScreenState extends State<EscrowScreen> {
         context.watch<RatesStore>().rateFor(order.listing.currency);
     if (rate == null) return _emptyState();
     final l10n = widget.l10n;
-    // Escrow card fixed on top, chat below it: the messages area
-    // is a bounded scroll region and the input is pinned at the
-    // bottom, so the page never grows taller as messages arrive.
-    // (No order header: the escrow card carries the order info
-    // — rate / amount / fee / total — and the agent name is in
-    // the chat participant chips below.)
-    return Column(
-      children: [
-        _escrowCard(order, rate, l10n),
-        Expanded(child: _chatSection(order, rate, l10n)),
-      ],
+    // Keyboard-safe layout (Gary's phone: keyboard covered the
+    // chat text). The pushed Scaffold does not resize; instead
+    // the whole column is padded up by the keyboard inset, so
+    // the input always sits directly above the keyboard. When
+    // the keyboard is open — or the visual viewport has shrunk
+    // (Flutter Web/PWA may resize instead of reporting an
+    // inset) — the escrow card collapses to a compact summary
+    // (amount/total/status stay visible) and the chat header
+    // hides, so the messages area keeps real height and the
+    // latest message stays visible. Escrow card on top, chat
+    // below, input pinned at the bottom as before.
+    final media = MediaQuery.of(context);
+    final keyboardInset = media.viewInsets.bottom;
+    final compact = keyboardInset > 0 || media.size.height < 620;
+    return Padding(
+      padding: EdgeInsets.only(bottom: keyboardInset),
+      child: Column(
+        children: [
+          _escrowCard(order, rate, l10n, compact: compact),
+          Expanded(child: _chatSection(order, rate, l10n, compact: compact)),
+        ],
+      ),
     );
   }
 
@@ -387,14 +520,16 @@ class _EscrowScreenState extends State<EscrowScreen> {
       ),
     );
   }
-  Widget _chatSection(Order order, CurrencyRate rate, L10n l10n) {
+  Widget _chatSection(Order order, CurrencyRate rate, L10n l10n,
+      {bool compact = false}) {
     final orderId = widget.orderId;
     final chat = _chatService;
     if (orderId == null || chat == null) {
       // Local-only chat (no order in Firestore yet): the two
       // system lines plus whatever the user typed.
       return _chatCard(
-          order, l10n, [..._systemMessages(rate), ..._userMessages]);
+          order, l10n, [..._systemMessages(rate), ..._userMessages],
+          compact: compact);
     }
     return StreamBuilder<List<ChatMessage>>(
       stream: chat.watchMessages(orderId),
@@ -413,13 +548,14 @@ class _EscrowScreenState extends State<EscrowScreen> {
           // A stream error (permission-denied, offline) must not
           // look like an empty chat — say so in the card.
           loadError: snapshot.hasError,
+          compact: compact,
         );
       },
     );
   }
 
   Widget _chatCard(Order order, L10n l10n, List<ChatMessage> messages,
-      {bool loadError = false}) {
+      {bool loadError = false, bool compact = false}) {
     // New messages arrived: scroll the messages list to the
     // latest one (after layout, so maxScrollExtent is known).
     // The list is the only scrollable part — the escrow card
@@ -441,6 +577,9 @@ class _EscrowScreenState extends State<EscrowScreen> {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
+            // Header + participant chips hide while the keyboard
+            // is open: every pixel goes to the messages.
+            if (!compact) ...[
             Row(
               children: [
                 Text(l10n('chatEscrow'),
@@ -476,6 +615,7 @@ class _EscrowScreenState extends State<EscrowScreen> {
                     Icons.shield, l10n('adminGary'), TpColors.gold),
               ],
             ),
+            ],
             if (loadError) ...[
               const SizedBox(height: 8),
               Text(
@@ -498,11 +638,37 @@ class _EscrowScreenState extends State<EscrowScreen> {
               ),
             ),
             const SizedBox(height: 8),
+            if (_isFinal) ...[
+              Container(
+                key: const ValueKey('chatClosedLine'),
+                width: double.infinity,
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                decoration: BoxDecoration(
+                  color: TpColors.goldLight,
+                  borderRadius: BorderRadius.circular(8),
+                ),
+                child: Text(
+                  l10n('chatClosed'),
+                  textAlign: TextAlign.center,
+                  style: const TextStyle(
+                      fontSize: 12.5,
+                      fontWeight: FontWeight.w700,
+                      color: TpColors.blueDark,
+                      height: kMyLineHeight),
+                ),
+              ),
+              const SizedBox(height: 8),
+            ],
             Row(
               children: [
                 Expanded(
                   child: TextField(
+                    key: const ValueKey('chatInput'),
                     controller: _chatController,
+                    focusNode: _chatFocusNode,
+                    enabled: !_isFinal,
+                    onTap: _scrollToBottomSoon,
                     decoration: InputDecoration(
                       hintText: l10n('typeMessage'),
                       hintStyle: const TextStyle(fontSize: 13),
@@ -522,12 +688,15 @@ class _EscrowScreenState extends State<EscrowScreen> {
                 ),
                 const SizedBox(width: 8),
                 InkWell(
-                  onTap: _sendMessage,
+                  key: const ValueKey('chatSendButton'),
+                  onTap: _isFinal ? null : _sendMessage,
                   borderRadius: BorderRadius.circular(18),
-                  child: const CircleAvatar(
+                  child: CircleAvatar(
                     radius: 18,
-                    backgroundColor: TpColors.blue,
-                    child: Icon(Icons.send, size: 16, color: Colors.white),
+                    backgroundColor:
+                        _isFinal ? TpColors.muted : TpColors.blue,
+                    child:
+                        const Icon(Icons.send, size: 16, color: Colors.white),
                   ),
                 ),
               ],
@@ -669,7 +838,8 @@ class _EscrowScreenState extends State<EscrowScreen> {
   /// fee (1%), receive (Buy only), total. No Pay button, no
   /// min/max range — payment confirmation happens in the chat
   /// with Admin Gary.
-  Widget _escrowCard(Order order, CurrencyRate rate, L10n l10n) {
+  Widget _escrowCard(Order order, CurrencyRate rate, L10n l10n,
+      {bool compact = false}) {
     final listing = order.listing;
     final isBuy = order.direction == 'buy';
     // All money is the order's fixed values — locked at order
@@ -695,10 +865,52 @@ class _EscrowScreenState extends State<EscrowScreen> {
                 const Icon(Icons.shield_outlined,
                     size: 18, color: TpColors.blue),
                 const SizedBox(width: 6),
-                Text(l10n('escrowOrder'),
-                    style: Theme.of(context).textTheme.titleSmall),
+                Flexible(
+                  child: Text(l10n('escrowOrder'),
+                      overflow: TextOverflow.ellipsis,
+                      style: Theme.of(context).textTheme.titleSmall),
+                ),
+                const SizedBox(width: 6),
+                _statusChip(l10n),
+                if (_canClose) ...[
+                  const SizedBox(width: 6),
+                  FilledButton.icon(
+                    key: const ValueKey('closeOrderButton'),
+                    onPressed: _closing ? null : _closeOrder,
+                    style: FilledButton.styleFrom(
+                      backgroundColor: TpColors.green,
+                      padding: const EdgeInsets.symmetric(
+                          horizontal: 10, vertical: 6),
+                      minimumSize: const Size(0, 32),
+                      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                    ),
+                    icon: const Icon(Icons.check_circle_outline, size: 15),
+                    label: Text(l10n('closeOrder'),
+                        style: const TextStyle(
+                            fontSize: 12,
+                            fontWeight: FontWeight.w700,
+                            height: kMyLineHeight)),
+                  ),
+                ],
               ],
             ),
+            if (compact) ...[
+              // Keyboard open: one compact line — direction,
+              // amount and total stay visible, detail rows return
+              // when the keyboard closes.
+              const SizedBox(height: 6),
+              Text(
+                '${isBuy ? l10n('buy') : l10n('sell')} '
+                '${isBuy ? formatForeign(order.receiveForeign) : formatForeign(order.amount)} '
+                '${listing.currency} · ${l10n('total')} '
+                '${formatMmk(total)} MMK',
+                key: const ValueKey('escrowCompactSummary'),
+                style: const TextStyle(
+                    fontSize: 13,
+                    fontWeight: FontWeight.w700,
+                    height: kMyLineHeight),
+              ),
+            ] else ...[
             const SizedBox(height: 10),
             _moneyRow(
               l10n('rate'),
@@ -745,8 +957,29 @@ class _EscrowScreenState extends State<EscrowScreen> {
               '${formatMmk(total)} MMK',
               bold: true,
             ),
+            ],
           ],
         ),
+      ),
+    );
+  }
+
+  Widget _statusChip(L10n l10n) {
+    final color = _isFinal ? TpColors.green : TpColors.blue;
+    return Container(
+      key: const ValueKey('orderStatusChip'),
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+      decoration: BoxDecoration(
+        color: color.withValues(alpha: 0.12),
+        borderRadius: BorderRadius.circular(20),
+      ),
+      child: Text(
+        l10n.orderStatus(_status),
+        style: TextStyle(
+            fontSize: 11,
+            fontWeight: FontWeight.w700,
+            color: color,
+            height: kMyLineHeight),
       ),
     );
   }

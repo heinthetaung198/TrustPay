@@ -15,6 +15,7 @@
 //   paid -> confirmed             (admin)
 //   confirmed -> agent_sent       (agent)
 //   agent_sent -> completed       (buyer)
+//   any open -> completed         (admin close, after trade done)
 //   any open -> disputed          (buyer, agent or admin)
 //   disputed -> completed/cancelled/refunded (admin)
 //   paid/confirmed -> cancelled   (admin)
@@ -206,6 +207,11 @@ class OrdersService {
     if (from == 'agent_sent' && to == 'completed' && uid == buyerId) {
       return true;
     }
+    // Admin close: Gary is the central escrow holder, so after
+    // the buy/sell is finished he may close any still-open order
+    // straight to completed (the Close button in the escrow
+    // chat). Terminal states were rejected above.
+    if (to == 'completed' && isAdmin) return true;
     // Any participant may open a dispute while the trade is open.
     if ((from == 'pending_payment' ||
             from == 'paid' ||

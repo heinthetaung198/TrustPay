@@ -325,6 +325,27 @@ void main() {
       expect(can('disputed', 'completed', other, admin: true), isTrue);
     });
 
+    test('admin close: any open order to completed, admin only', () {
+      for (final from in [
+        'pending_payment',
+        'paid',
+        'confirmed',
+        'agent_sent',
+        'disputed',
+      ]) {
+        expect(can(from, 'completed', other, admin: true), isTrue,
+            reason: from);
+        expect(can(from, 'completed', buyer), from == 'agent_sent',
+            reason: 'buyer $from');
+        expect(can(from, 'completed', agent), isFalse,
+            reason: 'agent $from');
+      }
+      // Terminal states stay terminal even for admin close.
+      expect(can('completed', 'completed', other, admin: true), isFalse);
+      expect(can('cancelled', 'completed', other, admin: true), isFalse);
+      expect(can('refunded', 'completed', other, admin: true), isFalse);
+    });
+
     test('illegal jumps and terminal states are rejected', () {
       // Skipping a step.
       expect(can('pending_payment', 'confirmed', buyer), isFalse);

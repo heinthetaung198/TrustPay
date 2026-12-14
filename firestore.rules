@@ -223,6 +223,13 @@ service cloud.firestore {
         || (from == 'confirmed' && to == 'agent_sent' && uid == agentId)
         // buyer confirms receipt — escrow released
         || (from == 'agent_sent' && to == 'completed' && uid == buyerId)
+        // admin close: Gary (central escrow holder) closes any
+        // still-open order to completed after the trade is done
+        // (Close button in the escrow chat). Terminal states have
+        // no outgoing transition, so this cannot reopen them.
+        || (from in ['pending_payment', 'paid', 'confirmed',
+                     'agent_sent', 'disputed']
+            && to == 'completed' && isAdmin())
         // any participant may open a dispute while the trade is open
         || (from in ['pending_payment', 'paid', 'confirmed', 'agent_sent']
             && to == 'disputed'
@@ -247,7 +254,8 @@ service cloud.firestore {
     //   buyer : pending_payment -> paid, agent_sent -> completed,
     //           pending_payment -> cancelled, any open -> disputed
     //   agent : confirmed -> agent_sent, any open -> disputed
-    //   admin : paid -> confirmed, disputed -> completed /
+    //   admin : paid -> confirmed, any open -> completed (close
+    //           after the trade is done), disputed -> completed /
     //           cancelled / refunded, any open -> cancelled or
     //           disputed
     // completed / cancelled / refunded are terminal.

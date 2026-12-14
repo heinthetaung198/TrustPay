@@ -311,7 +311,7 @@ class OrderRow extends StatelessWidget {
                       borderRadius: BorderRadius.circular(20),
                     ),
                     child: Text(
-                      order.status,
+                      l10n.orderStatus(order.status),
                       style: const TextStyle(
                           fontSize: 11,
                           fontWeight: FontWeight.w600,
