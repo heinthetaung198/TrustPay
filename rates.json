@@ -1,31 +1,31 @@
 {
-  "updated_at": "2026-12-15T09:30:15Z",
+  "updated_at": "2026-12-15T10:29:55Z",
   "source": "ETCurrency parallel (street) rate + ExchangeRate-API crosses",
   "note": "Indicative street rates; merchants set their own buy/sell prices.",
   "rates": {
     "USD": {
-      "buy": 5230.0,
-      "sell": 5307.0,
+      "buy": 5238.0,
+      "sell": 5313.0,
       "decimals": 0
     },
     "THB": {
-      "buy": 153.54,
-      "sell": 155.8,
+      "buy": 153.78,
+      "sell": 155.98,
       "decimals": 2
     },
     "KRW": {
-      "buy": 3.948,
-      "sell": 4.006,
+      "buy": 3.954,
+      "sell": 4.011,
       "decimals": 3
     },
     "MYR": {
-      "buy": 1253.1,
-      "sell": 1271.5,
+      "buy": 1255.0,
+      "sell": 1273.0,
       "decimals": 1
     },
     "SGD": {
-      "buy": 4026.4,
-      "sell": 4085.7,
+      "buy": 4032.5,
+      "sell": 4090.3,
       "decimals": 1
     }
   }
