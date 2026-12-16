@@ -51,15 +51,32 @@ const messaging = firebase.messaging();
 // notification.title / notification.body in the message, and may add
 // data.url (e.g. "/#/escrow") to deep-link the tap target.
 messaging.onBackgroundMessage((payload) => {
-  const notification = payload.notification || {};
-  const title = notification.title || 'TrustPay';
+  // Messages WITH a notification payload (everything the
+  // Cloud Functions sender sends) are displayed automatically
+  // by the FCM SDK, using the webpush.notification options
+  // from the sender — vibrate pattern, silent:false, tag,
+  // renotify — so the phone rings with its default sound and
+  // buzzes. Showing another notification here would duplicate
+  // every alert, so only data-only messages are shown below.
+  // (Web push cannot play a custom sound file; the sound is
+  // the phone/browser default for this site/app.)
+  if (payload.notification) return;
+  const data = payload.data || {};
+  const title = data.title || 'TrustPay';
   const options = {
-    body: notification.body || '',
+    body: data.body || '',
     // Icon verified present at web/icons/Icon-192.png (2026-12-06).
     icon: '/icons/Icon-192.png',
     badge: '/icons/Icon-192.png',
+    // Mirror the sender's alert options: buzz twice, never
+    // silent, and re-alert when a same-tag notification is
+    // replaced by a newer message for the same order.
+    vibrate: [200, 100, 200],
+    silent: false,
+    renotify: true,
+    tag: data.tag || 'trustpay-update',
     data: {
-      url: (payload.data && payload.data.url) || '/',
+      url: data.url || '/',
     },
   };
   return self.registration.showNotification(title, options);

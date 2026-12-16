@@ -133,11 +133,14 @@ async function notify(recipientUids, type, orderId, order, extra) {
       url: logic.deepLink(orderId),
       orderId: String(orderId || ""),
       type,
+      // Tag travels in data too so the service worker can
+      // reuse it for data-only messages.
+      tag: logic.notificationTag(type, orderId),
     },
-    webpush: {
-      notification: {icon: "/icons/Icon-192.png"},
-      fcmOptions: {link: logic.webPushLink(orderId)},
-    },
+    // Urgency high + vibrate + renotify + silent:false so
+    // the phone rings/buzzes (default sound; web push has
+    // no custom-sound option). See logic.webPushConfig.
+    webpush: logic.webPushConfig(type, orderId, note),
   };
   const result = await admin.messaging().sendEachForMulticast(message);
   logger.info("notify sent", {

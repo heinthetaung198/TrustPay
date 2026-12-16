@@ -139,6 +139,50 @@ function notificationFor(type, order, extra) {
   }
 }
 
+/// Alert pattern for background notifications: two short
+/// buzzes. Web push cannot play a custom sound file — the
+/// sound is the phone/browser default for the site/app — so
+/// we maximise the chance it rings: silent:false, a vibrate
+/// pattern, renotify on tag replacement, and Urgency: high
+/// delivery (see webPushConfig). Whether sound actually
+/// plays still depends on the phone's notification settings.
+const VIBRATE_PATTERN = [200, 100, 200];
+
+/// One tag per order + notification type: a newer message
+/// for the same order replaces the older notification in the
+/// shade instead of stacking, and renotify:true makes the
+/// replacement ring/vibrate again.
+function notificationTag(type, orderId) {
+  const clean = (v) =>
+    String(v || "").replace(/[^A-Za-z0-9_-]/g, "").slice(0, 64);
+  const t = clean(type) || "update";
+  const id = clean(orderId);
+  return id ? `trustpay-${t}-${id}` : `trustpay-${t}`;
+}
+
+/// Full FCM webpush config for one notification. Field names
+/// verified against the Admin SDK WebpushNotification schema
+/// (title/body/icon/badge/tag/renotify/silent/vibrate are
+/// all valid); Urgency/TTL are web-push protocol headers.
+/// TTL 24h: an order/chat alert is still worth delivering
+/// after the phone comes back online, but not forever.
+function webPushConfig(type, orderId, note) {
+  return {
+    headers: {Urgency: "high", TTL: "86400"},
+    notification: {
+      title: note.title,
+      body: note.body,
+      icon: "/icons/Icon-192.png",
+      badge: "/icons/Icon-192.png",
+      tag: notificationTag(type, orderId),
+      renotify: true,
+      silent: false,
+      vibrate: [...VIBRATE_PATTERN],
+    },
+    fcmOptions: {link: webPushLink(orderId)},
+  };
+}
+
 /// Deep link the existing client already handles: foreground
 /// banner maps any data.url containing 'escrow' to the Orders
 /// tab; the service worker opens data.url on background tap.
@@ -177,6 +221,9 @@ module.exports = {
   statusRecipients,
   orderSummary,
   notificationFor,
+  VIBRATE_PATTERN,
+  notificationTag,
+  webPushConfig,
   deepLink,
   webPushLink,
   isDeliverableToken,

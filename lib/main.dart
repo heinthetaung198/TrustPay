@@ -10,6 +10,7 @@ import 'firebase_options.dart';
 import 'l10n.dart';
 import 'language_storage.dart';
 import 'notification_banner.dart';
+import 'notification_sound.dart';
 import 'rates_store.dart';
 import 'screens/escrow_screen.dart';
 import 'screens/home_screen.dart';
@@ -84,6 +85,11 @@ class TrustPayApp extends StatefulWidget {
   final OrdersService? ordersService;
   final ChatService? chatService;
 
+  /// Test seam: foreground-notification chime player. Null in
+  /// production (real WebAudio chime + vibration); tests
+  /// inject a counter so no audio is attempted.
+  final void Function()? notificationSoundPlayer;
+
   const TrustPayApp({
     super.key,
     this.initialMyanmar = false,
@@ -91,6 +97,7 @@ class TrustPayApp extends StatefulWidget {
     this.authService,
     this.ordersService,
     this.chatService,
+    this.notificationSoundPlayer,
   });
 
   @override
@@ -157,6 +164,9 @@ class _TrustPayAppState extends State<TrustPayApp> {
     // and would otherwise be silently swallowed — nothing on
     // screen listened to it before the banner. Show it on any tab.
     _fcmService.lastMessage.addListener(_onForegroundMessage);
+    // Unlock WebAudio on the first tap so the foreground
+    // notification chime is allowed by autoplay policy.
+    primeNotificationSound();
   }
 
   @override
@@ -193,6 +203,9 @@ class _TrustPayAppState extends State<TrustPayApp> {
     _bannerTimer = Timer(const Duration(seconds: 6), () {
       if (mounted) setState(() => _bannerMessage = null);
     });
+    // Ring + buzz with the banner (app open = no system
+    // notification sound). Guarded inside; never throws.
+    (widget.notificationSoundPlayer ?? playNotificationSound)();
   }
 
   void _dismissBanner() {

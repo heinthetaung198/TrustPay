@@ -108,3 +108,23 @@ test("only long real tokens are deliverable; dead-token codes prune", () => {
   );
   assert.equal(logic.shouldPrune("messaging/internal-error"), false);
 });
+
+test("webpush config rings: urgency, vibrate, renotify, not silent", () => {
+  const note = logic.notificationFor("new_message", order, {text: "hi"});
+  const cfg = logic.webPushConfig("new_message", "order42", note);
+  assert.equal(cfg.headers.Urgency, "high");
+  assert.equal(cfg.headers.TTL, "86400");
+  assert.equal(cfg.notification.title, note.title);
+  assert.equal(cfg.notification.body, note.body);
+  assert.equal(cfg.notification.silent, false);
+  assert.equal(cfg.notification.renotify, true);
+  assert.deepEqual(cfg.notification.vibrate, [200, 100, 200]);
+  assert.equal(cfg.notification.tag, "trustpay-new_message-order42");
+  assert.match(cfg.fcmOptions.link, /orderId=order42/);
+  // Tag is per order+type, sanitised, with a safe fallback.
+  assert.equal(
+    logic.notificationTag("status", "a/b c"),
+    "trustpay-status-abc"
+  );
+  assert.equal(logic.notificationTag("", ""), "trustpay-update");
+});

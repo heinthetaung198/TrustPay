@@ -17,11 +17,13 @@ import 'package:trustpay/services/fcm_service.dart';
 /// (and FontLoader.load() inside a testWidgets body hangs on
 /// this VM — see widget_test.dart).
 void main() {
-  Future<FcmService> pumpApp(WidgetTester tester) async {
+  Future<FcmService> pumpApp(WidgetTester tester,
+      {void Function()? soundPlayer}) async {
     tester.view.physicalSize = const Size(400, 2000);
     tester.view.devicePixelRatio = 1.0;
     addTearDown(tester.view.resetPhysicalSize);
-    await tester.pumpWidget(const TrustPayApp());
+    await tester
+        .pumpWidget(TrustPayApp(notificationSoundPlayer: soundPlayer));
     await tester.pumpAndSettle();
     return Provider.of<FcmService>(
         tester.element(find.byType(MaterialApp)),
@@ -143,5 +145,20 @@ void main() {
     expect(tabIndexForNotificationUrl(''), isNull);
     expect(tabIndexForNotificationUrl('https://example.com/x'), isNull);
     expect(tabIndexForNotificationUrl('/#/unknown'), isNull);
+  });
+
+  testWidgets('foreground message plays the chime once; empty does not',
+      (tester) async {
+    var plays = 0;
+    final fcm = await pumpApp(tester, soundPlayer: () => plays++);
+    // Empty message: no banner, no sound.
+    fcm.lastMessage.value = const RemoteMessage(data: {});
+    await tester.pump();
+    expect(plays, 0);
+    // Real message: banner + exactly one chime.
+    showTestMessage(fcm);
+    await tester.pump();
+    expect(find.byType(ForegroundNotificationBanner), findsOneWidget);
+    expect(plays, 1);
   });
 }
