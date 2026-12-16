@@ -5,7 +5,7 @@
   },
   "description": "TrustPay automated order notifications (FCM sender)",
   "engines": {
-    "node": "20"
+    "node": "22"
   },
   "main": "index.js",
   "name": "trustpay-functions",
