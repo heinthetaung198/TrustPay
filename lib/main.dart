@@ -19,6 +19,7 @@ import 'screens/notifications_screen.dart';
 import 'screens/orders_screen.dart';
 import 'screens/profile_screen.dart';
 import 'services/applications_service.dart';
+import 'services/telegram_service.dart';
 import 'services/auth_service.dart';
 import 'services/chat_service.dart';
 import 'services/fcm_service.dart';
@@ -124,6 +125,7 @@ class _TrustPayAppState extends State<TrustPayApp> {
   late final ApplicationsService _applicationsService =
       ApplicationsService(authService: _authService);
   late final FcmService _fcmService = FcmService(auth: _authService);
+  late final TelegramService _telegramService = FirestoreTelegramService();
 
   int _index = 0;
   late bool _myanmar = widget.initialMyanmar;
@@ -322,6 +324,7 @@ class _TrustPayAppState extends State<TrustPayApp> {
         Provider<OrdersService>.value(value: _ordersService),
         Provider<ChatService>.value(value: _chatService),
         Provider<ApplicationsService>.value(value: _applicationsService),
+        Provider<TelegramService>.value(value: _telegramService),
         ChangeNotifierProvider(create: (_) => RatesStore()),
       ],
       child: MaterialApp(

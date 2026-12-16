@@ -213,6 +213,85 @@ function shouldPrune(errorCode) {
   return PRUNE_CODES.has(errorCode);
 }
 
+// ---------- Telegram notifications ----------
+// PWA push sound / screen-off delivery proved unreliable on
+// Gary's Xiaomi (2026-12-16), so the same alerts also go to
+// Telegram (native app, rings reliably). Users link once via
+// a one-time code (Profile -> Connect Telegram -> bot Start).
+
+const APP_ORIGIN = "https://trustpay-ashen.vercel.app";
+
+/// Parses a bot "/start <code>" message. Returns the code or
+/// null for anything else (plain /start, other commands).
+function parseStartCode(text) {
+  if (typeof text !== "string") return null;
+  const m = text.trim().match(/^\/start(?:@\w+)?\s+([A-Za-z0-9_-]{8,64})$/);
+  return m ? m[1] : null;
+}
+
+/// Link-code verdict for the webhook. `doc` is the stored
+/// telegramLinkCodes data (or null), `nowMs` epoch millis;
+/// expiresAt may be a Firestore Timestamp, Date, or millis.
+function linkCodeStatus(doc, nowMs) {
+  if (!doc || typeof doc.uid !== "string" || !doc.uid) return "missing";
+  if (doc.used === true) return "used";
+  const exp =
+    doc.expiresAt && typeof doc.expiresAt.toMillis === "function"
+      ? doc.expiresAt.toMillis()
+      : doc.expiresAt instanceof Date
+        ? doc.expiresAt.getTime()
+        : typeof doc.expiresAt === "number"
+          ? doc.expiresAt
+          : NaN;
+  if (!Number.isFinite(exp) || exp <= nowMs) return "expired";
+  return "ok";
+}
+
+/// Telegram message for the same alert FCM sends: bilingual
+/// title/body (same text, incl. the same 80-char chat
+/// snippet — nothing more) plus an inline button opening the
+/// escrow chat in the PWA.
+function telegramMessageFor(type, orderId, order, extra) {
+  const note = notificationFor(type, order, extra);
+  return {
+    text: `${note.title}\n${note.body}`,
+    reply_markup: {
+      inline_keyboard: [
+        [{text: "TrustPay ဖွင့်ရန် / Open TrustPay",
+          url: APP_ORIGIN + deepLink(orderId)}],
+      ],
+    },
+  };
+}
+
+/// Maps recipient uids to linked Telegram chats. `links` is a
+/// {uid: chatId} object read from telegramLinks; unlinked
+/// recipients are simply skipped.
+function telegramTargets(uids, links) {
+  const out = [];
+  for (const uid of uniqUids(uids)) {
+    const chatId = links ? links[uid] : null;
+    if (typeof chatId === "number" && Number.isFinite(chatId)) {
+      out.push({uid, chatId});
+    } else if (typeof chatId === "string" && /^-?\d+$/.test(chatId)) {
+      out.push({uid, chatId: Number(chatId)});
+    }
+  }
+  return out;
+}
+
+/// Bot API failure that means the link is dead: user blocked
+/// the bot (403) or the chat no longer exists (400 chat not
+/// found). Those links are removed so we stop sending.
+function shouldRemoveTelegramLink(status, description) {
+  if (status === 403) return true;
+  return (
+    status === 400 &&
+    typeof description === "string" &&
+    /chat not found/i.test(description)
+  );
+}
+
 module.exports = {
   uniqUids,
   participants,
@@ -227,4 +306,9 @@ module.exports = {
   deepLink,
   isDeliverableToken,
   shouldPrune,
+  parseStartCode,
+  linkCodeStatus,
+  telegramMessageFor,
+  telegramTargets,
+  shouldRemoveTelegramLink,
 };

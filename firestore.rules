@@ -358,6 +358,40 @@ service cloud.firestore {
       allow delete: if isSignedIn() && request.auth.uid == uid;
     }
 
+    // ---------- Telegram notifications ----------
+
+    // One-time link codes: a signed-in user creates a code for
+    // THEMSELVES only (uid == caller), unused, expiring within
+    // 20 minutes. The code itself is the secret in the t.me
+    // link, so nobody may read codes back; the webhook (Admin
+    // SDK, bypasses rules) verifies and marks them used.
+    match /telegramLinkCodes/{code} {
+      allow read: if false;
+      allow create: if isSignedIn()
+        && request.resource.data.uid == request.auth.uid
+        && request.resource.data.used == false
+        && request.resource.data.createdAt is timestamp
+        && request.resource.data.expiresAt is timestamp
+        && request.resource.data.expiresAt > request.time
+        && request.resource.data.expiresAt
+             < request.time + duration.value(20, 'm')
+        && request.resource.data.keys()
+             .hasOnly(['uid', 'used', 'createdAt', 'expiresAt']);
+      allow update, delete: if false;
+    }
+
+    // Linked Telegram chats, written ONLY by the webhook via
+    // the Admin SDK. The owner reads their own link (Profile
+    // connected state) and may delete it to disconnect; the
+    // admin may read links. Clients can never create/update a
+    // link, so nobody can attach someone else's chat.
+    match /telegramLinks/{uid} {
+      allow read: if isSignedIn()
+        && (request.auth.uid == uid || isAdmin());
+      allow create, update: if false;
+      allow delete: if isSignedIn() && request.auth.uid == uid;
+    }
+
     // ---------- default deny ----------
     match /{document=**} {
       allow read, write: if false;

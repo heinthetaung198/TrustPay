@@ -24,8 +24,16 @@ const {
   onDocumentCreated,
   onDocumentUpdated,
 } = require("firebase-functions/v2/firestore");
+const {onRequest} = require("firebase-functions/v2/https");
+const {defineSecret} = require("firebase-functions/params");
 const admin = require("firebase-admin");
 const logic = require("./lib/logic");
+
+// Telegram bot secrets (Secret Manager, set at go-live —
+// never in code/repo): the BotFather token and the webhook
+// secret_token Telegram echoes in a header on every update.
+const telegramBotToken = defineSecret("TELEGRAM_BOT_TOKEN");
+const telegramWebhookSecret = defineSecret("TELEGRAM_WEBHOOK_SECRET");
 
 setGlobalOptions({
   region: "asia-southeast1", // same region as Firestore
@@ -119,7 +127,105 @@ async function pruneToken(uid, token) {
   }
 }
 
+/// Bot token, or null when the secret is not set yet
+/// (Telegram simply stays off until go-live sets it).
+function botToken() {
+  try {
+    const value = telegramBotToken.value();
+    return value && value.trim() ? value.trim() : null;
+  } catch (_) {
+    return null;
+  }
+}
+
+/// One Bot API call. Returns {ok, status, description};
+/// never throws and never logs the token or chat id.
+async function telegramApi(method, payload) {
+  const token = botToken();
+  if (!token) return {ok: false, status: 0, description: "no token"};
+  try {
+    const res = await fetch(
+      `https://api.telegram.org/bot${token}/${method}`,
+      {
+        method: "POST",
+        headers: {"Content-Type": "application/json"},
+        body: JSON.stringify(payload),
+      }
+    );
+    const body = await res.json().catch(() => ({}));
+    return {
+      ok: res.ok && body.ok === true,
+      status: res.status,
+      description: body.description || "",
+    };
+  } catch (err) {
+    return {ok: false, status: 0, description: String(err && err.message)};
+  }
+}
+
+async function telegramLinksFor(uids) {
+  const links = {};
+  await Promise.all(
+    logic.uniqUids(uids).map(async (uid) => {
+      try {
+        const snap = await db.collection("telegramLinks").doc(uid).get();
+        if (snap.exists) links[uid] = snap.get("chatId");
+      } catch (err) {
+        logger.warn("telegram link read failed", {code: err && err.code});
+      }
+    })
+  );
+  return links;
+}
+
+/// Same alert to linked Telegram chats. Failures are logged
+/// and never break the FCM send; a blocked/dead chat removes
+/// its link so we stop sending to it.
+async function notifyTelegram(recipientUids, type, orderId, order, extra) {
+  if (!botToken()) return;
+  const targets = logic.telegramTargets(
+    recipientUids,
+    await telegramLinksFor(recipientUids)
+  );
+  if (targets.length === 0) return;
+  const msg = logic.telegramMessageFor(type, orderId, order, extra);
+  let success = 0;
+  await Promise.all(
+    targets.map(async ({uid, chatId}) => {
+      const res = await telegramApi("sendMessage", {
+        chat_id: chatId,
+        text: msg.text,
+        reply_markup: msg.reply_markup,
+      });
+      if (res.ok) {
+        success++;
+      } else {
+        logger.warn("telegram send failed", {
+          type,
+          status: res.status,
+        });
+        if (logic.shouldRemoveTelegramLink(res.status, res.description)) {
+          try {
+            await db.collection("telegramLinks").doc(uid).delete();
+          } catch (_) {}
+        }
+      }
+    })
+  );
+  logger.info("telegram notify sent", {
+    type,
+    orderId,
+    success,
+    failure: targets.length - success,
+  });
+}
+
 async function notify(recipientUids, type, orderId, order, extra) {
+  // Telegram first-class alongside FCM: even with no FCM
+  // token, a linked Telegram chat still gets the alert.
+  await notifyTelegram(recipientUids, type, orderId, order, extra).catch(
+    (err) => logger.warn("telegram notify failed", {code: err && err.code})
+  );
   const targets = await tokensFor(recipientUids);
   if (targets.length === 0) {
     logger.info("notify: no deliverable tokens", {type, orderId});
@@ -152,7 +258,7 @@ async function notify(recipientUids, type, orderId, order, extra) {
 }
 
 exports.notifyNewOrder = onDocumentCreated(
-  "orders/{orderId}",
+  {document: "orders/{orderId}", secrets: [telegramBotToken]},
   async (event) => {
     const order = event.data && event.data.data();
     if (!order) return;
@@ -163,7 +269,10 @@ exports.notifyNewOrder = onDocumentCreated(
 );
 
 exports.notifyNewMessage = onDocumentCreated(
-  "chats/{orderId}/messages/{messageId}",
+  {
+    document: "chats/{orderId}/messages/{messageId}",
+    secrets: [telegramBotToken],
+  },
   async (event) => {
     const msg = event.data && event.data.data();
     if (!msg || msg.isSystem === true) return;
@@ -185,7 +294,7 @@ exports.notifyNewMessage = onDocumentCreated(
 );
 
 exports.notifyOrderStatus = onDocumentUpdated(
-  "orders/{orderId}",
+  {document: "orders/{orderId}", secrets: [telegramBotToken]},
   async (event) => {
     const before = event.data && event.data.before.data();
     const after = event.data && event.data.after.data();
@@ -200,5 +309,85 @@ exports.notifyOrderStatus = onDocumentUpdated(
     await notify(recipients, "status", event.params.orderId, after, {
       to: after.status,
     });
+  }
+);
+
+/// Telegram webhook: handles "/start <code>" from the
+/// Profile Connect Telegram link. Validates the secret_token
+/// header Telegram was configured with (setWebhook), checks
+/// the one-time code (unexpired, unused), saves the chat id
+/// under the code owner's uid, marks the code used, and
+/// replies in Telegram. Anything else gets a short bilingual
+/// pointer back to TrustPay Profile. Always answers 200 to
+/// Telegram for handled updates so it does not retry.
+exports.telegramWebhook = onRequest(
+  {secrets: [telegramBotToken, telegramWebhookSecret]},
+  async (req, res) => {
+    let expected = null;
+    try {
+      expected = telegramWebhookSecret.value();
+    } catch (_) {}
+    if (
+      !expected ||
+      req.get("x-telegram-bot-api-secret-token") !== expected
+    ) {
+      res.status(403).send("forbidden");
+      return;
+    }
+    const message = req.body && req.body.message;
+    const chatId = message && message.chat && message.chat.id;
+    if (!message || typeof chatId !== "number") {
+      res.status(200).send("ok");
+      return;
+    }
+    const reply = (text) =>
+      telegramApi("sendMessage", {chat_id: chatId, text});
+    const code = logic.parseStartCode(message.text);
+    if (!code) {
+      await reply(
+        "TrustPay ချိတ်ရန် App ရဲ့ Profile ထဲက Connect Telegram ကို " +
+          "နှိပ်ပါ။ / To connect, tap Connect Telegram in your " +
+          "TrustPay Profile."
+      );
+      res.status(200).send("ok");
+      return;
+    }
+    const codeRef = db.collection("telegramLinkCodes").doc(code);
+    const snap = await codeRef.get();
+    const status = logic.linkCodeStatus(
+      snap.exists ? snap.data() : null,
+      Date.now()
+    );
+    if (status !== "ok") {
+      await reply(
+        "ဒီ link က သက်တမ်းကုန်/သုံးပြီးသား ဖြစ်နေပါပြီ။ " +
+          "TrustPay Profile ကနေ အသစ် ပြန်ချိတ်ပါ။ / This link " +
+          "is expired or already used. Connect again from your " +
+          "TrustPay Profile."
+      );
+      res.status(200).send("ok");
+      return;
+    }
+    const uid = snap.get("uid");
+    const username =
+      message.from && typeof message.from.username === "string"
+        ? message.from.username
+        : null;
+    await db
+      .collection("telegramLinks")
+      .doc(uid)
+      .set({
+        chatId,
+        username,
+        linkedAt: admin.firestore.FieldValue.serverTimestamp(),
+      });
+    await codeRef.update({used: true});
+    logger.info("telegram linked", {uid});
+    await reply(
+      "TrustPay ချိတ်ဆက်ပြီးပါပြီ ✅ အော်ဒါ အကြောင်းကြားချက်တွေ " +
+        "ဒီမှာ ရောက်လာပါမယ်။ / TrustPay connected ✅ Order " +
+        "alerts will arrive here."
+    );
+    res.status(200).send("ok");
   }
 );

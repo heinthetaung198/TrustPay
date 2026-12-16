@@ -137,3 +137,80 @@ test("message is data-only: SW displays, headers only in webpush", () => {
   );
   assert.equal(logic.notificationTag("", ""), "trustpay-update");
 });
+
+test("telegram start code parsing", () => {
+  assert.equal(logic.parseStartCode("/start AbC123_-xYz9"), "AbC123_-xYz9");
+  assert.equal(
+    logic.parseStartCode("/start@trustpay_noti_bot AbC123_-xYz9"),
+    "AbC123_-xYz9"
+  );
+  assert.equal(logic.parseStartCode("/start"), null);
+  assert.equal(logic.parseStartCode("hello"), null);
+  assert.equal(logic.parseStartCode(null), null);
+});
+
+test("telegram link code expiry / used / missing", () => {
+  const now = 1_000_000;
+  assert.equal(
+    logic.linkCodeStatus({uid: "u1", used: false, expiresAt: now + 1000}, now),
+    "ok"
+  );
+  assert.equal(
+    logic.linkCodeStatus({uid: "u1", used: false, expiresAt: now - 1}, now),
+    "expired"
+  );
+  assert.equal(
+    logic.linkCodeStatus({uid: "u1", used: true, expiresAt: now + 1000}, now),
+    "used"
+  );
+  assert.equal(logic.linkCodeStatus(null, now), "missing");
+  assert.equal(
+    logic.linkCodeStatus(
+      {uid: "u1", used: false, expiresAt: {toMillis: () => now + 5}},
+      now
+    ),
+    "ok"
+  );
+});
+
+test("telegram targets map linked recipients only", () => {
+  assert.deepEqual(
+    logic.telegramTargets(["buyer1", "agent1", "admin1", "agent1"], {
+      agent1: 12345,
+      admin1: "67890",
+    }),
+    [
+      {uid: "agent1", chatId: 12345},
+      {uid: "admin1", chatId: 67890},
+    ]
+  );
+  assert.deepEqual(logic.telegramTargets(["buyer1"], {}), []);
+});
+
+test("telegram message format + escrow button, same snippet", () => {
+  const msg = logic.telegramMessageFor("new_message", "order42", order, {
+    senderName: "Gary",
+    text: "x".repeat(200),
+  });
+  assert.match(msg.text, /New message/);
+  assert.ok(msg.text.length < 160, "snippet truncated like FCM");
+  const button = msg.reply_markup.inline_keyboard[0][0];
+  assert.equal(
+    button.url,
+    "https://trustpay-ashen.vercel.app/#/escrow?orderId=order42"
+  );
+  const closed = logic.telegramMessageFor("status", "order42", order, {
+    to: "completed",
+  });
+  assert.match(closed.text, /Order completed/);
+});
+
+test("telegram blocked/dead chat removes link, others keep it", () => {
+  assert.equal(
+    logic.shouldRemoveTelegramLink(403, "Forbidden: bot was blocked"),
+    true
+  );
+  assert.equal(logic.shouldRemoveTelegramLink(400, "Bad Request: chat not found"), true);
+  assert.equal(logic.shouldRemoveTelegramLink(400, "message is too long"), false);
+  assert.equal(logic.shouldRemoveTelegramLink(500, "Internal"), false);
+});

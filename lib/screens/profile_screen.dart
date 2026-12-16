@@ -2,7 +2,9 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
 import '../l10n.dart';
+import '../open_url.dart';
 import '../services/auth_service.dart';
+import '../services/telegram_service.dart';
 import '../widgets.dart';
 import 'agent_apply_intro_screen.dart';
 import 'boost_screen.dart';
@@ -48,6 +50,8 @@ class ProfileScreen extends StatelessWidget {
       children: [
         _header(context, auth),
         if (auth != null && auth.isSignedIn) _statusCard(context, auth),
+        if (auth != null && auth.isSignedIn && auth.uid != null)
+          _telegramCard(context, auth.uid!),
         SectionTitle(l10n('profile')),
         _menu(context, auth),
         SectionTitle(l10n('orderHistory')),
@@ -227,6 +231,137 @@ class ProfileScreen extends StatelessWidget {
                     myanmar: l10n.my,
                     onLanguageChanged: onLanguageChanged),
               ),
+            ),
+          ),
+        );
+      },
+    );
+  }
+
+  /// Telegram notifications connect card. PWA push sound /
+  /// screen-off delivery is unreliable on some phones, so
+  /// alerts also go to Telegram (native app, rings reliably).
+  /// Not connected: Connect creates a one-time code and opens
+  /// the bot link; the user taps Start in Telegram and the
+  /// webhook links their chat. Connected: shows the state
+  /// with a Disconnect button. Failures are shown, not
+  /// swallowed.
+  Widget _telegramCard(BuildContext context, String uid) {
+    final telegram = context.watch<TelegramService?>();
+    if (telegram == null) return const SizedBox.shrink();
+    return StreamBuilder<TelegramLink?>(
+      stream: telegram.watchLink(uid),
+      builder: (context, snapshot) {
+        final link = snapshot.data;
+        final connected = link != null;
+        return Card(
+          key: const ValueKey('telegramCard'),
+          margin: const EdgeInsets.fromLTRB(16, 12, 16, 0),
+          elevation: 0,
+          color: TpColors.card,
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(12),
+            side: const BorderSide(color: TpColors.border),
+          ),
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    Icon(Icons.send,
+                        size: 20,
+                        color:
+                            connected ? TpColors.green : TpColors.blue),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: Text(
+                        connected
+                            ? l10n('telegramConnected')
+                            : l10n('telegramTitle'),
+                        style: const TextStyle(
+                            fontSize: 13.5,
+                            fontWeight: FontWeight.w700,
+                            height: kMyLineHeight),
+                      ),
+                    ),
+                    if (connected && link.username != null)
+                      Text('@${link.username}',
+                          style: const TextStyle(
+                              fontSize: 12.5,
+                              color: TpColors.muted,
+                              height: kMyLineHeight)),
+                  ],
+                ),
+                const SizedBox(height: 6),
+                Text(
+                  snapshot.hasError
+                      ? l10n('somethingWentWrong')
+                      : l10n('telegramSub'),
+                  style: const TextStyle(
+                      fontSize: 12.5,
+                      color: TpColors.muted,
+                      height: kMyLineHeight),
+                ),
+                const SizedBox(height: 10),
+                SizedBox(
+                  width: double.infinity,
+                  height: 40,
+                  child: connected
+                      ? OutlinedButton(
+                          key: const ValueKey('telegramDisconnectButton'),
+                          onPressed: () async {
+                            try {
+                              await telegram.disconnect(uid);
+                            } catch (_) {
+                              if (context.mounted) {
+                                ScaffoldMessenger.of(context).showSnackBar(
+                                  SnackBar(
+                                      content: Text(
+                                          l10n('somethingWentWrong'))),
+                                );
+                              }
+                            }
+                          },
+                          child: Text(l10n('telegramDisconnect'),
+                              style: const TextStyle(
+                                  fontSize: 13.5,
+                                  fontWeight: FontWeight.w700,
+                                  height: kMyLineHeight)),
+                        )
+                      : FilledButton(
+                          key: const ValueKey('telegramConnectButton'),
+                          onPressed: () async {
+                            try {
+                              final code =
+                                  await telegram.createLinkCode(uid);
+                              openExternalUrl(telegram.connectUrl(code));
+                              if (context.mounted) {
+                                ScaffoldMessenger.of(context).showSnackBar(
+                                  SnackBar(
+                                      content:
+                                          Text(l10n('telegramOpenHint'))),
+                                );
+                              }
+                            } catch (_) {
+                              if (context.mounted) {
+                                ScaffoldMessenger.of(context).showSnackBar(
+                                  SnackBar(
+                                      content: Text(
+                                          l10n('somethingWentWrong'))),
+                                );
+                              }
+                            }
+                          },
+                          child: Text(l10n('telegramConnect'),
+                              style: const TextStyle(
+                                  fontSize: 13.5,
+                                  fontWeight: FontWeight.w700,
+                                  height: kMyLineHeight)),
+                        ),
+                ),
+              ],
             ),
           ),
         );

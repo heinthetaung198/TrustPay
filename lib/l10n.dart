@@ -317,6 +317,19 @@ const Map<String, (String, String)> _strings = {
     'ပြီးစီး၊ ပယ်ဖျက်၊ ပြန်အမ်းသော အော်ဒါများ ဒီမှာ ပေါ်လာပါမယ်'
   ),
   'memberSince': ('Member since Dec 2026', 'Dec 2026 ကတည်းက အဖွဲ့ဝင်'),
+  // Telegram notifications (Profile connect card)
+  'telegramTitle': ('Telegram notifications', 'Telegram အကြောင်းကြားချက်'),
+  'telegramSub': (
+    'Get order alerts in Telegram — sound works even with the screen off.',
+    'အော်ဒါ အကြောင်းကြားချက်ကို Telegram မှာ ရယူပါ — screen ပိတ်ထားလည်း အသံထွက်ပါတယ်။'
+  ),
+  'telegramConnect': ('Connect Telegram', 'Telegram ချိတ်ရန်'),
+  'telegramConnected': ('Telegram connected', 'Telegram ချိတ်ပြီးပါပြီ'),
+  'telegramDisconnect': ('Disconnect', 'ဖြုတ်ရန်'),
+  'telegramOpenHint': (
+    'Telegram opened — tap Start there to finish connecting.',
+    'Telegram ပွင့်လာပါပြီ — ချိတ်ဆက်မှု ပြီးအောင် Start ကို နှိပ်ပါ။'
+  ),
   'noOrders': ('No orders yet', 'အော်ဒါ မရှိသေးပါ'),
   'noOrdersSub': ('Your orders will appear here',
       'သင့်အော်ဒါများ ဒီမှာ ပေါ်လာပါမယ်'),
