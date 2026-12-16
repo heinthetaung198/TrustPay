@@ -147,6 +147,26 @@ void main() {
     expect(tabIndexForNotificationUrl('/#/unknown'), isNull);
   });
 
+  testWidgets('data-only foreground message banners and chimes',
+      (tester) async {
+    var plays = 0;
+    final fcm = await pumpApp(tester, soundPlayer: () => plays++);
+    // Real sender shape since 2026-12-16: no notification
+    // payload, title/body/url in data only.
+    fcm.lastMessage.value = const RemoteMessage(data: {
+      'title': 'TrustPay — စာအသစ် / New message',
+      'body': 'heinlay lay06: Test noti sound',
+      'url': '/#/escrow?orderId=order42',
+      'orderId': 'order42',
+      'type': 'new_message',
+      'tag': 'trustpay-new_message-order42',
+    });
+    await tester.pump();
+    expect(find.byType(ForegroundNotificationBanner), findsOneWidget);
+    expect(find.text('heinlay lay06: Test noti sound'), findsOneWidget);
+    expect(plays, 1);
+  });
+
   testWidgets('foreground message plays the chime once; empty does not',
       (tester) async {
     var plays = 0;

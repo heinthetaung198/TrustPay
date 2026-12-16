@@ -46,20 +46,20 @@ firebase.initializeApp({
 
 const messaging = firebase.messaging();
 
-// Background message (app closed / in background):
-// show a notification from the payload. Senders should put
-// notification.title / notification.body in the message, and may add
-// data.url (e.g. "/#/escrow") to deep-link the tap target.
+// Background message (app closed / in background): the
+// Cloud Functions sender sends DATA-ONLY messages (title,
+// body, url, tag all in data) and this worker is the single
+// display path. (2026-12-16: notification-payload messages
+// relying on SDK auto-display logged FCM success but showed
+// nothing on Gary's phone, while a manual console test
+// arrived — hence data-only + showNotification here, with
+// vibrate/silent:false/renotify so it rings with the phone
+// default sound and buzzes. Web push cannot play a custom
+// sound file.)
 messaging.onBackgroundMessage((payload) => {
-  // Messages WITH a notification payload (everything the
-  // Cloud Functions sender sends) are displayed automatically
-  // by the FCM SDK, using the webpush.notification options
-  // from the sender — vibrate pattern, silent:false, tag,
-  // renotify — so the phone rings with its default sound and
-  // buzzes. Showing another notification here would duplicate
-  // every alert, so only data-only messages are shown below.
-  // (Web push cannot play a custom sound file; the sound is
-  // the phone/browser default for this site/app.)
+  // A notification payload (e.g. manual Firebase console
+  // test) is auto-displayed by the SDK; showing it again
+  // here would duplicate it.
   if (payload.notification) return;
   const data = payload.data || {};
   const title = data.title || 'TrustPay';
@@ -68,9 +68,9 @@ messaging.onBackgroundMessage((payload) => {
     // Icon verified present at web/icons/Icon-192.png (2026-12-06).
     icon: '/icons/Icon-192.png',
     badge: '/icons/Icon-192.png',
-    // Mirror the sender's alert options: buzz twice, never
-    // silent, and re-alert when a same-tag notification is
-    // replaced by a newer message for the same order.
+    // Buzz twice, never silent, and re-alert when a
+    // same-tag notification is replaced by a newer message
+    // for the same order.
     vibrate: [200, 100, 200],
     silent: false,
     renotify: true,

@@ -95,7 +95,6 @@ test("notification text is bilingual and carries the summary", () => {
 test("deep link matches existing client handling", () => {
   assert.equal(logic.deepLink("abc123"), "/#/escrow?orderId=abc123");
   assert.equal(logic.deepLink(""), "/#/escrow");
-  assert.match(logic.webPushLink("abc123"), /^https:\/\/trustpay-ashen\.vercel\.app\/#\/escrow/);
 });
 
 test("only long real tokens are deliverable; dead-token codes prune", () => {
@@ -109,18 +108,28 @@ test("only long real tokens are deliverable; dead-token codes prune", () => {
   assert.equal(logic.shouldPrune("messaging/internal-error"), false);
 });
 
-test("webpush config rings: urgency, vibrate, renotify, not silent", () => {
-  const note = logic.notificationFor("new_message", order, {text: "hi"});
-  const cfg = logic.webPushConfig("new_message", "order42", note);
-  assert.equal(cfg.headers.Urgency, "high");
-  assert.equal(cfg.headers.TTL, "86400");
-  assert.equal(cfg.notification.title, note.title);
-  assert.equal(cfg.notification.body, note.body);
-  assert.equal(cfg.notification.silent, false);
-  assert.equal(cfg.notification.renotify, true);
-  assert.deepEqual(cfg.notification.vibrate, [200, 100, 200]);
-  assert.equal(cfg.notification.tag, "trustpay-new_message-order42");
-  assert.match(cfg.fcmOptions.link, /orderId=order42/);
+test("message is data-only: SW displays, headers only in webpush", () => {
+  const msg = logic.messageFor("new_message", "order42", order, {text: "hi"});
+  // No auto-display payload anywhere: the service worker's
+  // showNotification is the single display path (2026-12-16
+  // real notifications logged FCM success but showed nothing
+  // when relying on SDK auto-display).
+  assert.equal("notification" in msg, false);
+  assert.equal("notification" in msg.webpush, false);
+  assert.equal("fcmOptions" in msg.webpush, false);
+  assert.deepEqual(msg.webpush, {
+    headers: {Urgency: "high", TTL: "86400"},
+  });
+  // Title/body/url/tag travel in data, every value a string.
+  assert.match(msg.data.title, /New message/);
+  assert.match(msg.data.body, /hi/);
+  assert.equal(msg.data.url, "/#/escrow?orderId=order42");
+  assert.equal(msg.data.orderId, "order42");
+  assert.equal(msg.data.type, "new_message");
+  assert.equal(msg.data.tag, "trustpay-new_message-order42");
+  for (const v of Object.values(msg.data)) {
+    assert.equal(typeof v, "string");
+  }
   // Tag is per order+type, sanitised, with a safe fallback.
   assert.equal(
     logic.notificationTag("status", "a/b c"),

@@ -10,8 +10,6 @@
 
 "use strict";
 
-const APP_ORIGIN = "https://trustpay-ashen.vercel.app";
-
 function uniqUids(uids) {
   const seen = new Set();
   const out = [];
@@ -144,7 +142,7 @@ function notificationFor(type, order, extra) {
 /// sound is the phone/browser default for the site/app — so
 /// we maximise the chance it rings: silent:false, a vibrate
 /// pattern, renotify on tag replacement, and Urgency: high
-/// delivery (see webPushConfig). Whether sound actually
+/// delivery (Urgency: high header). Whether sound actually
 /// plays still depends on the phone's notification settings.
 const VIBRATE_PATTERN = [200, 100, 200];
 
@@ -160,26 +158,32 @@ function notificationTag(type, orderId) {
   return id ? `trustpay-${t}-${id}` : `trustpay-${t}`;
 }
 
-/// Full FCM webpush config for one notification. Field names
-/// verified against the Admin SDK WebpushNotification schema
-/// (title/body/icon/badge/tag/renotify/silent/vibrate are
-/// all valid); Urgency/TTL are web-push protocol headers.
-/// TTL 24h: an order/chat alert is still worth delivering
-/// after the phone comes back online, but not forever.
-function webPushConfig(type, orderId, note) {
+/// DATA-ONLY FCM message (2026-12-16 fix). Evidence: a manual
+/// console notification arrived on Gary's phone, but the real
+/// function message (top-level notification + webpush.notification
+/// with vibrate/tag/renotify/silent, SW returning early to rely
+/// on SDK auto-display) logged success=2 yet showed nothing.
+/// So the sender no longer asks the SDK to auto-display: no
+/// top-level notification, no webpush.notification, no
+/// fcmOptions link. Title/body travel in data (all strings,
+/// as FCM requires) and the service worker is the single
+/// display path — showNotification with vibrate, silent:false,
+/// renotify, tag, icon/badge. Foreground reads data title/body
+/// for the banner + chime. Only delivery headers remain here:
+/// Urgency high, TTL 24h (still worth delivering after the
+/// phone comes back online, but not forever).
+function messageFor(type, orderId, order, extra) {
+  const note = notificationFor(type, order, extra);
   return {
-    headers: {Urgency: "high", TTL: "86400"},
-    notification: {
-      title: note.title,
-      body: note.body,
-      icon: "/icons/Icon-192.png",
-      badge: "/icons/Icon-192.png",
+    data: {
+      title: String(note.title),
+      body: String(note.body),
+      url: deepLink(orderId),
+      orderId: String(orderId || ""),
+      type: String(type || ""),
       tag: notificationTag(type, orderId),
-      renotify: true,
-      silent: false,
-      vibrate: [...VIBRATE_PATTERN],
     },
-    fcmOptions: {link: webPushLink(orderId)},
+    webpush: {headers: {Urgency: "high", TTL: "86400"}},
   };
 }
 
@@ -191,9 +195,6 @@ function deepLink(orderId) {
   return id ? `/#/escrow?orderId=${encodeURIComponent(id)}` : "/#/escrow";
 }
 
-function webPushLink(orderId) {
-  return APP_ORIGIN + deepLink(orderId);
-}
 
 /// Real FCM registration tokens are long; the old 22-char
 /// Firebase Installation IDs stored by an earlier bug are not
@@ -213,7 +214,6 @@ function shouldPrune(errorCode) {
 }
 
 module.exports = {
-  APP_ORIGIN,
   uniqUids,
   participants,
   newOrderRecipients,
@@ -223,9 +223,8 @@ module.exports = {
   notificationFor,
   VIBRATE_PATTERN,
   notificationTag,
-  webPushConfig,
+  messageFor,
   deepLink,
-  webPushLink,
   isDeliverableToken,
   shouldPrune,
 };

@@ -125,22 +125,14 @@ async function notify(recipientUids, type, orderId, order, extra) {
     logger.info("notify: no deliverable tokens", {type, orderId});
     return;
   }
-  const note = logic.notificationFor(type, order, extra);
+  // DATA-ONLY payload: the service worker displays it
+  // (vibrate/silent:false/renotify/tag/icon there); relying
+  // on SDK auto-display of a notification payload showed
+  // nothing on Gary's phone despite FCM success. See
+  // logic.messageFor.
   const message = {
     tokens: targets.map((t) => t.token),
-    notification: {title: note.title, body: note.body},
-    data: {
-      url: logic.deepLink(orderId),
-      orderId: String(orderId || ""),
-      type,
-      // Tag travels in data too so the service worker can
-      // reuse it for data-only messages.
-      tag: logic.notificationTag(type, orderId),
-    },
-    // Urgency high + vibrate + renotify + silent:false so
-    // the phone rings/buzzes (default sound; web push has
-    // no custom-sound option). See logic.webPushConfig.
-    webpush: logic.webPushConfig(type, orderId, note),
+    ...logic.messageFor(type, orderId, order, extra),
   };
   const result = await admin.messaging().sendEachForMulticast(message);
   logger.info("notify sent", {
