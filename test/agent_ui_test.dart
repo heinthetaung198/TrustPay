@@ -928,7 +928,7 @@ void main() {
       expect(find.byType(BackButton), findsOneWidget);
     });
 
-    testWidgets('admin All Orders row tap opens escrow chat',
+    testWidgets('admin Open Orders row tap opens escrow chat',
         (tester) async {
       final orders = FakeOrdersService()..allOrders = [testOrder()];
       await _pump(
@@ -944,7 +944,7 @@ void main() {
               apps: FakeApplicationsService(),
               listings: FakeListingsStore(),
               orders: orders));
-      expect(find.text(_l10n('allOrders')), findsOneWidget);
+      expect(find.text(_l10n('openOrders')), findsOneWidget);
       final row = find.byKey(const ValueKey('adminOrder_o1'));
       await tester.ensureVisible(row);
       await tester.pumpAndSettle();

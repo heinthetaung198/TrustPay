@@ -304,6 +304,18 @@ const Map<String, (String, String)> _strings = {
   'settings': ('Settings', 'ဆက်တင်များ'),
   'help': ('Help & Support', 'အကူအညီ'),
   'orderHistory': ('Order History', 'အော်ဒါမှတ်တမ်း'),
+  'history': ('History', 'မှတ်တမ်း'),
+  'openOrders': ('Open Orders', 'ဖွင့်ထားသော အော်ဒါများ'),
+  'noOpenOrders': ('No open orders', 'ဖွင့်ထားသော အော်ဒါ မရှိပါ'),
+  'noOpenOrdersSub': (
+    'Closed orders are in History, top right',
+    'ပိတ်ထားသော အော်ဒါများကို အပေါ်ညာဘက် မှတ်တမ်းမှာ ကြည့်ပါ'
+  ),
+  'noHistoryOrders': ('No closed orders yet', 'ပိတ်ထားသော အော်ဒါ မရှိသေးပါ'),
+  'noHistoryOrdersSub': (
+    'Completed, cancelled and refunded orders will appear here',
+    'ပြီးစီး၊ ပယ်ဖျက်၊ ပြန်အမ်းသော အော်ဒါများ ဒီမှာ ပေါ်လာပါမယ်'
+  ),
   'memberSince': ('Member since Dec 2026', 'Dec 2026 ကတည်းက အဖွဲ့ဝင်'),
   'noOrders': ('No orders yet', 'အော်ဒါ မရှိသေးပါ'),
   'noOrdersSub': ('Your orders will appear here',

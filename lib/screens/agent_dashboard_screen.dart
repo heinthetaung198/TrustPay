@@ -339,7 +339,8 @@ class _AgentDashboardScreenState extends State<AgentDashboardScreen> {
                   padding: EdgeInsets.all(16),
                   child: CircularProgressIndicator()));
         }
-        final orders = snapshot.data ?? const <Order>[];
+        // Closed orders live in Orders tab > History, not here.
+        final orders = openOrders(snapshot.data ?? const <Order>[]);
         if (orders.isEmpty) {
           return _centered(Text(l10n('noIncomingOrders'),
               style: const TextStyle(

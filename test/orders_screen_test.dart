@@ -77,7 +77,10 @@ class _FailingChat extends ChatService {
   }
 }
 
-Order _order(String id, {DateTime? createdAt, String agentId = 'agent-1'}) =>
+Order _order(String id,
+        {DateTime? createdAt,
+        String agentId = 'agent-1',
+        String status = 'pending_payment'}) =>
     Order(
       listing: Listing(
         id: 'l-$id',
@@ -96,6 +99,7 @@ Order _order(String id, {DateTime? createdAt, String agentId = 'agent-1'}) =>
       id: id,
       buyerId: 'buyer-1',
       agentId: agentId,
+      status: status,
       createdAt: createdAt,
     );
 
@@ -146,6 +150,9 @@ Future<void> _pump(WidgetTester tester, Widget widget) async {
 
 OrdersScreen _screen() => OrdersScreen(
     l10n: _l10n, myanmar: false, onLanguageChanged: (_) {});
+
+OrdersScreen _screenMy() => OrdersScreen(
+    l10n: const L10n(true), myanmar: true, onLanguageChanged: (_) {});
 
 void main() {
   setUpAll(() async {
@@ -222,9 +229,115 @@ void main() {
     expect(find.text(_l10n('chatEscrow')), findsOneWidget);
   });
 
-  testWidgets('empty list shows the no-orders state', (tester) async {
+  testWidgets('empty list shows the no-open-orders state', (tester) async {
     await _pump(tester, _wrap(_screen(), auth: _FakeAuth(), orders: _FakeOrders()));
-    expect(find.text(_l10n('noOrders')), findsOneWidget);
+    expect(find.text(_l10n('noOpenOrders')), findsOneWidget);
+    expect(find.byKey(const ValueKey('ordersHistoryButton')),
+        findsOneWidget);
+  });
+
+  test('open/history filtering by status', () {
+    final orders = [
+      _order('p', status: 'pending_payment'),
+      _order('paid', status: 'paid'),
+      _order('conf', status: 'confirmed'),
+      _order('sent', status: 'agent_sent'),
+      _order('disp', status: 'disputed'),
+      _order('done', status: 'completed'),
+      _order('canc', status: 'cancelled'),
+      _order('ref', status: 'refunded'),
+      _order('odd', status: 'something_new'),
+    ];
+    expect(openOrders(orders).map((o) => o.id),
+        ['p', 'paid', 'conf', 'sent', 'disp', 'odd']);
+    expect(historyOrders(orders).map((o) => o.id),
+        ['done', 'canc', 'ref']);
+  });
+
+  testWidgets('closed orders hidden from main list, shown in History',
+      (tester) async {
+    final orders = _FakeOrders()
+      ..buyer = [
+        _order('open1'),
+        _order('done1', status: 'completed'),
+        _order('canc1', status: 'cancelled'),
+        _order('ref1', status: 'refunded'),
+      ];
+    await _pump(tester, _wrap(_screen(), auth: _FakeAuth(), orders: orders));
+    expect(find.byKey(const ValueKey('orderRow_open1')), findsOneWidget);
+    expect(find.byKey(const ValueKey('orderRow_done1')), findsNothing);
+    expect(find.byKey(const ValueKey('orderRow_canc1')), findsNothing);
+    expect(find.byKey(const ValueKey('orderRow_ref1')), findsNothing);
+
+    await tester.tap(find.byKey(const ValueKey('ordersHistoryButton')));
+    await tester.pumpAndSettle();
+    expect(find.text(_l10n('orderHistory')), findsOneWidget);
+    expect(find.byKey(const ValueKey('orderRow_open1')), findsNothing);
+    expect(find.byKey(const ValueKey('orderRow_done1')), findsOneWidget);
+    expect(find.byKey(const ValueKey('orderRow_canc1')), findsOneWidget);
+    expect(find.byKey(const ValueKey('orderRow_ref1')), findsOneWidget);
+    expect(find.text(_l10n('statusCompleted')), findsOneWidget);
+    expect(find.byType(BackButton), findsOneWidget);
+
+    // Tapping a closed order opens its locked escrow chat.
+    await tester.tap(find.byKey(const ValueKey('orderRow_done1')));
+    await tester.pumpAndSettle();
+    expect(find.text(_l10n('chatClosed')), findsOneWidget);
+  });
+
+  testWidgets('only closed orders: open empty state, History has them',
+      (tester) async {
+    final orders = _FakeOrders()
+      ..buyer = [_order('done1', status: 'completed')];
+    await _pump(tester, _wrap(_screen(), auth: _FakeAuth(), orders: orders));
+    expect(find.text(_l10n('noOpenOrders')), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('ordersHistoryButton')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('orderRow_done1')), findsOneWidget);
+  });
+
+  testWidgets('no closed orders: History empty state', (tester) async {
+    final orders = _FakeOrders()..buyer = [_order('open1')];
+    await _pump(tester, _wrap(_screen(), auth: _FakeAuth(), orders: orders));
+    await tester.tap(find.byKey(const ValueKey('ordersHistoryButton')));
+    await tester.pumpAndSettle();
+    expect(find.text(_l10n('noHistoryOrders')), findsOneWidget);
+  });
+
+  testWidgets('admin/agent closed orders scoped the same in History',
+      (tester) async {
+    final adminOrders = _FakeOrders()
+      ..all = [_order('aOpen'), _order('aDone', status: 'completed')];
+    await _pump(
+        tester,
+        _wrap(_screen(),
+            auth: _FakeAuth(role: 'admin', admin: true),
+            orders: adminOrders));
+    expect(find.byKey(const ValueKey('orderRow_aDone')), findsNothing);
+    await tester.tap(find.byKey(const ValueKey('ordersHistoryButton')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('orderRow_aDone')), findsOneWidget);
+    expect(find.byKey(const ValueKey('orderRow_aOpen')), findsNothing);
+  });
+
+  testWidgets('Myanmar at 390px: orders + history, no overflow',
+      (tester) async {
+    final orders = _FakeOrders()
+      ..buyer = [
+        _order('open1'),
+        _order('done1', status: 'completed'),
+      ];
+    await _pump(
+        tester, _wrap(_screenMy(), auth: _FakeAuth(), orders: orders));
+    expect(tester.takeException(), isNull);
+    await expectLater(find.byType(Scaffold).first,
+        matchesGoldenFile('goldens/orders_history_icon_my_390.png'));
+    await tester.tap(find.byKey(const ValueKey('ordersHistoryButton')));
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull);
+    expect(find.text(const L10n(true)('orderHistory')), findsOneWidget);
+    await expectLater(find.byType(OrderHistoryScreen),
+        matchesGoldenFile('goldens/order_history_my_390.png'));
   });
 
   testWidgets('stream error surfaces, not a silent empty list',
@@ -232,7 +345,7 @@ void main() {
     final orders = _FakeOrders()..error = Exception('permission-denied');
     await _pump(tester, _wrap(_screen(), auth: _FakeAuth(), orders: orders));
     expect(find.byKey(const ValueKey('ordersLoadError')), findsOneWidget);
-    expect(find.text(_l10n('noOrders')), findsNothing);
+    expect(find.text(_l10n('noOpenOrders')), findsNothing);
   });
 
   testWidgets(

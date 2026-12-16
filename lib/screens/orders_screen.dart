@@ -7,6 +7,7 @@ import '../data.dart';
 import '../l10n.dart';
 import '../services/auth_service.dart';
 import '../services/orders_service.dart';
+import '../tp_app_bar.dart';
 import '../widgets.dart';
 import 'escrow_screen.dart';
 
@@ -20,6 +21,11 @@ import 'escrow_screen.dart';
 /// - user / agent-pending: their own orders as buyer.
 /// - signed out: a sign-in prompt, never a crash or a silent
 ///   empty list.
+///
+/// The main list shows OPEN orders only (Gary 2026-12-16:
+/// closed orders must not clutter the Orders tab). Closed/final
+/// orders (completed / cancelled / refunded) live behind the
+/// history icon in the header, same role scoping, newest first.
 ///
 /// Tapping an order pushes its escrow chat (PushedEscrowScreen:
 /// shared TpAppBar + blue back arrow). Stream errors surface as
@@ -61,86 +67,28 @@ class OrdersScreen extends StatelessWidget {
       builder: (context, roleSnapshot) {
         final role = roleSnapshot.data ?? auth.currentRole;
         final uid = auth.uid ?? '';
-        final Stream<List<Order>> stream;
-        if (auth.isAdmin || role == 'admin') {
-          stream = ordersService.watchAllOrders();
-        } else if (role == 'agent') {
-          stream = mergeOrderStreams(
-            ordersService.watchOrdersForAgent(uid),
-            ordersService.watchOrdersForBuyer(uid),
-          );
-        } else {
-          stream = ordersService.watchOrdersForBuyer(uid);
+        // Factory, not one stream: the History screen needs its
+        // own subscription (the merged agent stream is
+        // single-subscription), with identical role scoping.
+        Stream<List<Order>> streamFactory() {
+          if (auth.isAdmin || role == 'admin') {
+            return ordersService.watchAllOrders();
+          } else if (role == 'agent') {
+            return mergeOrderStreams(
+              ordersService.watchOrdersForAgent(uid),
+              ordersService.watchOrdersForBuyer(uid),
+            );
+          } else {
+            return ordersService.watchOrdersForBuyer(uid);
+          }
         }
-        return _orderList(stream);
-      },
-    );
-  }
 
-  Widget _orderList(Stream<List<Order>> stream) {
-    return StreamBuilder<List<Order>>(
-      stream: stream,
-      builder: (context, snapshot) {
-        if (snapshot.hasError) {
-          return _centered(Text(l10n('somethingWentWrong'),
-              key: const ValueKey('ordersLoadError'),
-              textAlign: TextAlign.center,
-              style: const TextStyle(
-                  fontSize: 13,
-                  color: TpColors.muted,
-                  height: kMyLineHeight)));
-        }
-        if (snapshot.connectionState == ConnectionState.waiting &&
-            !snapshot.hasData) {
-          return const Center(child: CircularProgressIndicator());
-        }
-        final orders = snapshot.data ?? const <Order>[];
-        return ListView(
-          padding: const EdgeInsets.fromLTRB(16, 12, 16, 24),
-          children: [
-            Text(l10n('orders'),
-                style: const TextStyle(
-                    fontSize: 16,
-                    fontWeight: FontWeight.w800,
-                    height: kMyLineHeight)),
-            const SizedBox(height: 12),
-            if (orders.isEmpty)
-              _centered(Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Text(l10n('noOrders'),
-                      style: const TextStyle(
-                          fontSize: 14,
-                          fontWeight: FontWeight.w700,
-                          height: kMyLineHeight)),
-                  const SizedBox(height: 4),
-                  Text(l10n('noOrdersSub'),
-                      textAlign: TextAlign.center,
-                      style: const TextStyle(
-                          fontSize: 12.5,
-                          color: TpColors.muted,
-                          height: kMyLineHeight)),
-                ],
-              ))
-            else
-              ...orders.map((order) => OrderRow(
-                    key: ValueKey('orderRow_${order.id}'),
-                    l10n: l10n,
-                    order: order,
-                    detail: '${l10n('agent')}: ${order.agentName}',
-                    onTap: () => Navigator.of(context).push(
-                      MaterialPageRoute(
-                        builder: (_) => PushedEscrowScreen(
-                          l10n: l10n,
-                          order: order,
-                          orderId: order.id.isEmpty ? null : order.id,
-                          myanmar: myanmar,
-                          onLanguageChanged: onLanguageChanged,
-                        ),
-                      ),
-                    ),
-                  )),
-          ],
+        return _OrdersListView(
+          l10n: l10n,
+          myanmar: myanmar,
+          onLanguageChanged: onLanguageChanged,
+          streamFactory: streamFactory,
+          history: false,
         );
       },
     );
@@ -191,6 +139,212 @@ class OrdersScreen extends StatelessWidget {
   Widget _centered(Widget child) {
     return Center(
       child: Padding(padding: const EdgeInsets.all(24), child: child),
+    );
+  }
+}
+
+/// Final/closed statuses: the trade is over, chat is locked.
+/// These are shown only in History, never in the main list.
+const Set<String> finalOrderStatuses = {
+  'completed',
+  'cancelled',
+  'refunded',
+};
+
+bool isFinalOrder(Order order) =>
+    finalOrderStatuses.contains(order.status);
+
+/// Open = not final (pending_payment / paid / confirmed /
+/// agent_sent / disputed). An unknown status counts as open so
+/// it stays visible in the working list instead of vanishing
+/// into History.
+List<Order> openOrders(List<Order> orders) =>
+    orders.where((o) => !isFinalOrder(o)).toList();
+
+/// Closed orders for History, preserving the stream's
+/// newest-first order.
+List<Order> historyOrders(List<Order> orders) =>
+    orders.where(isFinalOrder).toList();
+
+/// Shared list body for the Orders tab (open orders + history
+/// icon) and the pushed History screen (closed orders only).
+/// Same role-scoped [streamFactory] feeds both; only the
+/// status filter differs.
+class _OrdersListView extends StatefulWidget {
+  final L10n l10n;
+  final bool myanmar;
+  final ValueChanged<bool> onLanguageChanged;
+  final Stream<List<Order>> Function() streamFactory;
+  final bool history;
+  const _OrdersListView({
+    required this.l10n,
+    required this.myanmar,
+    required this.onLanguageChanged,
+    required this.streamFactory,
+    required this.history,
+  });
+
+  @override
+  State<_OrdersListView> createState() => _OrdersListViewState();
+}
+
+class _OrdersListViewState extends State<_OrdersListView> {
+  late final Stream<List<Order>> _stream = widget.streamFactory();
+
+  L10n get l10n => widget.l10n;
+
+  @override
+  Widget build(BuildContext context) {
+    return StreamBuilder<List<Order>>(
+      stream: _stream,
+      builder: (context, snapshot) {
+        if (snapshot.hasError) {
+          return _centered(Text(l10n('somethingWentWrong'),
+              key: ValueKey(
+                  widget.history ? 'historyLoadError' : 'ordersLoadError'),
+              textAlign: TextAlign.center,
+              style: const TextStyle(
+                  fontSize: 13,
+                  color: TpColors.muted,
+                  height: kMyLineHeight)));
+        }
+        if (snapshot.connectionState == ConnectionState.waiting &&
+            !snapshot.hasData) {
+          return const Center(child: CircularProgressIndicator());
+        }
+        final all = snapshot.data ?? const <Order>[];
+        final orders =
+            widget.history ? historyOrders(all) : openOrders(all);
+        return ListView(
+          padding: const EdgeInsets.fromLTRB(16, 12, 16, 24),
+          children: [
+            Row(
+              children: [
+                Expanded(
+                  child: Text(
+                      l10n(widget.history ? 'orderHistory' : 'orders'),
+                      style: const TextStyle(
+                          fontSize: 16,
+                          fontWeight: FontWeight.w800,
+                          height: kMyLineHeight)),
+                ),
+                if (!widget.history)
+                  IconButton(
+                    key: const ValueKey('ordersHistoryButton'),
+                    tooltip: l10n('history'),
+                    icon: const Icon(Icons.history,
+                        size: 22, color: TpColors.blue),
+                    style: IconButton.styleFrom(
+                      backgroundColor: TpColors.blueLight,
+                      minimumSize: const Size(40, 40),
+                      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                    ),
+                    onPressed: () => Navigator.of(context).push(
+                      MaterialPageRoute(
+                        builder: (_) => OrderHistoryScreen(
+                          l10n: l10n,
+                          myanmar: widget.myanmar,
+                          onLanguageChanged: widget.onLanguageChanged,
+                          streamFactory: widget.streamFactory,
+                        ),
+                      ),
+                    ),
+                  ),
+              ],
+            ),
+            const SizedBox(height: 12),
+            if (orders.isEmpty)
+              _centered(Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Text(
+                      l10n(widget.history
+                          ? 'noHistoryOrders'
+                          : 'noOpenOrders'),
+                      textAlign: TextAlign.center,
+                      style: const TextStyle(
+                          fontSize: 14,
+                          fontWeight: FontWeight.w700,
+                          height: kMyLineHeight)),
+                  const SizedBox(height: 4),
+                  Text(
+                      l10n(widget.history
+                          ? 'noHistoryOrdersSub'
+                          : 'noOpenOrdersSub'),
+                      textAlign: TextAlign.center,
+                      style: const TextStyle(
+                          fontSize: 12.5,
+                          color: TpColors.muted,
+                          height: kMyLineHeight)),
+                ],
+              ))
+            else
+              ...orders.map((order) => OrderRow(
+                    key: ValueKey('orderRow_${order.id}'),
+                    l10n: l10n,
+                    order: order,
+                    detail: '${l10n('agent')}: ${order.agentName}',
+                    onTap: () => Navigator.of(context).push(
+                      MaterialPageRoute(
+                        builder: (_) => PushedEscrowScreen(
+                          l10n: l10n,
+                          order: order,
+                          orderId: order.id.isEmpty ? null : order.id,
+                          myanmar: widget.myanmar,
+                          onLanguageChanged: widget.onLanguageChanged,
+                        ),
+                      ),
+                    ),
+                  )),
+          ],
+        );
+      },
+    );
+  }
+
+  Widget _centered(Widget child) {
+    return Center(
+      child: Padding(padding: const EdgeInsets.all(24), child: child),
+    );
+  }
+}
+
+/// History: closed/final orders only, same role scoping as the
+/// Orders tab. Tapping a row opens its (locked) escrow chat.
+/// Shared TpAppBar gives the consistent blue back arrow.
+class OrderHistoryScreen extends StatelessWidget {
+  final L10n l10n;
+  final bool myanmar;
+  final ValueChanged<bool> onLanguageChanged;
+  final Stream<List<Order>> Function() streamFactory;
+  const OrderHistoryScreen({
+    required this.l10n,
+    required this.myanmar,
+    required this.onLanguageChanged,
+    required this.streamFactory,
+    super.key,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      appBar: TpAppBar(
+        l10n: l10n,
+        myanmar: myanmar,
+        onLanguageChanged: onLanguageChanged,
+      ),
+      body: Center(
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 640),
+          child: _OrdersListView(
+            l10n: l10n,
+            myanmar: myanmar,
+            onLanguageChanged: onLanguageChanged,
+            streamFactory: streamFactory,
+            history: true,
+          ),
+        ),
+      ),
     );
   }
 }

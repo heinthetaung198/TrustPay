@@ -94,7 +94,7 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
                     color: TpColors.green,
                     height: kMyLineHeight)),
           ),
-        SectionTitle(l10n('allOrders')),
+        SectionTitle(l10n('openOrders')),
         _allOrders(),
         SectionTitle(l10n('pendingApplications')),
         StreamBuilder<List<AgentApplication>>(
@@ -159,9 +159,11 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
                   padding: EdgeInsets.all(16),
                   child: CircularProgressIndicator()));
         }
-        final orders = snapshot.data ?? const <Order>[];
+        // Closed orders live in Orders tab > History (admin
+        // sees every order there), not in this working list.
+        final orders = openOrders(snapshot.data ?? const <Order>[]);
         if (orders.isEmpty) {
-          return _centered(Text(l10n('noOrders'),
+          return _centered(Text(l10n('noOpenOrders'),
               style: const TextStyle(
                   fontSize: 13,
                   color: TpColors.muted,
