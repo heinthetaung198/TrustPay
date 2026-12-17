@@ -27,12 +27,18 @@ class AccountMarketScreen extends StatefulWidget {
   /// Tab to open first: 'game' | 'monetized'.
   final String initialCategory;
 
+  /// Embedded in the Marketplace tab's Monetization / Game
+  /// sub-tab (Gary 2026-12-17): no Scaffold/AppBar and no
+  /// category switcher — the sub-tab IS the category.
+  final bool embedded;
+
   const AccountMarketScreen({
     required this.l10n,
     required this.myanmar,
     required this.onLanguageChanged,
     required this.onOpenEscrow,
     this.initialCategory = 'game',
+    this.embedded = false,
     super.key,
   });
 
@@ -45,6 +51,14 @@ class _AccountMarketScreenState extends State<AccountMarketScreen> {
   bool _mineOnly = false;
 
   L10n get l10n => widget.l10n;
+
+  @override
+  void didUpdateWidget(AccountMarketScreen oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.initialCategory != oldWidget.initialCategory) {
+      _category = widget.initialCategory;
+    }
+  }
 
   AccountListingsService? get _service {
     try {
@@ -231,13 +245,7 @@ class _AccountMarketScreenState extends State<AccountMarketScreen> {
     final service = _service;
     final auth = context.watch<AuthService?>();
     final uid = auth?.uid;
-    return Scaffold(
-      appBar: TpAppBar(
-        l10n: l10n,
-        myanmar: widget.myanmar,
-        onLanguageChanged: widget.onLanguageChanged,
-      ),
-      body: Center(
+    final body = Center(
         child: ConstrainedBox(
           constraints: const BoxConstraints(maxWidth: 640),
           child: Column(
@@ -247,7 +255,7 @@ class _AccountMarketScreenState extends State<AccountMarketScreen> {
                 child: Row(
                   children: [
                     Expanded(
-                      child: Text(l10n('accountMarket'),
+                      child: Text(widget.embedded ? l10n(_category == 'game' ? 'gameAccounts' : 'monetizedAccounts') : l10n('accountMarket'),
                           style: const TextStyle(
                               fontSize: 16,
                               fontWeight: FontWeight.w800,
@@ -273,6 +281,7 @@ class _AccountMarketScreenState extends State<AccountMarketScreen> {
                   ],
                 ),
               ),
+              if (!widget.embedded)
               Padding(
                 padding: const EdgeInsets.fromLTRB(16, 10, 16, 0),
                 child: SizedBox(
@@ -347,7 +356,15 @@ class _AccountMarketScreenState extends State<AccountMarketScreen> {
             ],
           ),
         ),
+      );
+    if (widget.embedded) return body;
+    return Scaffold(
+      appBar: TpAppBar(
+        l10n: l10n,
+        myanmar: widget.myanmar,
+        onLanguageChanged: widget.onLanguageChanged,
       ),
+      body: body,
     );
   }
 

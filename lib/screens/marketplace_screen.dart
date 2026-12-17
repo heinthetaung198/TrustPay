@@ -25,6 +25,12 @@ class MarketplaceScreen extends StatefulWidget {
   final L10n l10n;
   final void Function(Order order) onOpenEscrow;
 
+  /// Sub-tab: 'money' | 'monetized' | 'game' (Gary 2026-12-17).
+  /// Controlled by the shell so Home category cards land on the
+  /// right sub-tab.
+  final String section;
+  final ValueChanged<String>? onSectionChanged;
+
   /// Current language (true = Myanmar) — passed through to the
   /// agent-apply intro this screen pushes (its AppBar toggle
   /// needs it, and the toggle calls this back).
@@ -36,6 +42,8 @@ class MarketplaceScreen extends StatefulWidget {
     required this.onOpenEscrow,
     required this.myanmar,
     required this.onLanguageChanged,
+    this.section = 'money',
+    this.onSectionChanged,
     super.key,
   });
 
@@ -51,6 +59,71 @@ class _MarketplaceScreenState extends State<MarketplaceScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final section = widget.section;
+    return Column(
+      children: [
+        // Three sub-tabs (Gary 2026-12-17): money transfer,
+        // monetization accounts, game accounts.
+        Padding(
+          padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
+          child: SizedBox(
+            width: double.infinity,
+            child: SegmentedButton<String>(
+              key: const ValueKey('marketplaceSectionTabs'),
+              segments: [
+                ButtonSegment(
+                  value: 'money',
+                  icon: const Icon(Icons.swap_horiz, size: 15),
+                  label: Text(l10n('moneyTransfer'),
+                      style: const TextStyle(
+                          fontSize: 11.5, height: kMyLineHeight)),
+                ),
+                ButtonSegment(
+                  value: 'monetized',
+                  icon: const Icon(Icons.monetization_on, size: 15),
+                  label: Text(l10n('monetization'),
+                      style: const TextStyle(
+                          fontSize: 11.5, height: kMyLineHeight)),
+                ),
+                ButtonSegment(
+                  value: 'game',
+                  icon: const Icon(Icons.sports_esports, size: 15),
+                  label: Text(l10n('gameAccountTab'),
+                      style: const TextStyle(
+                          fontSize: 11.5, height: kMyLineHeight)),
+                ),
+              ],
+              selected: {section},
+              onSelectionChanged: (s) =>
+                  widget.onSectionChanged?.call(s.first),
+              style: SegmentedButton.styleFrom(
+                selectedBackgroundColor:
+                    TpColors.blue.withValues(alpha: 0.14),
+                selectedForegroundColor: TpColors.blue,
+                padding: const EdgeInsets.symmetric(horizontal: 4),
+              ),
+            ),
+          ),
+        ),
+        Expanded(
+          child: section == 'money'
+              ? _moneyMarket(context)
+              : AccountMarketScreen(
+                  key: ValueKey('accountSection_$section'),
+                  l10n: l10n,
+                  myanmar: widget.myanmar,
+                  onLanguageChanged: widget.onLanguageChanged,
+                  onOpenEscrow: widget.onOpenEscrow,
+                  initialCategory: section,
+                  embedded: true,
+                ),
+        ),
+      ],
+    );
+  }
+
+  /// Money-transfer marketplace: currency + Buy/Sell + agents.
+  Widget _moneyMarket(BuildContext context) {
     final listings = context.watch<ListingsStore>().listings;
     final rates = context.watch<RatesStore>().rates;
     final rate = rateForCode(rates.rates, _currency);
@@ -58,59 +131,6 @@ class _MarketplaceScreenState extends State<MarketplaceScreen> {
     final actionButton = _roleActionButton(context);
     return Column(
       children: [
-        // Account Market entry (game / monetized accounts) —
-        // same escrow, direct buyer/seller.
-        Padding(
-          padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
-          child: Card(
-            margin: EdgeInsets.zero,
-            elevation: 0,
-            color: TpColors.blueLight,
-            shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(12),
-              side: const BorderSide(color: TpColors.border),
-            ),
-            child: InkWell(
-              key: const ValueKey('accountMarketEntry'),
-              borderRadius: BorderRadius.circular(12),
-              onTap: () => Navigator.of(context).push(
-                MaterialPageRoute(
-                  builder: (_) => AccountMarketScreen(
-                    l10n: l10n,
-                    myanmar: widget.myanmar,
-                    onLanguageChanged: widget.onLanguageChanged,
-                    onOpenEscrow: widget.onOpenEscrow,
-                  ),
-                ),
-              ),
-              child: Padding(
-                padding:
-                    const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-                child: Row(
-                  children: [
-                    const Icon(Icons.sports_esports,
-                        size: 20, color: TpColors.blue),
-                    const SizedBox(width: 8),
-                    Expanded(
-                      child: Text(
-                        '${l10n('accountMarket')} · '
-                        '${l10n('gameAccounts')} / '
-                        '${l10n('monetizedAccounts')}',
-                        style: const TextStyle(
-                            fontSize: 12.5,
-                            fontWeight: FontWeight.w700,
-                            color: TpColors.blueDark,
-                            height: kMyLineHeight),
-                      ),
-                    ),
-                    const Icon(Icons.chevron_right,
-                        size: 18, color: TpColors.blue),
-                  ],
-                ),
-              ),
-            ),
-          ),
-        ),
         // Role-aware action instead of the old public post button
         // (removed: only approved agents post, from their dashboard).
         // Agents/admins get no button here — they reach the

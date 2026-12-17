@@ -461,7 +461,32 @@ const Map<String, (String, String)> _strings = {
   'accountEscrowNote': (
       'Pay the total to Admin Gary (KPay) first. After Admin confirms, the seller sends the account details in this chat.',
       'စုစုပေါင်းကို Admin Gary (KPay) ထံ အရင် ပေးချေပါ။ Admin အတည်ပြုပြီးမှ ရောင်းသူက အကောင့် အချက်အလက်ကို ဒီ chat မှာ ပို့ပေးပါမယ်။'),
+  'monetization': ('Monetization', 'Monetization'),
+  'gameAccountTab': ('Game Accounts', 'ဂိမ်း အကောင့်'),
+  // Full handover checklist (Gary 2026-12-17): shown as a
+  // system line in every account escrow chat. Buyer confirms
+  // only after every step — then Admin releases the money.
   'accountSecureNote': (
-      'Buyer: change the email, password and 2FA, then confirm here. Admin releases the money to the seller after that.',
-      'ဝယ်သူ: email၊ password နှင့် 2FA ကို ပြောင်းပြီး ဒီမှာ အတည်ပြုပါ။ ပြီးမှ Admin က ရောင်းသူကို ငွေ လွှဲပေးပါမယ်။'),
+      'Buyer checklist — confirm only after ALL steps:\n'
+      '1. Change the email; change recovery email + recovery phone to yours.\n'
+      '2. Change the password.\n'
+      '3. Re-link 2FA/Authenticator to your phone; save new backup codes.\n'
+      '4. Log out all other devices.\n'
+      '5. Check linked Google/Facebook/Apple/TikTok/game accounts; remove what you do not need.\n'
+      '6. YouTube/Facebook Page: check the Owner/Admin role is yours and the seller has no role left.\n'
+      '7. Check no payment method, personal info or linked apps remain.\n'
+      '8. Only then write "Account received, everything changed" here — Admin then pays the seller.\n'
+      'Seller: give account details only in this chat; do not take the account back or change the password before the buyer confirms; remove your payment/personal info first.\n'
+      'Security: never give an OTP code to anyone, including Admin. Do not confirm before changing email/password/2FA — confirming releases the money.',
+      'ဝယ်သူ စစ်ရန် — အကုန်ပြီးမှ confirm လုပ်ပါ:\n'
+      '1. Email ကို ကိုယ့် email ပြောင်းပါ။ Recovery email နဲ့ recovery phone ကိုလည်း ကိုယ့်ဟာ ပြောင်းပါ။\n'
+      '2. Password အသစ် ပြောင်းပါ။\n'
+      '3. 2FA/Authenticator ကို ကိုယ့်ဖုန်းနဲ့ အသစ် ပြန်ချိတ်ပါ။ Backup code အသစ် ထုတ်ပြီး သိမ်းပါ။\n'
+      '4. Logged-in devices အားလုံးကို Log out all devices လုပ်ပါ။\n'
+      '5. ချိတ်ထားတဲ့ Google/Facebook/Apple/TikTok/game account တွေကို စစ်ပြီး မလိုတာ ဖြုတ်ပါ။\n'
+      '6. YouTube/Facebook Page ဆိုရင် Owner/Admin role က ကိုယ့်ဆီ ရောက်ပြီလား၊ seller role ကျန်သေးလား စစ်ပါ။\n'
+      '7. Payment method၊ ကိုယ်ရေးအချက်အလက်နဲ့ linked app တွေ ကျန်သေးလား စစ်ပါ။\n'
+      '8. အကုန်ပြီးမှ "Account ရပြီ၊ အကုန် ပြောင်းပြီးပြီ" လို့ ဒီမှာ ရေးပါ — ပြီးမှ Admin က seller ကို ငွေ လွှဲပါမယ်။\n'
+      'ရောင်းသူ: အကောင့် အချက်အလက်ကို ဒီ chat ထဲမှာပဲ ပေးပါ။ Buyer confirm မလုပ်ခင် account ပြန်မယူပါနဲ့၊ password မပြောင်းပါနဲ့။ ကိုယ့် payment/ကိုယ်ရေးအချက်အလက် ပါရင် အရင် ဖယ်ထားပါ။\n'
+      'လုံခြုံရေး: OTP code ကို Admin အပါအဝင် ဘယ်သူ့ကိုမှ မပေးပါနဲ့။ Email/password/2FA မပြောင်းရသေးဘဲ confirm မလုပ်ပါနဲ့ — confirm ပြီးရင် ငွေ release လုပ်ပါမယ်။'),
 };

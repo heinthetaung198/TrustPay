@@ -12,7 +12,6 @@ import 'language_storage.dart';
 import 'notification_banner.dart';
 import 'notification_sound.dart';
 import 'rates_store.dart';
-import 'screens/account_market_screen.dart';
 import 'screens/escrow_screen.dart';
 import 'screens/home_screen.dart';
 import 'screens/marketplace_screen.dart';
@@ -134,6 +133,7 @@ class _TrustPayAppState extends State<TrustPayApp> {
       widget.accountListingsService ?? FirestoreAccountListingsService();
 
   int _index = 0;
+  String _marketSection = 'money';
   late bool _myanmar = widget.initialMyanmar;
   late final LanguageStorage _languageStorage =
       widget.languageStorage ?? createLanguageStorage();
@@ -304,20 +304,13 @@ class _TrustPayAppState extends State<TrustPayApp> {
     }
   }
 
-  /// Home category cards: Money Transfer goes to the Marketplace
-  /// tab; Game / Monetized open the Account Market on that tab.
-  void _openAccountMarket(String category) {
-    _navigatorKey.currentState?.push(
-      MaterialPageRoute(
-        builder: (_) => AccountMarketScreen(
-          l10n: l10n,
-          myanmar: _myanmar,
-          onLanguageChanged: _setLanguage,
-          onOpenEscrow: _openEscrow,
-          initialCategory: category,
-        ),
-      ),
-    );
+  /// Home category cards land on the Marketplace tab with the
+  /// matching sub-tab selected (money / monetized / game).
+  void _openMarketSection(String section) {
+    setState(() {
+      _index = 1;
+      _marketSection = section;
+    });
   }
 
   void _showSnackBar(String message) {
@@ -330,14 +323,16 @@ class _TrustPayAppState extends State<TrustPayApp> {
     final screens = [
       HomeScreen(
         l10n: l10n,
-        onOpenMoney: () => setState(() => _index = 1),
-        onOpenAccountMarket: _openAccountMarket,
+        onOpenMoney: () => _openMarketSection('money'),
+        onOpenAccountMarket: _openMarketSection,
       ),
       MarketplaceScreen(
         l10n: l10n,
         onOpenEscrow: _openEscrow,
         myanmar: _myanmar,
         onLanguageChanged: _setLanguage,
+        section: _marketSection,
+        onSectionChanged: (s) => setState(() => _marketSection = s),
       ),
       // Orders tab: role-scoped order list (admin all, agent
       // incoming + own, user own, signed-out sign-in prompt).

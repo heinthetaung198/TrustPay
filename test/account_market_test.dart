@@ -10,6 +10,8 @@ import 'package:trustpay/l10n.dart';
 import 'package:trustpay/rates_store.dart';
 import 'package:trustpay/screens/account_market_screen.dart';
 import 'package:trustpay/screens/escrow_screen.dart';
+import 'package:trustpay/screens/marketplace_screen.dart';
+import 'package:trustpay/services/listings_store.dart';
 import 'package:trustpay/services/account_listings_service.dart';
 import 'package:trustpay/services/auth_service.dart';
 import 'package:trustpay/services/chat_service.dart';
@@ -150,6 +152,9 @@ Widget _wrap(Widget child,
           value: listings ?? _FakeAccountListings()),
       Provider<OrdersService>.value(value: _FakeOrders()),
       Provider<ChatService>.value(value: ChatService()),
+      ChangeNotifierProvider<ListingsStore>(
+          create: (_) =>
+              ListingsStore(listingsStream: Stream.value(const []))),
       ChangeNotifierProvider<RatesStore>(create: (_) => RatesStore()),
     ],
     child: MaterialApp(theme: TpTheme.light(), home: child),
@@ -350,7 +355,12 @@ void main() {
     expect(find.text('150,000 MMK'), findsOneWidget);
     expect(find.text('1,500 MMK'), findsOneWidget);
     expect(find.text('151,500 MMK'), findsWidgets);
-    expect(find.textContaining('change the email'), findsOneWidget);
+    expect(find.textContaining('Buyer checklist'), findsOneWidget);
+    expect(find.textContaining('recovery phone'), findsOneWidget);
+    expect(find.textContaining('Log out all other devices'),
+        findsOneWidget);
+    expect(find.textContaining('Owner/Admin role'), findsOneWidget);
+    expect(find.textContaining('never give an OTP'), findsOneWidget);
     expect(tester.takeException(), isNull);
     await expectLater(find.byType(PushedEscrowScreen),
         matchesGoldenFile('goldens/account_escrow_390.png'));
@@ -395,5 +405,76 @@ void main() {
     await tester.tap(find.byKey(const ValueKey('sellAccountButton')));
     await tester.pumpAndSettle();
     expect(find.text('Sign in to sell an account'), findsOneWidget);
+  });
+
+  testWidgets('marketplace 3 sub-tabs: money / monetization / game',
+      (tester) async {
+    final listings = _FakeAccountListings()
+      ..active = [_listing(), _listing(id: 'acc2', category: 'monetized')];
+    var section = 'money';
+    await _pump(
+        tester,
+        _wrap(
+            StatefulBuilder(
+              builder: (context, setState) => Scaffold(
+                body: MarketplaceScreen(
+                  l10n: const L10n(false),
+                  myanmar: false,
+                  onLanguageChanged: (_) {},
+                  onOpenEscrow: (_) {},
+                  section: section,
+                  onSectionChanged: (s) => setState(() => section = s),
+                ),
+              ),
+            ),
+            listings: listings));
+    expect(find.byKey(const ValueKey('marketplaceSectionTabs')),
+        findsOneWidget);
+    expect(find.text('Money Transfer'), findsOneWidget);
+    expect(find.text('Monetization'), findsOneWidget);
+    expect(find.text('Game Accounts'), findsOneWidget);
+    // Money sub-tab: currency marketplace, no account listings.
+    expect(find.text('Mythic account, 120 skins'), findsNothing);
+    await expectLater(find.byType(MarketplaceScreen),
+        matchesGoldenFile('goldens/marketplace_tabs_390.png'));
+
+    await tester.tap(find.text('Monetization'));
+    await tester.pumpAndSettle();
+    expect(section, 'monetized');
+    expect(find.text('Monetized channel, 85K subs'), findsOneWidget);
+    expect(find.byKey(const ValueKey('sellAccountButton')),
+        findsOneWidget);
+    expect(find.byKey(const ValueKey('myAccountListingsChip')),
+        findsOneWidget);
+
+    await tester.tap(find.text('Game Accounts'));
+    await tester.pumpAndSettle();
+    expect(section, 'game');
+    expect(find.text('Mythic account, 120 skins'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('marketplace tabs golden Myanmar 390', (tester) async {
+    final listings = _FakeAccountListings()..active = [_listing()];
+    await _pump(
+        tester,
+        _wrap(
+            Scaffold(
+              body: MarketplaceScreen(
+                l10n: const L10n(true),
+                myanmar: true,
+                onLanguageChanged: (_) {},
+                onOpenEscrow: (_) {},
+                section: 'game',
+                onSectionChanged: (_) {},
+              ),
+            ),
+            listings: listings));
+    expect(find.text('ငွေလွှဲ'), findsOneWidget);
+    expect(find.text('Monetization'), findsOneWidget);
+    expect(find.text('ဂိမ်း အကောင့်'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+    await expectLater(find.byType(MarketplaceScreen),
+        matchesGoldenFile('goldens/marketplace_tabs_my_390.png'));
   });
 }
