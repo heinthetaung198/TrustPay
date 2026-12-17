@@ -13,7 +13,18 @@ import '../widgets.dart';
 /// No agents exist yet, so there is no Boosted Agents section.
 class HomeScreen extends StatelessWidget {
   final L10n l10n;
-  const HomeScreen({required this.l10n, super.key});
+
+  /// Category card taps: Money Transfer -> Marketplace tab,
+  /// Game / Monetized -> Account Market on that tab. Null in
+  /// isolated tests (cards render, taps do nothing).
+  final VoidCallback? onOpenMoney;
+  final void Function(String category)? onOpenAccountMarket;
+  const HomeScreen({
+    required this.l10n,
+    this.onOpenMoney,
+    this.onOpenAccountMarket,
+    super.key,
+  });
 
   @override
   Widget build(BuildContext context) {
@@ -342,7 +353,17 @@ class HomeScreen extends StatelessWidget {
                 borderRadius: BorderRadius.circular(12),
                 side: const BorderSide(color: TpColors.border),
               ),
-              child: Padding(
+              child: InkWell(
+                key: ValueKey('homeCategory_${item.$3.name}'),
+                borderRadius: BorderRadius.circular(12),
+                onTap: () {
+                  if (item.$3 == Market.money) {
+                    onOpenMoney?.call();
+                  } else {
+                    onOpenAccountMarket?.call(item.$3.name);
+                  }
+                },
+                child: Padding(
                 // Roomy on purpose: the live system font is WIDER
                 // than the tester's Noto, and at 11px/4px padding the
                 // label rendered 101px in a 103px box (~2px spare)
@@ -365,6 +386,7 @@ class HomeScreen extends StatelessWidget {
                           height: kMyLineHeight),
                     ),
                   ],
+                ),
                 ),
               ),
             ),

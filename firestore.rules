@@ -269,7 +269,23 @@ service cloud.firestore {
         && request.resource.data.agentId is string
         && request.resource.data.agentId != request.auth.uid
         && request.resource.data.listingId is string
-        && isValidCurrency(request.resource.data.currency)
+        && (
+          // Money order: foreign currency vs MMK.
+          (request.resource.data.get('type', 'money') == 'money'
+            && isValidCurrency(request.resource.data.currency))
+          // Account order: game/monetized account priced in MMK,
+          // seller in the agentId slot, title/category/platform
+          // snapshotted from the listing.
+          || (request.resource.data.type == 'account'
+            && request.resource.data.currency == 'MMK'
+            && request.resource.data.category in ['game', 'monetized']
+            && request.resource.data.title is string
+            && request.resource.data.title.size() > 0
+            && request.resource.data.title.size() <= 120
+            && request.resource.data.platform is string
+            && request.resource.data.platform.size() > 0
+            && request.resource.data.platform.size() <= 60)
+        )
         && request.resource.data.direction in ['buy', 'sell']
         && request.resource.data.amount is number
         && request.resource.data.amount > 0
@@ -296,6 +312,86 @@ service cloud.firestore {
                          resource.data.buyerId,
                          resource.data.agentId);
       allow delete: if false; // orders are never deleted; cancel instead.
+    }
+
+
+    // ---------- account listings ----------
+
+    // Game / monetized accounts (Gary 2026-12-17: hybrid
+    // buyer/seller direct + verified sellers). Anyone signed in
+    // may sell and listings publish DIRECTLY — no admin
+    // approval; the admin can delete any listing. One account =
+    // one listing: active -> reserved (buyer opened escrow) ->
+    // sold (admin closed the order), back to active on
+    // cancel/refund. sellerVerified is stamped from the
+    // seller's role at create and re-checked here against the
+    // caller's real role, so it cannot be self-granted.
+    // imageUrl is an optional external https URL only (no
+    // Storage upload — $0 rule).
+    // Client queries: public where('status','==','active'),
+    // mine where('sellerId','==',uid) — single filter, no
+    // composite index.
+    match /accountListings/{listingId} {
+      function validAccountFields() {
+        return request.resource.data.sellerName is string
+          && request.resource.data.sellerName.size() > 0
+          && request.resource.data.sellerName.size() <= 80
+          && request.resource.data.sellerVerified is bool
+          && request.resource.data.category in ['game', 'monetized']
+          && request.resource.data.platform is string
+          && request.resource.data.platform.size() > 0
+          && request.resource.data.platform.size() <= 60
+          && request.resource.data.title is string
+          && request.resource.data.title.size() > 0
+          && request.resource.data.title.size() <= 120
+          && request.resource.data.description is string
+          && request.resource.data.description.size() > 0
+          && request.resource.data.description.size() <= 2000
+          && request.resource.data.priceMmk is number
+          && request.resource.data.priceMmk > 0
+          && request.resource.data.imageUrl is string
+          && request.resource.data.imageUrl.size() <= 500
+          && (request.resource.data.imageUrl == ''
+            || request.resource.data.imageUrl.matches('https://.*'))
+          && request.resource.data.createdAt is timestamp;
+      }
+      allow read: if resource.data.status == 'active'
+        || (isSignedIn() && resource.data.sellerId == request.auth.uid)
+        || isAdmin();
+      allow create: if isSignedIn()
+        && request.resource.data.sellerId == request.auth.uid
+        && request.resource.data.status == 'active'
+        && request.resource.data.sellerVerified
+             == (isAgent() || isAdmin())
+        && validAccountFields();
+      // Seller edits/moves own listing (incl. mark sold);
+      // sellerId + createdAt immutable.
+      allow update: if isSignedIn()
+        && resource.data.sellerId == request.auth.uid
+        && request.resource.data.sellerId == resource.data.sellerId
+        && request.resource.data.createdAt == resource.data.createdAt
+        && request.resource.data.status in ['active', 'reserved', 'sold']
+        && validAccountFields();
+      // Buyer reserve: status-only active -> reserved by a
+      // signed-in non-seller, in the same transaction that
+      // creates their escrow order. (Rules cannot see the
+      // sibling order write; the admin can always move a
+      // listing back or delete it.)
+      allow update: if isSignedIn()
+        && resource.data.sellerId != request.auth.uid
+        && resource.data.status == 'active'
+        && request.resource.data.status == 'reserved'
+        && request.resource.data.diff(resource.data).affectedKeys()
+             .hasOnly(['status', 'updatedAt']);
+      // Admin moves any listing (close -> sold, cancel/refund
+      // -> active, moderation), status-only.
+      allow update: if isAdmin()
+        && request.resource.data.status in ['active', 'reserved', 'sold']
+        && request.resource.data.diff(resource.data).affectedKeys()
+             .hasOnly(['status', 'updatedAt']);
+      allow delete: if isAdmin()
+        || (isSignedIn()
+          && resource.data.sellerId == request.auth.uid);
     }
 
     // ---------- escrow chat ----------

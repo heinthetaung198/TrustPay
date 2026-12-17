@@ -283,7 +283,9 @@ class _OrdersListViewState extends State<_OrdersListView> {
                     key: ValueKey('orderRow_${order.id}'),
                     l10n: l10n,
                     order: order,
-                    detail: '${l10n('agent')}: ${order.agentName}',
+                    detail: order.isAccount
+                        ? '${l10n('seller')}: ${order.agentName}'
+                        : '${l10n('agent')}: ${order.agentName}',
                     onTap: () => Navigator.of(context).push(
                       MaterialPageRoute(
                         builder: (_) => PushedEscrowScreen(
@@ -445,12 +447,31 @@ class OrderRow extends StatelessWidget {
             children: [
               Row(
                 children: [
-                  CurrencyChip(order.currency),
+                  if (order.isAccount)
+                    Container(
+                      width: 28,
+                      height: 28,
+                      decoration: const BoxDecoration(
+                          color: TpColors.blueLight,
+                          shape: BoxShape.circle),
+                      child: Icon(
+                          order.category == 'monetized'
+                              ? Icons.monetization_on
+                              : Icons.sports_esports,
+                          size: 16,
+                          color: TpColors.blue),
+                    )
+                  else
+                    CurrencyChip(order.currency),
                   const SizedBox(width: 8),
                   Expanded(
                     child: Text(
-                      '${isBuy ? l10n('buy') : l10n('sell')} '
-                      '${formatForeign(order.amount)} ${order.currency}',
+                      order.isAccount
+                          ? order.title
+                          : '${isBuy ? l10n('buy') : l10n('sell')} '
+                              '${formatForeign(order.amount)} ${order.currency}',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
                       style: const TextStyle(
                           fontSize: 13.5,
                           fontWeight: FontWeight.w700,

@@ -165,6 +165,45 @@ class OrdersService {
         }
       }
     }
+    // Account orders: keep the listing in step when the ADMIN
+    // moves the order (admin Close -> listing sold; admin
+    // cancel/refund -> listing back to active), atomically in
+    // one batch. Buyer/agent status moves do not touch the
+    // listing — the rules only let the seller/admin write it,
+    // and there is no buyer cancel UI yet.
+    Map<String, dynamic>? orderData;
+    if (uid != null) {
+      orderData =
+          (await collection.doc(orderId).get()).data();
+    }
+    final listingSync = isAdmin &&
+        orderData != null &&
+        orderData['type'] == 'account' &&
+        (orderData['listingId'] as String? ?? '').isNotEmpty
+        ? switch (status) {
+            'completed' => 'sold',
+            'cancelled' || 'refunded' => 'active',
+            _ => null,
+          }
+        : null;
+    if (listingSync != null && _db != null) {
+      final batch = _db!.batch();
+      batch.update(collection.doc(orderId), {
+        'status': status,
+        'updatedAt': FieldValue.serverTimestamp(),
+      });
+      batch.update(
+        _db!
+            .collection('accountListings')
+            .doc(orderData!['listingId'] as String),
+        {
+          'status': listingSync,
+          'updatedAt': FieldValue.serverTimestamp(),
+        },
+      );
+      await batch.commit();
+      return;
+    }
     await collection.doc(orderId).update({
       'status': status,
       'updatedAt': FieldValue.serverTimestamp(),

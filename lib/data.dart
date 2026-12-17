@@ -234,6 +234,17 @@ class Order {
   final int? storedFeeMmk;
   final int? storedTotalMmk;
 
+  /// 'money' (agent currency trade, the original flow) or
+  /// 'account' (game / monetized account bought from a seller).
+  /// Account orders reuse the same orders/chats/notifications:
+  /// [agentId] is the SELLER, [listing] is a minimal stand-in
+  /// (currency 'MMK', both prices = the account price), and
+  /// [title]/[category]/[platform] describe the account.
+  final String type;
+  final String title;
+  final String category; // 'game' | 'monetized' | '' (money)
+  final String platform; // game / platform name (account only)
+
   const Order({
     required this.listing,
     required this.direction,
@@ -248,7 +259,13 @@ class Order {
     this.storedExchangeMmk,
     this.storedFeeMmk,
     this.storedTotalMmk,
+    this.type = 'money',
+    this.title = '',
+    this.category = '',
+    this.platform = '',
   });
+
+  bool get isAccount => type == 'account';
 
   /// The agent on this trade — the order's own [agentId], or the
   /// listing owner's id when the order was built locally.
@@ -280,6 +297,10 @@ class Order {
         storedExchangeMmk: storedExchangeMmk,
         storedFeeMmk: storedFeeMmk,
         storedTotalMmk: storedTotalMmk,
+        type: type,
+        title: title,
+        category: category,
+        platform: platform,
       );
 
   /// The agent's stored price for this direction: buyers pay the
@@ -298,9 +319,13 @@ class Order {
   /// Sell = amount x rate. The stored snapshot wins when present.
   int get exchangeMmk =>
       storedExchangeMmk ??
-      ((direction == 'buy' && payMmk != null)
-          ? (payMmk! / 1.01).round()
-          : (amount * unitMmk).round());
+      (isAccount
+          // Account price is the exchange value; fee is added on
+          // top (total = price x 1.01), same 1% as money trades.
+          ? amount.round()
+          : (direction == 'buy' && payMmk != null)
+              ? (payMmk! / 1.01).round()
+              : (amount * unitMmk).round());
 
   /// TrustPay's 1% escrow fee on the exchange value. Buy: whatever
   /// of the pay is left after the exchange (pay - exchange), so
@@ -308,7 +333,7 @@ class Order {
   /// The stored snapshot wins when present.
   int get feeMmkValue =>
       storedFeeMmk ??
-      ((direction == 'buy' && payMmk != null)
+      ((!isAccount && direction == 'buy' && payMmk != null)
           ? payMmk! - exchangeMmk
           : (exchangeMmk * 0.01).round());
 
@@ -316,9 +341,11 @@ class Order {
   /// (Sell = base - fee). The stored snapshot wins when present.
   int get totalMmkValue =>
       storedTotalMmk ??
-      (direction == 'buy'
-          ? (payMmk ?? exchangeMmk + feeMmkValue)
-          : exchangeMmk - feeMmkValue);
+      (isAccount
+          ? exchangeMmk + feeMmkValue
+          : direction == 'buy'
+              ? (payMmk ?? exchangeMmk + feeMmkValue)
+              : exchangeMmk - feeMmkValue);
 
   /// Aliases matching the Firestore field names — the dashboard
   /// and order lists use these.
@@ -356,6 +383,12 @@ class Order {
           : FieldValue.serverTimestamp(),
       'updatedAt': FieldValue.serverTimestamp(),
     };
+    map['type'] = type;
+    if (isAccount) {
+      map['title'] = title;
+      map['category'] = category;
+      map['platform'] = platform;
+    }
     if (id.isNotEmpty) map['id'] = id;
     if (buyerId.isNotEmpty) map['buyerId'] = buyerId;
     if (payMmk != null) map['payMmk'] = payMmk;
@@ -386,6 +419,10 @@ class Order {
     );
     return Order(
       listing: listing,
+      type: map['type'] as String? ?? 'money',
+      title: map['title'] as String? ?? '',
+      category: map['category'] as String? ?? '',
+      platform: map['platform'] as String? ?? '',
       direction: map['direction'] as String? ?? 'buy',
       amount: amount,
       payMmk: (map['payMmk'] as num?)?.toInt(),
@@ -400,6 +437,127 @@ class Order {
       storedTotalMmk: (map['totalMmk'] as num?)?.toInt(),
     );
   }
+}
+
+
+/// A game / monetized account for sale (accountListings
+/// collection). Anyone signed in may sell; listings publish
+/// directly (Gary 2026-12-17 — no admin approval, admin can
+/// delete). One account = one listing: status moves
+/// active -> reserved (a buyer opened an escrow order) ->
+/// sold (admin closed the order), or back to active when the
+/// order is cancelled/refunded. [sellerVerified] is stamped at
+/// create time from the seller's role (agent/admin = verified)
+/// and the rules check it against the caller's real role, so it
+/// cannot be self-granted. [imageUrl] is an optional external
+/// URL only — no Storage upload ($0 rule); empty means the UI
+/// shows a placeholder icon.
+class AccountListing {
+  final String id;
+  final String sellerId;
+  final String sellerName;
+  final bool sellerVerified;
+  final String category; // 'game' | 'monetized'
+  final String platform; // game name / YouTube / TikTok / ...
+  final String title;
+  final String description;
+  final int priceMmk;
+  final String imageUrl;
+  final String status; // 'active' | 'reserved' | 'sold'
+  final DateTime createdAt;
+
+  const AccountListing({
+    required this.id,
+    required this.sellerId,
+    required this.sellerName,
+    this.sellerVerified = false,
+    required this.category,
+    required this.platform,
+    required this.title,
+    required this.description,
+    required this.priceMmk,
+    this.imageUrl = '',
+    this.status = 'active',
+    required this.createdAt,
+  });
+
+  int get feeMmk => (priceMmk * 0.01).round();
+  int get totalMmk => priceMmk + feeMmk;
+  bool get isActive => status == 'active';
+
+  AccountListing copyWith({String? status}) => AccountListing(
+        id: id,
+        sellerId: sellerId,
+        sellerName: sellerName,
+        sellerVerified: sellerVerified,
+        category: category,
+        platform: platform,
+        title: title,
+        description: description,
+        priceMmk: priceMmk,
+        imageUrl: imageUrl,
+        status: status ?? this.status,
+        createdAt: createdAt,
+      );
+
+  Map<String, dynamic> toMap() => {
+        'sellerId': sellerId,
+        'sellerName': sellerName,
+        'sellerVerified': sellerVerified,
+        'category': category,
+        'platform': platform,
+        'title': title,
+        'description': description,
+        'priceMmk': priceMmk,
+        'imageUrl': imageUrl,
+        'status': status,
+        'createdAt': Timestamp.fromDate(createdAt),
+        'updatedAt': FieldValue.serverTimestamp(),
+      };
+
+  factory AccountListing.fromMap(Map<String, dynamic> map,
+      {String? docId}) {
+    return AccountListing(
+      id: docId ?? (map['id'] as String? ?? ''),
+      sellerId: map['sellerId'] as String? ?? '',
+      sellerName: map['sellerName'] as String? ?? 'Seller',
+      sellerVerified: map['sellerVerified'] as bool? ?? false,
+      category: map['category'] as String? ?? 'game',
+      platform: map['platform'] as String? ?? '',
+      title: map['title'] as String? ?? '',
+      description: map['description'] as String? ?? '',
+      priceMmk: (map['priceMmk'] as num?)?.round() ?? 0,
+      imageUrl: map['imageUrl'] as String? ?? '',
+      status: map['status'] as String? ?? 'active',
+      createdAt: parseFirestoreDate(map['createdAt']) ??
+          DateTime.fromMillisecondsSinceEpoch(0),
+    );
+  }
+
+  /// The escrow order a buyer opens on this listing: seller in
+  /// the agent slot (chat participant + notification recipient),
+  /// price as the exchange value, 1% fee on top.
+  Order toOrder({required String buyerId}) => Order(
+        listing: Listing(
+          id: id,
+          agentId: sellerId,
+          agentName: sellerName,
+          currency: 'MMK',
+          sellPrice: priceMmk.toDouble(),
+          buyPrice: priceMmk.toDouble(),
+          minAmount: 0,
+          maxAmount: priceMmk.toDouble(),
+          createdAt: createdAt,
+        ),
+        direction: 'buy',
+        amount: priceMmk.toDouble(),
+        buyerId: buyerId,
+        agentId: sellerId,
+        type: 'account',
+        title: title,
+        category: category,
+        platform: platform,
+      );
 }
 
 /// An order placed against a listing (kept for the Orders tab;

@@ -8,6 +8,7 @@ import '../rates_store.dart';
 import '../services/auth_service.dart';
 import '../services/listings_store.dart';
 import '../widgets.dart';
+import 'account_market_screen.dart';
 import 'agent_apply_intro_screen.dart';
 
 /// Marketplace tab, Binance P2P style.
@@ -57,6 +58,59 @@ class _MarketplaceScreenState extends State<MarketplaceScreen> {
     final actionButton = _roleActionButton(context);
     return Column(
       children: [
+        // Account Market entry (game / monetized accounts) —
+        // same escrow, direct buyer/seller.
+        Padding(
+          padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
+          child: Card(
+            margin: EdgeInsets.zero,
+            elevation: 0,
+            color: TpColors.blueLight,
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(12),
+              side: const BorderSide(color: TpColors.border),
+            ),
+            child: InkWell(
+              key: const ValueKey('accountMarketEntry'),
+              borderRadius: BorderRadius.circular(12),
+              onTap: () => Navigator.of(context).push(
+                MaterialPageRoute(
+                  builder: (_) => AccountMarketScreen(
+                    l10n: l10n,
+                    myanmar: widget.myanmar,
+                    onLanguageChanged: widget.onLanguageChanged,
+                    onOpenEscrow: widget.onOpenEscrow,
+                  ),
+                ),
+              ),
+              child: Padding(
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                child: Row(
+                  children: [
+                    const Icon(Icons.sports_esports,
+                        size: 20, color: TpColors.blue),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Text(
+                        '${l10n('accountMarket')} · '
+                        '${l10n('gameAccounts')} / '
+                        '${l10n('monetizedAccounts')}',
+                        style: const TextStyle(
+                            fontSize: 12.5,
+                            fontWeight: FontWeight.w700,
+                            color: TpColors.blueDark,
+                            height: kMyLineHeight),
+                      ),
+                    ),
+                    const Icon(Icons.chevron_right,
+                        size: 18, color: TpColors.blue),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ),
         // Role-aware action instead of the old public post button
         // (removed: only approved agents post, from their dashboard).
         // Agents/admins get no button here — they reach the

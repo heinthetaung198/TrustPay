@@ -238,3 +238,30 @@ test("dedupeTokenEntries: devices + legacy, deduped, FIDs dropped", () => {
   assert.equal(out[0].deviceId, "phone");
   assert.equal(out[1].deviceId, "laptop");
 });
+
+test("account order summary shows title + MMK total", () => {
+  const accountOrder = {
+    buyerId: "buyer1",
+    agentId: "seller1",
+    type: "account",
+    title: "Mythic account, 120 skins",
+    category: "game",
+    platform: "Mobile Legends",
+    currency: "MMK",
+    direction: "buy",
+    amount: 150000,
+    totalMmk: 151500,
+  };
+  assert.equal(
+    logic.orderSummary(accountOrder),
+    "Mythic account, 120 skins · 151,500 MMK"
+  );
+  const note = logic.notificationFor("new_order", accountOrder);
+  assert.match(note.body, /Mythic account/);
+  assert.match(note.body, /151,500 MMK/);
+  // Recipients unchanged: seller (agent slot) + admin, never buyer.
+  assert.deepEqual(
+    logic.newOrderRecipients(accountOrder, ["admin1"]),
+    ["seller1", "admin1"]
+  );
+});

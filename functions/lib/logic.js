@@ -76,6 +76,15 @@ function statusRecipients(order, adminUids, from, to) {
 
 function orderSummary(order) {
   if (!order) return "";
+  // Account orders: title + MMK total instead of currency/rate.
+  if (order.type === "account") {
+    const title = typeof order.title === "string" ? order.title.trim() : "";
+    const total =
+      typeof order.totalMmk === "number" && Number.isFinite(order.totalMmk)
+        ? `${order.totalMmk.toLocaleString("en-US")} MMK`
+        : "";
+    return [title, total].filter(Boolean).join(" · ");
+  }
   const currency = typeof order.currency === "string" ? order.currency : "";
   const direction =
     order.direction === "sell" ? "Sell" : order.direction === "buy" ? "Buy" : "";

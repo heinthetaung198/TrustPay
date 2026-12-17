@@ -12,12 +12,14 @@ import 'language_storage.dart';
 import 'notification_banner.dart';
 import 'notification_sound.dart';
 import 'rates_store.dart';
+import 'screens/account_market_screen.dart';
 import 'screens/escrow_screen.dart';
 import 'screens/home_screen.dart';
 import 'screens/marketplace_screen.dart';
 import 'screens/notifications_screen.dart';
 import 'screens/orders_screen.dart';
 import 'screens/profile_screen.dart';
+import 'services/account_listings_service.dart';
 import 'services/applications_service.dart';
 import 'services/telegram_service.dart';
 import 'services/auth_service.dart';
@@ -85,6 +87,7 @@ class TrustPayApp extends StatefulWidget {
   final AuthService? authService;
   final OrdersService? ordersService;
   final ChatService? chatService;
+  final AccountListingsService? accountListingsService;
 
   /// Test seam: foreground-notification chime player. Null in
   /// production (real WebAudio chime + vibration); tests
@@ -98,6 +101,7 @@ class TrustPayApp extends StatefulWidget {
     this.authService,
     this.ordersService,
     this.chatService,
+    this.accountListingsService,
     this.notificationSoundPlayer,
   });
 
@@ -126,6 +130,8 @@ class _TrustPayAppState extends State<TrustPayApp> {
       ApplicationsService(authService: _authService);
   late final FcmService _fcmService = FcmService(auth: _authService);
   late final TelegramService _telegramService = FirestoreTelegramService();
+  late final AccountListingsService _accountListingsService =
+      widget.accountListingsService ?? FirestoreAccountListingsService();
 
   int _index = 0;
   late bool _myanmar = widget.initialMyanmar;
@@ -268,7 +274,12 @@ class _TrustPayAppState extends State<TrustPayApp> {
         buyerId: buyerId,
         agentId: order.resolvedAgentId,
       );
-      final orderId = await _ordersService.createOrder(withBuyer);
+      // Account orders reserve the listing in the same
+      // transaction that creates the order (one account, one
+      // buyer); money orders create directly as before.
+      final orderId = withBuyer.isAccount
+          ? await _accountListingsService.reserveAndCreateOrder(withBuyer)
+          : await _ordersService.createOrder(withBuyer);
       if (!mounted || nonce != _escrowNonce) return;
       _activeEscrow.value = (
         order: withBuyer.copyWith(id: orderId),
@@ -284,8 +295,29 @@ class _TrustPayAppState extends State<TrustPayApp> {
       debugPrint(
           'TrustPay: createOrder failed, staying on local escrow: $e');
       final code = e is FirebaseException ? ' (${e.code})' : '';
-      _showSnackBar('${l10n('somethingWentWrong')}$code');
+      final unavailable = order.isAccount &&
+          e is StateError &&
+          e.message.contains('no longer available');
+      _showSnackBar(unavailable
+          ? l10n('accountUnavailable')
+          : '${l10n('somethingWentWrong')}$code');
     }
+  }
+
+  /// Home category cards: Money Transfer goes to the Marketplace
+  /// tab; Game / Monetized open the Account Market on that tab.
+  void _openAccountMarket(String category) {
+    _navigatorKey.currentState?.push(
+      MaterialPageRoute(
+        builder: (_) => AccountMarketScreen(
+          l10n: l10n,
+          myanmar: _myanmar,
+          onLanguageChanged: _setLanguage,
+          onOpenEscrow: _openEscrow,
+          initialCategory: category,
+        ),
+      ),
+    );
   }
 
   void _showSnackBar(String message) {
@@ -296,7 +328,11 @@ class _TrustPayAppState extends State<TrustPayApp> {
   @override
   Widget build(BuildContext context) {
     final screens = [
-      HomeScreen(l10n: l10n),
+      HomeScreen(
+        l10n: l10n,
+        onOpenMoney: () => setState(() => _index = 1),
+        onOpenAccountMarket: _openAccountMarket,
+      ),
       MarketplaceScreen(
         l10n: l10n,
         onOpenEscrow: _openEscrow,
@@ -325,6 +361,8 @@ class _TrustPayAppState extends State<TrustPayApp> {
         Provider<ChatService>.value(value: _chatService),
         Provider<ApplicationsService>.value(value: _applicationsService),
         Provider<TelegramService>.value(value: _telegramService),
+        Provider<AccountListingsService>.value(
+            value: _accountListingsService),
         ChangeNotifierProvider(create: (_) => RatesStore()),
       ],
       child: MaterialApp(

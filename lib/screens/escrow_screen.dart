@@ -212,9 +212,14 @@ class _EscrowScreenState extends State<EscrowScreen>
   /// own getters (exchange / fee / total), so the card, the chat
   /// summary line and the order card agree exactly.
 
-  String _summaryLine(CurrencyRate rate) {
+  String _summaryLine(CurrencyRate? rate) {
     final order = _order!;
     final l10n = widget.l10n;
+    if (order.isAccount) {
+      return '${l10n('orderSummary')}: ${order.title} • '
+          '${order.platform} • ${l10n('total')} '
+          '${formatMmk(order.totalMmkValue)} MMK';
+    }
     final dir = order.direction == 'buy' ? l10n('buy') : l10n('sell');
     // Buy shows the foreign the user receives; Sell the foreign
     // the user sells.
@@ -223,7 +228,7 @@ class _EscrowScreenState extends State<EscrowScreen>
         : formatForeign(order.amount);
     return '${l10n('orderSummary')}: $dir $amountText '
         '${order.listing.currency} • '
-        '${order.rateText(rate)} • '
+        '${order.rateText(rate!)} • '
         // Sell: the total is the NET amount the user receives
         // (fee already deducted), so it is labelled as such.
         '${order.direction == 'sell' ? l10n('totalYouWillReceive') : l10n('total')} '
@@ -234,11 +239,26 @@ class _EscrowScreenState extends State<EscrowScreen>
   /// summary and the admin line. (No KPay number is invented —
   /// the admin line is a UI string; the number arrives in the
   /// chat from Admin Gary himself.)
-  List<ChatMessage> _systemMessages(CurrencyRate rate) => [
+  List<ChatMessage> _systemMessages(CurrencyRate? rate) {
+    final order = _order;
+    if (order != null && order.isAccount) {
+      // Account flow, spelled out in chat: pay Admin first,
+      // seller delivers after admin confirms, buyer secures
+      // the account, admin releases/closes.
+      return [
         ChatMessage(_summaryLine(rate), false, ''),
         ChatMessage(widget.l10n('adminWillSendKpay'), false, '',
             isAdmin: true),
+        ChatMessage(widget.l10n('accountEscrowNote'), false, ''),
+        ChatMessage(widget.l10n('accountSecureNote'), false, ''),
       ];
+    }
+    return [
+      ChatMessage(_summaryLine(rate), false, ''),
+      ChatMessage(widget.l10n('adminWillSendKpay'), false, '',
+          isAdmin: true),
+    ];
+  }
 
   AuthService? get _auth {
     try {
@@ -451,9 +471,11 @@ class _EscrowScreenState extends State<EscrowScreen>
   Widget build(BuildContext context) {
     final order = _order;
     if (order == null) return _emptyState();
-    final rate =
-        context.watch<RatesStore>().rateFor(order.listing.currency);
-    if (rate == null) return _emptyState();
+    // Account orders are priced in MMK — no exchange rate.
+    final rate = order.isAccount
+        ? null
+        : context.watch<RatesStore>().rateFor(order.listing.currency);
+    if (!order.isAccount && rate == null) return _emptyState();
     final l10n = widget.l10n;
     // Keyboard-safe layout (Gary's phone: keyboard covered the
     // chat text). The pushed Scaffold does not resize; instead
@@ -520,7 +542,7 @@ class _EscrowScreenState extends State<EscrowScreen>
       ),
     );
   }
-  Widget _chatSection(Order order, CurrencyRate rate, L10n l10n,
+  Widget _chatSection(Order order, CurrencyRate? rate, L10n l10n,
       {bool compact = false}) {
     final orderId = widget.orderId;
     final chat = _chatService;
@@ -609,7 +631,11 @@ class _EscrowScreenState extends State<EscrowScreen>
               runSpacing: 6,
               children: [
                 _participantChip(Icons.person, l10n('you'), TpColors.blue),
-                _participantChip(Icons.storefront, order.listing.agentName,
+                _participantChip(
+                    order.isAccount
+                        ? Icons.person_outline
+                        : Icons.storefront,
+                    order.listing.agentName,
                     TpColors.green),
                 _participantChip(
                     Icons.shield, l10n('adminGary'), TpColors.gold),
@@ -838,7 +864,7 @@ class _EscrowScreenState extends State<EscrowScreen>
   /// fee (1%), receive (Buy only), total. No Pay button, no
   /// min/max range — payment confirmation happens in the chat
   /// with Admin Gary.
-  Widget _escrowCard(Order order, CurrencyRate rate, L10n l10n,
+  Widget _escrowCard(Order order, CurrencyRate? rate, L10n l10n,
       {bool compact = false}) {
     final listing = order.listing;
     final isBuy = order.direction == 'buy';
@@ -866,7 +892,8 @@ class _EscrowScreenState extends State<EscrowScreen>
                     size: 18, color: TpColors.blue),
                 const SizedBox(width: 6),
                 Flexible(
-                  child: Text(l10n('escrowOrder'),
+                  child: Text(
+                      order.isAccount ? order.title : l10n('escrowOrder'),
                       overflow: TextOverflow.ellipsis,
                       style: Theme.of(context).textTheme.titleSmall),
                 ),
@@ -900,22 +927,35 @@ class _EscrowScreenState extends State<EscrowScreen>
               // when the keyboard closes.
               const SizedBox(height: 6),
               Text(
-                '${isBuy ? l10n('buy') : l10n('sell')} '
-                '${isBuy ? formatForeign(order.receiveForeign) : formatForeign(order.amount)} '
-                '${listing.currency} · ${l10n('total')} '
-                '${formatMmk(total)} MMK',
+                order.isAccount
+                    ? '${order.title} · ${l10n('total')} '
+                        '${formatMmk(total)} MMK'
+                    : '${isBuy ? l10n('buy') : l10n('sell')} '
+                        '${isBuy ? formatForeign(order.receiveForeign) : formatForeign(order.amount)} '
+                        '${listing.currency} · ${l10n('total')} '
+                        '${formatMmk(total)} MMK',
                 key: const ValueKey('escrowCompactSummary'),
                 style: const TextStyle(
                     fontSize: 13,
                     fontWeight: FontWeight.w700,
                     height: kMyLineHeight),
               ),
+            ] else if (order.isAccount) ...[
+            // Account card: title, price, fee, total only — no rate.
+            const SizedBox(height: 10),
+            _moneyRow(order.platform, l10n('price'),
+                '${formatMmk(exchange)} MMK'),
+            _moneyRow(l10n('fee'), '1%', '${formatMmk(fee)} MMK'),
+            const Divider(height: 16),
+            _moneyRow(l10n('total'), l10n('payTo'),
+                '${formatMmk(total)} MMK',
+                bold: true),
             ] else ...[
             const SizedBox(height: 10),
             _moneyRow(
               l10n('rate'),
               '${isBuy ? l10n('buy') : l10n('sell')} ${listing.currency}',
-              order.rateText(rate),
+              order.rateText(rate!),
             ),
             Row(
               children: [
