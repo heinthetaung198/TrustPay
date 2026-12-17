@@ -98,28 +98,43 @@ async function claimEvent(eventId) {
 }
 
 async function tokensFor(uids) {
-  const entries = await Promise.all(
+  // Per-device docs (fcmTokens/{uid}/devices/*) plus the
+  // legacy single-token doc, deduped by token. Device entries
+  // first so dead-token pruning removes the device doc.
+  const perUser = await Promise.all(
     logic.uniqUids(uids).map(async (uid) => {
+      const entries = [];
       try {
+        const devices = await db
+          .collection("fcmTokens")
+          .doc(uid)
+          .collection("devices")
+          .limit(20)
+          .get();
+        devices.forEach((doc) =>
+          entries.push({uid, token: doc.get("token"), deviceId: doc.id})
+        );
         const snap = await db.collection("fcmTokens").doc(uid).get();
-        const token = snap.exists ? snap.get("token") : null;
-        return logic.isDeliverableToken(token) ? {uid, token} : null;
+        if (snap.exists) entries.push({uid, token: snap.get("token")});
       } catch (err) {
         logger.warn("token read failed", {code: err && err.code});
-        return null;
       }
+      return entries;
     })
   );
-  return entries.filter(Boolean);
+  return logic.dedupeTokenEntries(perUser.flat());
 }
 
-async function pruneToken(uid, token) {
+async function pruneToken(entry) {
   try {
-    const ref = db.collection("fcmTokens").doc(uid);
+    const base = db.collection("fcmTokens").doc(entry.uid);
+    const ref = entry.deviceId
+      ? base.collection("devices").doc(entry.deviceId)
+      : base;
     const snap = await ref.get();
     // Only delete if the stored token is still the dead one —
     // the user may have re-registered a fresh token since.
-    if (snap.exists && snap.get("token") === token) {
+    if (snap.exists && snap.get("token") === entry.token) {
       await ref.delete();
     }
   } catch (err) {
@@ -250,7 +265,7 @@ async function notify(recipientUids, type, orderId, order, extra) {
   await Promise.all(
     result.responses.map((resp, i) => {
       if (!resp.success && logic.shouldPrune(resp.error && resp.error.code)) {
-        return pruneToken(targets[i].uid, targets[i].token);
+        return pruneToken(targets[i]);
       }
       return null;
     })
@@ -264,7 +279,9 @@ exports.notifyNewOrder = onDocumentCreated(
     if (!order) return;
     if (!(await claimEvent(event.id))) return;
     const recipients = logic.newOrderRecipients(order, await adminUids());
-    await notify(recipients, "new_order", event.params.orderId, order);
+    await notify(recipients, "new_order", event.params.orderId, order, {
+      eventId: event.id,
+    });
   }
 );
 
@@ -289,6 +306,7 @@ exports.notifyNewMessage = onDocumentCreated(
     await notify(recipients, "new_message", orderId, order, {
       senderName: msg.senderName,
       text: msg.text,
+      eventId: event.params.messageId,
     });
   }
 );
@@ -308,6 +326,7 @@ exports.notifyOrderStatus = onDocumentUpdated(
     );
     await notify(recipients, "status", event.params.orderId, after, {
       to: after.status,
+      eventId: event.id,
     });
   }
 );

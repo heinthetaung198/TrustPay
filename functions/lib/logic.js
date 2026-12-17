@@ -150,12 +150,34 @@ const VIBRATE_PATTERN = [200, 100, 200];
 /// for the same order replaces the older notification in the
 /// shade instead of stacking, and renotify:true makes the
 /// replacement ring/vibrate again.
-function notificationTag(type, orderId) {
+function notificationTag(type, orderId, eventId) {
   const clean = (v) =>
     String(v || "").replace(/[^A-Za-z0-9_-]/g, "").slice(0, 64);
   const t = clean(type) || "update";
   const id = clean(orderId);
-  return id ? `trustpay-${t}-${id}` : `trustpay-${t}`;
+  const ev = clean(eventId);
+  // Unique per event/message: same-tag replacement can be
+  // silently swallowed by some phones (MIUI), so every alert
+  // gets a fresh tag and rings as a new notification.
+  const base = id ? `trustpay-${t}-${id}` : `trustpay-${t}`;
+  return ev ? `${base}-${ev}` : base;
+}
+
+/// Dedupe token entries ({uid, token, deviceId?}) by token,
+/// keeping the first (device entries are passed before the
+/// legacy doc, so pruning targets the device doc). Drops
+/// undeliverable tokens.
+function dedupeTokenEntries(entries) {
+  const seen = new Set();
+  const out = [];
+  for (const e of entries || []) {
+    if (!e || !isDeliverableToken(e.token)) continue;
+    const token = e.token.trim();
+    if (seen.has(token)) continue;
+    seen.add(token);
+    out.push({...e, token});
+  }
+  return out;
 }
 
 /// DATA-ONLY FCM message (2026-12-16 fix). Evidence: a manual
@@ -181,7 +203,7 @@ function messageFor(type, orderId, order, extra) {
       url: deepLink(orderId),
       orderId: String(orderId || ""),
       type: String(type || ""),
-      tag: notificationTag(type, orderId),
+      tag: notificationTag(type, orderId, extra && extra.eventId),
     },
     webpush: {headers: {Urgency: "high", TTL: "86400"}},
   };
@@ -302,6 +324,7 @@ module.exports = {
   notificationFor,
   VIBRATE_PATTERN,
   notificationTag,
+  dedupeTokenEntries,
   messageFor,
   deepLink,
   isDeliverableToken,

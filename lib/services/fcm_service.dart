@@ -53,6 +53,7 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_messaging/firebase_messaging.dart';
 import 'package:flutter/foundation.dart';
 
+import '../device_info.dart';
 import 'auth_service.dart';
 
 /// VAPID key for Firebase Cloud Messaging web push.
@@ -67,6 +68,7 @@ class FcmService extends ChangeNotifier {
   final FirebaseMessaging? _messagingOverride;
   final FirebaseFirestore? _firestoreOverride;
   final AuthService? _auth;
+  final DeviceInfo Function() _deviceInfo;
 
   String? _uid;
   String? _token;
@@ -99,9 +101,11 @@ class FcmService extends ChangeNotifier {
     FirebaseMessaging? messaging,
     FirebaseFirestore? firestore,
     AuthService? auth,
+    DeviceInfo Function()? deviceInfo,
   })  : _messagingOverride = messaging,
         _firestoreOverride = firestore,
-        _auth = auth {
+        _auth = auth,
+        _deviceInfo = deviceInfo ?? currentDeviceInfo {
     _uid = _auth?.currentUser?.uid;
     // Ask once, after the first sign-in — never on first load.
     _authSub = _auth?.authStateChanges.listen((user) {
@@ -185,6 +189,7 @@ class FcmService extends ChangeNotifier {
     final messaging = _messaging;
     if (messaging == null) return;
     _initialized = true;
+    updateFcmServiceWorker();
     try {
       // onMessage is a static stream on FirebaseMessaging; it
       // fires for foreground messages only (the service worker
@@ -261,10 +266,25 @@ class FcmService extends ChangeNotifier {
     final uid = _uid;
     if (db == null || uid == null) return;
     try {
-      await db.collection('fcmTokens').doc(uid).set({
+      final info = _deviceInfo();
+      final data = {
         'token': token,
         'platform': _platform,
         'updatedAt': FieldValue.serverTimestamp(),
+      };
+      // Legacy single-token doc (sender still reads it) plus a
+      // per-device doc, so signing in on a second phone/browser
+      // no longer overwrites this device's token.
+      await db.collection('fcmTokens').doc(uid).set(data);
+      await db
+          .collection('fcmTokens')
+          .doc(uid)
+          .collection('devices')
+          .doc(info.deviceId)
+          .set({
+        ...data,
+        'standalone': info.standalone,
+        'userAgent': info.userAgent,
       });
     } catch (e) {
       _lastError = e.toString();

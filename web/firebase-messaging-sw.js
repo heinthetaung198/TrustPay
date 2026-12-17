@@ -46,6 +46,16 @@ firebase.initializeApp({
 
 const messaging = firebase.messaging();
 
+// Take over promptly when a fixed worker ships, instead of
+// waiting for every tab to close (a stale worker can keep
+// swallowing notifications). Compat SDK stays 10.13.2: it is
+// the version verified live on Gary's phone; aligning with
+// the page SDK is not worth an unverified jump.
+self.addEventListener('install', () => self.skipWaiting());
+self.addEventListener('activate', (event) => {
+  event.waitUntil(self.clients.claim());
+});
+
 // Background message (app closed / in background): the
 // Cloud Functions sender sends DATA-ONLY messages (title,
 // body, url, tag all in data) and this worker is the single
@@ -74,12 +84,24 @@ messaging.onBackgroundMessage((payload) => {
     vibrate: [200, 100, 200],
     silent: false,
     renotify: true,
+    // Stay in the shade until dismissed — a missed alert for
+    // a money order must not auto-expire unseen.
+    requireInteraction: true,
     tag: data.tag || 'trustpay-update',
     data: {
       url: data.url || '/',
     },
   };
-  return self.registration.showNotification(title, options);
+  return self.registration.showNotification(title, options).catch(() =>
+    // Minimal retry: if rich options (vibrate/requireInteraction)
+    // are rejected on some browser, still show something.
+    self.registration.showNotification(title, {
+      body: options.body,
+      icon: options.icon,
+      tag: options.tag,
+      data: options.data,
+    })
+  );
 });
 
 // Tapping the notification: focus the app tab if it is already open,

@@ -127,6 +127,14 @@ test("message is data-only: SW displays, headers only in webpush", () => {
   assert.equal(msg.data.orderId, "order42");
   assert.equal(msg.data.type, "new_message");
   assert.equal(msg.data.tag, "trustpay-new_message-order42");
+  // Unique tag per message/event so same-tag replacement is
+  // never silently swallowed.
+  const msg2 = logic.messageFor("new_message", "order42", order, {
+    text: "hi",
+    eventId: "msg99",
+  });
+  assert.equal(msg2.data.tag, "trustpay-new_message-order42-msg99");
+  assert.notEqual(msg2.data.tag, msg.data.tag);
   for (const v of Object.values(msg.data)) {
     assert.equal(typeof v, "string");
   }
@@ -213,4 +221,20 @@ test("telegram blocked/dead chat removes link, others keep it", () => {
   assert.equal(logic.shouldRemoveTelegramLink(400, "Bad Request: chat not found"), true);
   assert.equal(logic.shouldRemoveTelegramLink(400, "message is too long"), false);
   assert.equal(logic.shouldRemoveTelegramLink(500, "Internal"), false);
+});
+
+test("dedupeTokenEntries: devices + legacy, deduped, FIDs dropped", () => {
+  const long = "x".repeat(140);
+  const other = "y".repeat(140);
+  const out = logic.dedupeTokenEntries([
+    {uid: "u1", token: long, deviceId: "phone"},
+    {uid: "u1", token: long}, // legacy duplicate
+    {uid: "u1", token: other, deviceId: "laptop"},
+    {uid: "u2", token: "z".repeat(22)}, // old FID
+    {uid: "u2", token: null},
+    null,
+  ]);
+  assert.equal(out.length, 2);
+  assert.equal(out[0].deviceId, "phone");
+  assert.equal(out[1].deviceId, "laptop");
 });

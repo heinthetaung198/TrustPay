@@ -356,6 +356,29 @@ service cloud.firestore {
         && request.resource.data.platform in ['web', 'android', 'ios']
         && request.resource.data.updatedAt is timestamp;
       allow delete: if isSignedIn() && request.auth.uid == uid;
+
+      // Per-device tokens: each phone/browser keeps its own
+      // doc so a second sign-in cannot overwrite the first
+      // device's token. Owner-only; the sender (Admin SDK)
+      // reads them all and prunes dead ones.
+      match /devices/{deviceId} {
+        allow read: if isSignedIn()
+          && (request.auth.uid == uid || isAdmin());
+        allow create, update: if isSignedIn()
+          && request.auth.uid == uid
+          && request.resource.data.token is string
+          && request.resource.data.token.size() > 0
+          && request.resource.data.token.size() < 500
+          && request.resource.data.platform in ['web', 'android', 'ios']
+          && request.resource.data.standalone is bool
+          && request.resource.data.userAgent is string
+          && request.resource.data.userAgent.size() <= 200
+          && request.resource.data.updatedAt is timestamp
+          && request.resource.data.keys().hasOnly(
+               ['token', 'platform', 'standalone', 'userAgent',
+                'updatedAt']);
+        allow delete: if isSignedIn() && request.auth.uid == uid;
+      }
     }
 
     // ---------- Telegram notifications ----------
