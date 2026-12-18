@@ -1,15 +1,19 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
+import '../data.dart';
 import '../l10n.dart';
 import '../open_url.dart';
 import '../services/auth_service.dart';
+import '../services/orders_service.dart';
 import '../services/telegram_service.dart';
 import '../widgets.dart';
 import 'agent_apply_intro_screen.dart';
 import 'boost_screen.dart';
 import 'dashboard_screen.dart';
+import 'escrow_screen.dart';
 import 'help_screen.dart';
+import 'orders_screen.dart';
 import 'settings_screen.dart';
 import 'wallet_screen.dart';
 
@@ -51,11 +55,16 @@ class ProfileScreen extends StatelessWidget {
         _header(context, auth),
         if (auth != null && auth.isSignedIn) _statusCard(context, auth),
         if (auth != null && auth.isSignedIn && auth.uid != null)
+          _ProfileStatsSection(
+              l10n: l10n, auth: auth, onLanguageChanged: onLanguageChanged),
+        if (auth != null && auth.isSignedIn && auth.uid != null)
           _telegramCard(context, auth.uid!),
         SectionTitle(l10n('profile')),
         _menu(context, auth),
-        SectionTitle(l10n('orderHistory')),
-        _emptyOrders(l10n),
+        if (auth == null || !auth.isSignedIn) ...[
+          SectionTitle(l10n('orderHistory')),
+          _emptyOrders(l10n),
+        ],
         const SizedBox(height: 24),
       ],
     );
@@ -560,6 +569,318 @@ class ProfileScreen extends StatelessWidget {
                   height: kMyLineHeight),
             ),
           ],
+        ),
+      ),
+    );
+  }
+}
+
+
+/// Role-based trading totals computed from the role-scoped
+/// orders stream. Only COMPLETED orders count toward volume
+/// (exchange value, fee excluded); open orders are counted
+/// separately. Account sales (seller in the agentId slot) are
+/// included for users and agents.
+class ProfileStats {
+  final int boughtMmk;
+  final int soldMmk;
+  final int tradedMmk;
+  final int feesMmk;
+  final int completedCount;
+  final int openCount;
+  final int asBuyerMmk;
+  final int asBuyerCount;
+  const ProfileStats({
+    this.boughtMmk = 0,
+    this.soldMmk = 0,
+    this.tradedMmk = 0,
+    this.feesMmk = 0,
+    this.completedCount = 0,
+    this.openCount = 0,
+    this.asBuyerMmk = 0,
+    this.asBuyerCount = 0,
+  });
+}
+
+ProfileStats computeProfileStats(
+    List<Order> orders, String uid, String role) {
+  final completed = orders.where((o) => o.status == 'completed');
+  final open = orders.where((o) => !isFinalOrder(o)).length;
+  int sum(Iterable<Order> os) =>
+      os.fold(0, (a, o) => a + o.exchangeMmk);
+  if (role == 'admin') {
+    return ProfileStats(
+      tradedMmk: sum(completed),
+      feesMmk: completed.fold(0, (a, o) => a + o.feeMmk),
+      completedCount: completed.length,
+      openCount: open,
+    );
+  }
+  final asAgent =
+      completed.where((o) => o.resolvedAgentId == uid).toList();
+  final asBuyer = completed.where((o) => o.buyerId == uid).toList();
+  if (role == 'agent') {
+    return ProfileStats(
+      tradedMmk: sum(asAgent),
+      completedCount: asAgent.length,
+      openCount: open,
+      asBuyerMmk: sum(asBuyer),
+      asBuyerCount: asBuyer.length,
+    );
+  }
+  // User / agent-pending: bought = money buy + account buy;
+  // sold = money sell + account sales as seller.
+  final bought = asBuyer.where((o) => o.direction == 'buy');
+  final sold = [
+    ...asBuyer.where((o) => o.direction != 'buy' && !o.isAccount),
+    ...asAgent.where((o) => o.isAccount),
+  ];
+  final mine = {...asBuyer.map((o) => o.id), ...sold.map((o) => o.id)};
+  return ProfileStats(
+    boughtMmk: sum(bought),
+    soldMmk: sum(sold),
+    completedCount: mine.length,
+    openCount: open,
+  );
+}
+
+/// Stats card + recent completed history, fed by the same
+/// role-scoped stream as the Orders tab (admin all; everyone
+/// else incoming-as-agent/seller merged with own-as-buyer, so
+/// account sales show too). Stateful so the stream is created
+/// once per role/uid, not on every rebuild.
+class _ProfileStatsSection extends StatefulWidget {
+  final L10n l10n;
+  final AuthService auth;
+  final ValueChanged<bool> onLanguageChanged;
+  const _ProfileStatsSection(
+      {required this.l10n,
+      required this.auth,
+      required this.onLanguageChanged});
+  @override
+  State<_ProfileStatsSection> createState() => _ProfileStatsSectionState();
+}
+
+class _ProfileStatsSectionState extends State<_ProfileStatsSection> {
+  String? _key;
+  Stream<List<Order>>? _stream;
+  Stream<List<Order>> Function()? _factory;
+
+  L10n get l10n => widget.l10n;
+
+  @override
+  Widget build(BuildContext context) {
+    final ordersService = context.watch<OrdersService?>();
+    if (ordersService == null) return const SizedBox.shrink();
+    return StreamBuilder<String>(
+      stream: widget.auth.roleStream,
+      initialData: widget.auth.currentRole,
+      builder: (context, roleSnap) {
+        final role = roleSnap.data ?? widget.auth.currentRole;
+        final uid = widget.auth.uid ?? '';
+        final key = '$role/$uid';
+        if (_key != key) {
+          _key = key;
+          _factory = () => (widget.auth.isAdmin || role == 'admin')
+              ? ordersService.watchAllOrders()
+              : mergeOrderStreams(
+                  ordersService.watchOrdersForAgent(uid),
+                  ordersService.watchOrdersForBuyer(uid));
+          _stream = _factory!();
+        }
+        return StreamBuilder<List<Order>>(
+          stream: _stream,
+          builder: (context, snapshot) {
+            if (snapshot.hasError) {
+              return Padding(
+                padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
+                child: Text(l10n('somethingWentWrong'),
+                    style: const TextStyle(
+                        fontSize: 12.5,
+                        color: TpColors.muted,
+                        height: kMyLineHeight)),
+              );
+            }
+            final orders = snapshot.data ?? const <Order>[];
+            final stats = computeProfileStats(orders, uid, role);
+            final recent = orders
+                .where((o) => o.status == 'completed')
+                .take(5)
+                .toList();
+            return Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                SectionTitle(l10n('tradingStats')),
+                _statsCard(role, stats),
+                SectionTitle(l10n('orderHistory'),
+                    action: l10n('seeAll'),
+                    onAction: () => Navigator.of(context).push(
+                          MaterialPageRoute(
+                            builder: (_) => OrderHistoryScreen(
+                              l10n: l10n,
+                              myanmar: l10n.my,
+                              onLanguageChanged:
+                                  widget.onLanguageChanged,
+                              streamFactory: _factory!,
+                            ),
+                          ),
+                        )),
+                if (recent.isEmpty)
+                  Padding(
+                    padding:
+                        const EdgeInsets.symmetric(horizontal: 16),
+                    child: Text(l10n('noHistoryOrders'),
+                        style: const TextStyle(
+                            fontSize: 12.5,
+                            color: TpColors.muted,
+                            height: kMyLineHeight)),
+                  )
+                else
+                  Padding(
+                    padding:
+                        const EdgeInsets.symmetric(horizontal: 16),
+                    child: Column(
+                        children: recent
+                            .map((o) => _historyRow(context, o))
+                            .toList()),
+                  ),
+              ],
+            );
+          },
+        );
+      },
+    );
+  }
+
+  Widget _statsCard(String role, ProfileStats s) {
+    String mmk(int v) => '${formatMmk(v)} MMK';
+    final tiles = <(String, String)>[
+      if (role == 'admin') ...[
+        (l10n('platformVolume'), mmk(s.tradedMmk)),
+        (l10n('feesCollected'), mmk(s.feesMmk)),
+      ] else if (role == 'agent') ...[
+        (l10n('totalTraded'), mmk(s.tradedMmk)),
+        if (s.asBuyerCount > 0)
+          (l10n('asBuyer'), '${mmk(s.asBuyerMmk)} (${s.asBuyerCount})'),
+      ] else ...[
+        (l10n('totalBought'), mmk(s.boughtMmk)),
+        (l10n('totalSold'), mmk(s.soldMmk)),
+      ],
+      (l10n('completedOrdersCount'), '${s.completedCount}'),
+      (l10n('openOrdersCount'), '${s.openCount}'),
+    ];
+    return Card(
+      key: const ValueKey('profileStatsCard'),
+      margin: const EdgeInsets.symmetric(horizontal: 16),
+      elevation: 0,
+      color: TpColors.card,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(12),
+        side: const BorderSide(color: TpColors.border),
+      ),
+      child: Padding(
+        padding: const EdgeInsets.all(12),
+        child: Wrap(
+          spacing: 12,
+          runSpacing: 12,
+          children: tiles
+              .map((t) => SizedBox(
+                    width: 150,
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(t.$1,
+                            style: const TextStyle(
+                                fontSize: 12,
+                                color: TpColors.muted,
+                                height: kMyLineHeight)),
+                        const SizedBox(height: 2),
+                        Text(t.$2,
+                            style: const TextStyle(
+                                fontSize: 15,
+                                fontWeight: FontWeight.w800,
+                                color: TpColors.blue,
+                                height: kMyLineHeight)),
+                      ],
+                    ),
+                  ))
+              .toList(),
+        ),
+      ),
+    );
+  }
+
+  Widget _historyRow(BuildContext context, Order order) {
+    final d = order.createdAt;
+    final date = d == null
+        ? '—'
+        : '${d.day.toString().padLeft(2, '0')}/'
+            '${d.month.toString().padLeft(2, '0')}/${d.year}';
+    final title = order.isAccount
+        ? order.title
+        : '${order.direction == 'buy' ? l10n('buy') : l10n('sell')} '
+            '${formatForeign(order.amount)} ${order.currency}';
+    return Card(
+      key: ValueKey('profileHistory_${order.id}'),
+      margin: const EdgeInsets.only(bottom: 8),
+      elevation: 0,
+      color: TpColors.card,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(12),
+        side: const BorderSide(color: TpColors.border),
+      ),
+      child: InkWell(
+        borderRadius: BorderRadius.circular(12),
+        onTap: () => Navigator.of(context).push(
+          MaterialPageRoute(
+            builder: (_) => PushedEscrowScreen(
+              l10n: l10n,
+              order: order,
+              orderId: order.id.isEmpty ? null : order.id,
+              myanmar: l10n.my,
+              onLanguageChanged: widget.onLanguageChanged,
+            ),
+          ),
+        ),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+          child: Row(
+            children: [
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(title,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
+                            fontSize: 13.5,
+                            fontWeight: FontWeight.w700,
+                            height: kMyLineHeight)),
+                    Text('$date · ${formatMmk(order.totalMmk)} MMK',
+                        style: const TextStyle(
+                            fontSize: 12,
+                            color: TpColors.muted,
+                            height: kMyLineHeight)),
+                  ],
+                ),
+              ),
+              Container(
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                decoration: BoxDecoration(
+                  color: TpColors.blueLight,
+                  borderRadius: BorderRadius.circular(20),
+                ),
+                child: Text(l10n.orderStatus(order.status),
+                    style: const TextStyle(
+                        fontSize: 11,
+                        fontWeight: FontWeight.w600,
+                        color: TpColors.blue,
+                        height: kMyLineHeight)),
+              ),
+            ],
+          ),
         ),
       ),
     );
