@@ -47,20 +47,33 @@ class ProfileScreen extends StatelessWidget {
         _ => l10n('roleUser'),
       };
 
+  /// One bad section must never grey the whole tab: a section
+  /// that throws while building degrades to a small error card,
+  /// header/menu/other sections stay. (Layout-phase failures are
+  /// caught by the bounded TpErrorCard installed in main().)
+  Widget _safe(Widget Function() build) {
+    try {
+      return build();
+    } catch (_) {
+      return const TpErrorCard();
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final auth = context.watch<AuthService?>();
     return ListView(
       children: [
-        _header(context, auth),
-        if (auth != null && auth.isSignedIn) _statusCard(context, auth),
+        _safe(() => _header(context, auth)),
+        if (auth != null && auth.isSignedIn)
+          _safe(() => _statusCard(context, auth)),
         if (auth != null && auth.isSignedIn && auth.uid != null)
-          _ProfileStatsSection(
-              l10n: l10n, auth: auth, onLanguageChanged: onLanguageChanged),
+          _safe(() => _ProfileStatsSection(
+              l10n: l10n, auth: auth, onLanguageChanged: onLanguageChanged)),
         if (auth != null && auth.isSignedIn && auth.uid != null)
-          _telegramCard(context, auth.uid!),
+          _safe(() => _telegramCard(context, auth.uid!)),
         SectionTitle(l10n('profile')),
-        _menu(context, auth),
+        _safe(() => _menu(context, auth)),
         if (auth == null || !auth.isSignedIn) ...[
           SectionTitle(l10n('orderHistory')),
           _emptyOrders(l10n),
@@ -296,11 +309,15 @@ class ProfileScreen extends StatelessWidget {
                       ),
                     ),
                     if (connected && link.username != null)
-                      Text('@${link.username}',
-                          style: const TextStyle(
-                              fontSize: 12.5,
-                              color: TpColors.muted,
-                              height: kMyLineHeight)),
+                      Flexible(
+                        child: Text('@${link.username}',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(
+                                fontSize: 12.5,
+                                color: TpColors.muted,
+                                height: kMyLineHeight)),
+                      ),
                   ],
                 ),
                 const SizedBox(height: 6),
@@ -686,7 +703,11 @@ class _ProfileStatsSectionState extends State<_ProfileStatsSection> {
               : mergeOrderStreams(
                   ordersService.watchOrdersForAgent(uid),
                   ordersService.watchOrdersForBuyer(uid));
-          _stream = _factory!();
+          try {
+            _stream = _factory!();
+          } catch (_) {
+            return _errorLine();
+          }
         }
         return StreamBuilder<List<Order>>(
           stream: _stream,
@@ -720,8 +741,13 @@ class _ProfileStatsSectionState extends State<_ProfileStatsSection> {
       AsyncSnapshot<List<Order>> snapshot, String uid, String role) {
     final orders = snapshot.data ?? const <Order>[];
     final stats = computeProfileStats(orders, uid, role);
+    // Dedupe by id (merged streams / legacy docs can repeat an
+    // order; duplicate keys in the history Column throw and
+    // grey the tab in release).
+    final seen = <String>{};
     final recent = orders
         .where((o) => o.status == 'completed')
+        .where((o) => o.id.isEmpty || seen.add(o.id))
         .take(5)
         .toList();
     return Column(
@@ -757,9 +783,10 @@ class _ProfileStatsSectionState extends State<_ProfileStatsSection> {
             padding:
                 const EdgeInsets.symmetric(horizontal: 16),
             child: Column(
-                children: recent
-                    .map((o) => _historyRow(context, o))
-                    .toList()),
+                children: [
+                  for (var i = 0; i < recent.length; i++)
+                    _safeRow(context, recent[i], i),
+                ]),
           ),
       ],
     );
@@ -823,7 +850,15 @@ class _ProfileStatsSectionState extends State<_ProfileStatsSection> {
     );
   }
 
-  Widget _historyRow(BuildContext context, Order order) {
+  Widget _safeRow(BuildContext context, Order order, int index) {
+    try {
+      return _historyRow(context, order, index);
+    } catch (_) {
+      return const TpErrorCard();
+    }
+  }
+
+  Widget _historyRow(BuildContext context, Order order, int index) {
     final d = order.createdAt;
     final date = d == null
         ? '—'
@@ -834,7 +869,7 @@ class _ProfileStatsSectionState extends State<_ProfileStatsSection> {
         : '${order.direction == 'buy' ? l10n('buy') : l10n('sell')} '
             '${formatForeign(order.amount)} ${order.currency}';
     return Card(
-      key: ValueKey('profileHistory_${order.id}'),
+      key: ValueKey('profileHistory_${index}_${order.id}'),
       margin: const EdgeInsets.only(bottom: 8),
       elevation: 0,
       color: TpColors.card,
@@ -878,19 +913,23 @@ class _ProfileStatsSectionState extends State<_ProfileStatsSection> {
                   ],
                 ),
               ),
-              Container(
-                padding:
-                    const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-                decoration: BoxDecoration(
-                  color: TpColors.blueLight,
-                  borderRadius: BorderRadius.circular(20),
+              Flexible(
+                child: Container(
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                  decoration: BoxDecoration(
+                    color: TpColors.blueLight,
+                    borderRadius: BorderRadius.circular(20),
+                  ),
+                  child: Text(l10n.orderStatus(order.status),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                          fontSize: 11,
+                          fontWeight: FontWeight.w600,
+                          color: TpColors.blue,
+                          height: kMyLineHeight)),
                 ),
-                child: Text(l10n.orderStatus(order.status),
-                    style: const TextStyle(
-                        fontSize: 11,
-                        fontWeight: FontWeight.w600,
-                        color: TpColors.blue,
-                        height: kMyLineHeight)),
               ),
             ],
           ),

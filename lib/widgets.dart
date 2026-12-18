@@ -28,6 +28,39 @@ class TpColors {
 /// to every inline style that can carry Myanmar text.
 const double kMyLineHeight = 1.4;
 
+/// Release builds replace a throwing widget with a full-size grey
+/// ErrorWidget — inside a ListView that grey box expands to fill
+/// the whole tab (Gary's Profile, 2026-12-18, twice). Install a
+/// bounded, visible error card instead so one bad section can
+/// never blank a whole screen; the rest of the tab stays usable.
+void installTpErrorWidget() {
+  ErrorWidget.builder = (details) => const TpErrorCard();
+}
+
+class TpErrorCard extends StatelessWidget {
+  const TpErrorCard({super.key});
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      key: const ValueKey('tpErrorCard'),
+      height: 72,
+      margin: const EdgeInsets.fromLTRB(16, 12, 16, 0),
+      padding: const EdgeInsets.symmetric(horizontal: 16),
+      alignment: Alignment.centerLeft,
+      decoration: BoxDecoration(
+        color: TpColors.card,
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: TpColors.border),
+      ),
+      child: const Text(
+        'Something went wrong. Please reopen the app.',
+        style: TextStyle(
+            fontSize: 13, color: TpColors.muted, height: kMyLineHeight),
+      ),
+    );
+  }
+}
+
 class TpTheme {
   static ThemeData light() {
     return ThemeData(
@@ -89,8 +122,12 @@ class SectionTitle extends StatelessWidget {
       padding: const EdgeInsets.fromLTRB(16, 16, 16, 8),
       child: Row(
         children: [
-          Text(title, style: Theme.of(context).textTheme.titleMedium),
-          const Spacer(),
+          Expanded(
+            child: Text(title,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: Theme.of(context).textTheme.titleMedium),
+          ),
           if (action != null)
             TextButton(
               onPressed: onAction,

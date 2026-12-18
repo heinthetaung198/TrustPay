@@ -286,5 +286,133 @@ void main() {
           matchesGoldenFile('goldens/profile_admin_en_390.png'));
       expect(orders.orders, isEmpty); // fake unused guard
     });
+
+    testWidgets('malformed variants + dup ids + big text, no grey',
+        (tester) async {
+      tester.view.physicalSize = const Size(360, 800);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.resetPhysicalSize);
+      final oldBuilder = ErrorWidget.builder;
+      installTpErrorWidget();
+      final orders = _FakeOrders()
+        ..orders = [
+          _oldThbOrder('dup', {}),
+          _oldThbOrder('dup', {}),
+          _oldThbOrder('', {'amount': double.nan, 'price': null}),
+          _oldThbOrder('huge', {
+            'amount': 1e12,
+            'exchangeMmk': 999999999,
+            'totalMmk': 1009999999,
+            'createdAt': null,
+            'direction': 'weird',
+            'currency': 'XXX',
+            'status': 'completed',
+          }),
+          _order('acct',
+              buyerId: 'other',
+              agentId: 'me',
+              type: 'account',
+              title: 'Very long account title ' * 10,
+              exchange: 80000),
+        ];
+      await tester.pumpWidget(MultiProvider(
+        providers: [
+          ChangeNotifierProvider<AuthService>.value(
+              value: _FakeAuth('admin')),
+          Provider<OrdersService>.value(value: orders),
+          Provider<TelegramService>.value(value: _FakeTelegram()),
+        ],
+        child: MaterialApp(
+          theme: TpTheme.light(),
+          builder: (context, child) => MediaQuery(
+            data: MediaQuery.of(context)
+                .copyWith(textScaler: const TextScaler.linear(1.5)),
+            child: child!,
+          ),
+          home: Scaffold(
+            body: ProfileScreen(
+                l10n: const L10n(false),
+                onOpenOrders: () {},
+                onLanguageChanged: (_) {}),
+          ),
+        ),
+      ));
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+      expect(find.byKey(const ValueKey('profileStatsCard')),
+          findsOneWidget);
+      expect(find.text('Trading summary'), findsOneWidget);
+      ErrorWidget.builder = oldBuilder;
+    });
+
+    testWidgets('throwing section degrades, tab stays usable',
+        (tester) async {
+      tester.view.physicalSize = const Size(390, 844);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.resetPhysicalSize);
+      final oldBuilder = ErrorWidget.builder;
+      installTpErrorWidget();
+      await tester.pumpWidget(MultiProvider(
+        providers: [
+          ChangeNotifierProvider<AuthService>.value(
+              value: _FakeAuth('admin')),
+          Provider<OrdersService>.value(value: _ThrowingOrders()),
+          Provider<TelegramService>.value(value: _FakeTelegram()),
+        ],
+        child: MaterialApp(
+          theme: TpTheme.light(),
+          home: Scaffold(
+            body: ProfileScreen(
+                l10n: const L10n(false),
+                onOpenOrders: () {},
+                onLanguageChanged: (_) {}),
+          ),
+        ),
+      ));
+      await tester.pumpAndSettle();
+      // Header/menu/telegram still render; stats shows error line.
+      expect(find.text('Telegram connected'), findsOneWidget);
+      expect(find.text('My Orders'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+      ErrorWidget.builder = oldBuilder;
+    });
+
+    testWidgets('ErrorWidget is a bounded card, not full grey',
+        (tester) async {
+      final oldBuilder = ErrorWidget.builder;
+      installTpErrorWidget();
+      await tester.pumpWidget(MaterialApp(
+        home: Scaffold(
+          body: ListView(children: [
+            const Text('above'),
+            Builder(builder: (_) => throw StateError('boom')),
+            const Text('below'),
+          ]),
+        ),
+      ));
+      await tester.pump();
+      expect(find.byKey(const ValueKey('tpErrorCard')), findsOneWidget);
+      expect(find.text('above'), findsOneWidget);
+      final size =
+          tester.getSize(find.byKey(const ValueKey('tpErrorCard')));
+      expect(size.height, lessThan(100));
+      tester.takeException();
+      ErrorWidget.builder = oldBuilder;
+    });
   });
+}
+
+class _ThrowingOrders implements OrdersService {
+  @override
+  Future<String> createOrder(Order order) async => 'o1';
+  @override
+  Stream<List<Order>> watchOrdersForBuyer(String uid) =>
+      throw StateError('boom');
+  @override
+  Stream<List<Order>> watchOrdersForAgent(String uid) =>
+      throw StateError('boom');
+  @override
+  Stream<List<Order>> watchAllOrders() => throw StateError('boom');
+  @override
+  Future<void> updateOrderStatus(String orderId, String status) async {}
 }

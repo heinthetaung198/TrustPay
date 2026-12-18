@@ -31,6 +31,7 @@ import 'widgets.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
+  installTpErrorWidget();
   // Firebase initialisation (real config in firebase_options.dart,
   // project monaddailynews). If init fails (offline / wrong
   // config), every Firestore/Auth call fails at runtime
