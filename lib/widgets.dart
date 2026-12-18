@@ -535,6 +535,7 @@ String formatMmk(int value) {
 /// Formats a foreign-currency amount, e.g. 10 -> "10", 1000 -> "1,000",
 /// 12.5 -> "12.5". Whole numbers never show ".00".
 String formatForeign(double value) {
+  if (!value.isFinite) return '0';
   final fixed = value.toStringAsFixed(2);
   final trimmed = fixed
       .replaceAll(RegExp(r'0+$'), '')

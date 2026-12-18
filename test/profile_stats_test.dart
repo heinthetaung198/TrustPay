@@ -1,5 +1,7 @@
+import 'dart:async';
 import 'dart:io';
 
+import 'package:cloud_firestore/cloud_firestore.dart' hide Order;
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -10,6 +12,7 @@ import 'package:trustpay/l10n.dart';
 import 'package:trustpay/screens/profile_screen.dart';
 import 'package:trustpay/services/auth_service.dart';
 import 'package:trustpay/services/orders_service.dart';
+import 'package:trustpay/services/telegram_service.dart';
 import 'package:trustpay/widgets.dart';
 
 Future<void> _loadFonts() async {
@@ -68,6 +71,50 @@ class _FakeOrders implements OrdersService {
   @override
   Future<void> updateOrderStatus(String orderId, String status) async {}
 }
+
+class _StreamOrders implements OrdersService {
+  _StreamOrders(this.controller);
+  final StreamController<List<Order>> controller;
+  @override
+  Future<String> createOrder(Order order) async => 'o1';
+  @override
+  Stream<List<Order>> watchOrdersForBuyer(String uid) => controller.stream;
+  @override
+  Stream<List<Order>> watchOrdersForAgent(String uid) => controller.stream;
+  @override
+  Stream<List<Order>> watchAllOrders() => controller.stream;
+  @override
+  Future<void> updateOrderStatus(String orderId, String status) async {}
+}
+
+class _FakeTelegram extends TelegramService {
+  @override
+  Stream<TelegramLink?> watchLink(String uid) =>
+      Stream.value(const TelegramLink(username: 'gary'));
+  @override
+  Future<String> createLinkCode(String uid) async => 'code';
+  @override
+  Future<void> disconnect(String uid) async {}
+}
+
+/// Old Firestore order shape: no type/title/category, THB buy.
+Order _oldThbOrder(String id, Map<String, dynamic> extra) =>
+    Order.fromMap({
+      'listingId': 'l1',
+      'agentId': 'agent-uid',
+      'agentName': 'heinlay lay06',
+      'buyerId': 'buyer-uid',
+      'currency': 'THB',
+      'direction': 'buy',
+      'price': 650,
+      'amount': 650.0,
+      'exchangeMmk': 100000,
+      'feeMmk': 1000,
+      'totalMmk': 101000,
+      'status': 'completed',
+      'createdAt': Timestamp.fromDate(DateTime(2026, 12, 14, 0, 30)),
+      ...extra,
+    }, docId: id);
 
 Order _order(String id,
         {String buyerId = 'me',
@@ -185,5 +232,59 @@ void main() {
             matchesGoldenFile('goldens/profile_${role}_my_390.png'));
       });
     }
+  });
+
+  group('Profile grey-screen regression (Gary phone 2026-12-18)', () {
+    testWidgets(
+        'admin EN, Telegram connected, old + malformed orders render',
+        (tester) async {
+      tester.view.physicalSize = const Size(390, 844);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.resetPhysicalSize);
+      final controller = StreamController<List<Order>>.broadcast();
+      addTearDown(controller.close);
+      final orders = _FakeOrders();
+      await tester.pumpWidget(MultiProvider(
+        providers: [
+          ChangeNotifierProvider<AuthService>.value(
+              value: _FakeAuth('admin')),
+          Provider<OrdersService>.value(value: _StreamOrders(controller)),
+          Provider<TelegramService>.value(value: _FakeTelegram()),
+        ],
+        child: MaterialApp(
+          theme: TpTheme.light(),
+          home: Scaffold(
+            body: ProfileScreen(
+                l10n: const L10n(false),
+                onOpenOrders: () {},
+                onLanguageChanged: (_) {}),
+          ),
+        ),
+      ));
+      await tester.pump();
+      // Real Firestore stream emits after first frame. Second
+      // order is malformed legacy data: price 0, no stored MMK
+      // snapshot -> THB unitMmk Infinity; this used to throw
+      // Infinity-toInt in build and grey the whole Profile tab.
+      controller.add([
+        _oldThbOrder('abcAGCmJu', {}),
+        _oldThbOrder('malformed', {
+          'price': 0,
+          'exchangeMmk': null,
+          'feeMmk': null,
+          'totalMmk': null,
+        }),
+      ]);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 100));
+      expect(tester.takeException(), isNull);
+      expect(find.byKey(const ValueKey('profileStatsCard')),
+          findsOneWidget);
+      expect(find.text('Trading summary'), findsOneWidget);
+      expect(find.text('Telegram connected'), findsOneWidget);
+      await expectLater(find.byType(MaterialApp),
+          matchesGoldenFile('goldens/profile_admin_en_390.png'));
+      expect(orders.orders, isEmpty); // fake unused guard
+    });
   });
 }

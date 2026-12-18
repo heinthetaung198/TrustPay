@@ -432,15 +432,21 @@ class Order {
 
   /// MMK actually exchanged: Buy = pay / 1.01 (fee stripped out);
   /// Sell = amount x rate. The stored snapshot wins when present.
-  int get exchangeMmk =>
-      storedExchangeMmk ??
-      (isAccount
-          // Account price is the exchange value; fee is added on
-          // top (total = price x 1.01), same 1% as money trades.
-          ? amount.round()
-          : (direction == 'buy' && payMmk != null)
-              ? (payMmk! / 1.01).round()
-              : (amount * unitMmk).round());
+  int get exchangeMmk {
+    if (storedExchangeMmk != null) return storedExchangeMmk!;
+    // Finite-safe: a legacy/malformed order (missing price ->
+    // THB unitMmk Infinity, NaN amount) must read as 0, never
+    // throw Infinity/NaN-toInt inside a build (grey screen on
+    // Gary's phone, 2026-12-18 Profile stats).
+    final raw = isAccount
+        // Account price is the exchange value; fee is added on
+        // top (total = price x 1.01), same 1% as money trades.
+        ? amount
+        : (direction == 'buy' && payMmk != null)
+            ? payMmk! / 1.01
+            : amount * unitMmk;
+    return raw.isFinite ? raw.round() : 0;
+  }
 
   /// TrustPay's 1% escrow fee on the exchange value. Buy: whatever
   /// of the pay is left after the exchange (pay - exchange), so
@@ -469,8 +475,11 @@ class Order {
 
   /// Foreign the user receives (Buy) — the exchanged MMK at the
   /// agent's sell price; the amount sold (Sell).
-  double get receiveForeign =>
-      direction == 'buy' ? exchangeMmk / unitMmk : amount;
+  double get receiveForeign {
+    if (direction != 'buy') return amount.isFinite ? amount : 0;
+    final raw = exchangeMmk / unitMmk;
+    return raw.isFinite ? raw : 0;
+  }
 
   /// "1 USD = 5,359 MMK" style text for the stored price.
   /// [rate] is only used for formatting (base label, decimals).

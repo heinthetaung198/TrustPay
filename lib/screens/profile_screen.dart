@@ -691,64 +691,77 @@ class _ProfileStatsSectionState extends State<_ProfileStatsSection> {
         return StreamBuilder<List<Order>>(
           stream: _stream,
           builder: (context, snapshot) {
-            if (snapshot.hasError) {
-              return Padding(
-                padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
-                child: Text(l10n('somethingWentWrong'),
-                    style: const TextStyle(
-                        fontSize: 12.5,
-                        color: TpColors.muted,
-                        height: kMyLineHeight)),
-              );
+            if (snapshot.hasError) return _errorLine();
+            // Never let a malformed legacy order take the whole
+            // Profile tab down as a release grey ErrorWidget
+            // (Gary's phone, 2026-12-18): stats/history failures
+            // degrade to a visible error line, header/menu stay.
+            try {
+              return _statsAndHistory(context, snapshot, uid, role);
+            } catch (_) {
+              return _errorLine();
             }
-            final orders = snapshot.data ?? const <Order>[];
-            final stats = computeProfileStats(orders, uid, role);
-            final recent = orders
-                .where((o) => o.status == 'completed')
-                .take(5)
-                .toList();
-            return Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                SectionTitle(l10n('tradingStats')),
-                _statsCard(role, stats),
-                SectionTitle(l10n('orderHistory'),
-                    action: l10n('seeAll'),
-                    onAction: () => Navigator.of(context).push(
-                          MaterialPageRoute(
-                            builder: (_) => OrderHistoryScreen(
-                              l10n: l10n,
-                              myanmar: l10n.my,
-                              onLanguageChanged:
-                                  widget.onLanguageChanged,
-                              streamFactory: _factory!,
-                            ),
-                          ),
-                        )),
-                if (recent.isEmpty)
-                  Padding(
-                    padding:
-                        const EdgeInsets.symmetric(horizontal: 16),
-                    child: Text(l10n('noHistoryOrders'),
-                        style: const TextStyle(
-                            fontSize: 12.5,
-                            color: TpColors.muted,
-                            height: kMyLineHeight)),
-                  )
-                else
-                  Padding(
-                    padding:
-                        const EdgeInsets.symmetric(horizontal: 16),
-                    child: Column(
-                        children: recent
-                            .map((o) => _historyRow(context, o))
-                            .toList()),
-                  ),
-              ],
-            );
           },
         );
       },
+    );
+  }
+
+  Widget _errorLine() => Padding(
+        padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
+        child: Text(l10n('somethingWentWrong'),
+            style: const TextStyle(
+                fontSize: 12.5,
+                color: TpColors.muted,
+                height: kMyLineHeight)),
+      );
+
+  Widget _statsAndHistory(BuildContext context,
+      AsyncSnapshot<List<Order>> snapshot, String uid, String role) {
+    final orders = snapshot.data ?? const <Order>[];
+    final stats = computeProfileStats(orders, uid, role);
+    final recent = orders
+        .where((o) => o.status == 'completed')
+        .take(5)
+        .toList();
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        SectionTitle(l10n('tradingStats')),
+        _statsCard(role, stats),
+        SectionTitle(l10n('orderHistory'),
+            action: l10n('seeAll'),
+            onAction: () => Navigator.of(context).push(
+                  MaterialPageRoute(
+                    builder: (_) => OrderHistoryScreen(
+                      l10n: l10n,
+                      myanmar: l10n.my,
+                      onLanguageChanged:
+                          widget.onLanguageChanged,
+                      streamFactory: _factory!,
+                    ),
+                  ),
+                )),
+        if (recent.isEmpty)
+          Padding(
+            padding:
+                const EdgeInsets.symmetric(horizontal: 16),
+            child: Text(l10n('noHistoryOrders'),
+                style: const TextStyle(
+                    fontSize: 12.5,
+                    color: TpColors.muted,
+                    height: kMyLineHeight)),
+          )
+        else
+          Padding(
+            padding:
+                const EdgeInsets.symmetric(horizontal: 16),
+            child: Column(
+                children: recent
+                    .map((o) => _historyRow(context, o))
+                    .toList()),
+          ),
+      ],
     );
   }
 
