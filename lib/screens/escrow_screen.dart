@@ -273,13 +273,16 @@ class _EscrowScreenState extends State<EscrowScreen>
     ];
   }
 
-  /// Only the agent/seller on this order (or Admin Gary) may
-  /// confirm/reject, only while waiting, only a persisted order.
+  /// Only the agent/seller on this order may confirm/reject
+  /// (Gary 2026-12-18: agent only — NOT admin, NOT buyer; if
+  /// Gary is the agent on his own listing he sees them as the
+  /// agent). Only while waiting, only a persisted order.
+  /// Admin keeps the separate Close button.
   bool get _canConfirmReject =>
       _status == 'pending_agent' &&
       widget.orderId != null &&
       _order != null &&
-      (_myUid == _order!.resolvedAgentId || _auth?.isAdmin == true);
+      _myUid == _order!.resolvedAgentId;
 
   Future<void> _confirmOrReject(bool confirm) async {
     final orderId = widget.orderId;

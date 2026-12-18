@@ -196,13 +196,13 @@ pricing — the math above is exactly `Order` in `lib/data.dart`
 | Status | Meaning | Who moves TO it |
 |---|---|---|
 | `pending_agent` | Waiting agent/seller price confirm; buyer must NOT pay yet. | (initial, buyer creates) |
-| `pending_payment` | Price confirmed, buyer has not paid yet. | agent/seller or admin, from `pending_agent` |
+| `pending_payment` | Price confirmed, buyer has not paid yet. | agent/seller ONLY (Gary 2026-12-18), from `pending_agent` |
 | `paid` | Buyer sent MMK to Gary's KPay. | buyer, from `pending_payment` |
 | `confirmed` | Gary confirmed receipt, told the agent to send. | admin, from `paid` |
 | `agent_sent` | Agent sent the foreign currency / delivered the account. | agent, from `confirmed` |
 | `completed` | Buyer confirmed receipt, escrow released. | buyer, from `agent_sent`; or admin resolving a dispute |
 | `disputed` | A participant opened a dispute. | buyer, agent, or admin, from any open status |
-| `cancelled` | Trade called off / agent rejected before completion. | agent/seller reject or buyer/admin (from `pending_agent`), buyer (from `pending_payment`), admin (from `paid`/`confirmed`/dispute) |
+| `cancelled` | Trade called off / agent rejected before completion. | agent/seller reject ONLY (from `pending_agent`; admin uses Close), buyer (from `pending_payment`), admin (from `paid`/`confirmed`/dispute) |
 | `refunded` | Admin returned the buyer's money. | admin, from `disputed` |
 
 `completed`, `cancelled`, `refunded` are **terminal** — no further

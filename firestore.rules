@@ -239,12 +239,13 @@ service cloud.firestore {
     // refunded) have no outgoing transition.
     function canTransition(from, to, uid, buyerId, agentId) {
       return
-        // agent/seller (or admin) confirms the price; only then
-        // may the buyer pay. Reject = cancel before payment.
+        // agent/seller ONLY confirms the price (Gary 2026-12-18:
+        // not admin, not buyer); only then may the buyer pay.
+        // Reject = agent/seller only; admin uses Close instead.
         (from == 'pending_agent' && to == 'pending_payment'
-            && (uid == agentId || isAdmin()))
+            && uid == agentId)
         || (from == 'pending_agent' && to == 'cancelled'
-            && (uid == agentId || uid == buyerId || isAdmin()))
+            && uid == agentId)
         // buyer marks "I paid" (buyer sent MMK to Gary's KPay)
         || (from == 'pending_payment' && to == 'paid' && uid == buyerId)
         // buyer or admin calls the trade off before payment

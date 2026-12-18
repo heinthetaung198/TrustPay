@@ -91,14 +91,21 @@ void main() {
           isAdmin: admin,
         );
 
-    test('agent/admin confirm, agent/buyer/admin reject', () {
+    test('agent ONLY confirms/rejects (not admin, not buyer)', () {
       expect(can('pending_agent', 'pending_payment', 'agent1'), isTrue);
+      // Gary 2026-12-18: admin must NOT confirm/reject.
       expect(can('pending_agent', 'pending_payment', 'x', admin: true),
-          isTrue);
+          isFalse);
       expect(can('pending_agent', 'pending_payment', 'buyer1'), isFalse);
       expect(can('pending_agent', 'cancelled', 'agent1'), isTrue);
-      expect(can('pending_agent', 'cancelled', 'buyer1'), isTrue);
-      expect(can('pending_agent', 'cancelled', 'x', admin: true), isTrue);
+      expect(can('pending_agent', 'cancelled', 'buyer1'), isFalse);
+      expect(can('pending_agent', 'cancelled', 'x', admin: true), isFalse);
+      // Gary as agent on his own listing: uid == agentId works
+      // even with the admin flag set.
+      expect(can('pending_agent', 'pending_payment', 'agent1', admin: true),
+          isTrue);
+      expect(can('pending_agent', 'cancelled', 'agent1', admin: true),
+          isTrue);
       expect(can('pending_agent', 'paid', 'buyer1'), isFalse);
       expect(can('pending_agent', 'completed', 'agent1'), isFalse);
       expect(can('pending_agent', 'completed', 'x', admin: true), isTrue);
@@ -237,6 +244,30 @@ void main() {
     await tester.pumpAndSettle();
     expect(orders.updates, [('order1', 'cancelled')]);
     expect(find.byKey(const ValueKey('chatClosedLine')), findsOneWidget);
+  });
+
+  testWidgets('admin sees no Confirm/Reject, only Close; '
+      'Gary-as-agent sees Confirm/Reject', (tester) async {
+    tester.view.physicalSize = const Size(390, 844);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.resetPhysicalSize);
+    // Admin (not the agent): no confirm/reject, Close stays.
+    await tester.pumpWidget(escrowWrap(
+        FakeAuthService(
+            signedIn: true, role: 'admin', admin: true, uidValue: 'admin1'),
+        _RecordingOrders()));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('agentConfirmButton')), findsNothing);
+    expect(find.byKey(const ValueKey('agentRejectButton')), findsNothing);
+    expect(find.byKey(const ValueKey('closeOrderButton')), findsOneWidget);
+    // Gary is the agent on his own listing: buttons show.
+    await tester.pumpWidget(escrowWrap(
+        FakeAuthService(
+            signedIn: true, role: 'admin', admin: true, uidValue: 'agent1'),
+        _RecordingOrders()));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('agentConfirmButton')), findsOneWidget);
+    expect(find.byKey(const ValueKey('agentRejectButton')), findsOneWidget);
   });
 
   testWidgets('marketplace paused floating listing is not orderable',

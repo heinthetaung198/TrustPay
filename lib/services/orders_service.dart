@@ -10,10 +10,11 @@
 // Status lifecycle (the rules enforce it; [canTransition] mirrors
 // it client-side so the UI gets a fast, clear error instead of a
 // rules rejection):
-//   pending_agent -> pending_payment (agent/seller or admin
-//                                     confirms the price)
-//   pending_agent -> cancelled    (agent/seller rejects, buyer
-//                                  or admin calls it off)
+//   pending_agent -> pending_payment (agent/seller ONLY
+//                                     confirms the price —
+//                                     Gary 2026-12-18)
+//   pending_agent -> cancelled    (agent/seller ONLY rejects;
+//                                  admin uses Close instead)
 //   pending_payment -> paid        (buyer)
 //   pending_payment -> cancelled  (buyer or admin)
 //   paid -> confirmed             (admin)
@@ -232,16 +233,18 @@ class OrdersService {
     if (from == 'completed' || from == 'cancelled' || from == 'refunded') {
       return false;
     }
-    // Agent/seller (or admin) confirms the price — only then
-    // may the buyer pay. Reject = cancel before any payment.
+    // Agent/seller ONLY confirms the price (Gary 2026-12-18:
+    // not admin, not buyer) — only then may the buyer pay.
+    // Reject = agent/seller only cancels before any payment;
+    // admin intervention is the Close button (-> completed).
     if (from == 'pending_agent' &&
         to == 'pending_payment' &&
-        (uid == agentId || isAdmin)) {
+        uid == agentId) {
       return true;
     }
     if (from == 'pending_agent' &&
         to == 'cancelled' &&
-        (uid == agentId || uid == buyerId || isAdmin)) {
+        uid == agentId) {
       return true;
     }
     // Buyer marks "I paid" (buyer sent MMK to Gary's KPay).
