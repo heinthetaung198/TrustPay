@@ -154,7 +154,8 @@ const Set<String> finalOrderStatuses = {
 bool isFinalOrder(Order order) =>
     finalOrderStatuses.contains(order.status);
 
-/// Open = not final (pending_payment / paid / confirmed /
+/// Open = not final (pending_agent / pending_payment / paid /
+/// confirmed /
 /// agent_sent / disputed). An unknown status counts as open so
 /// it stays visible in the working list instead of vanishing
 /// into History.

@@ -36,17 +36,47 @@ class RatesStore extends ChangeNotifier {
 
   CurrencyRate? rateFor(String code) => rateForCode(_rates.rates, code);
 
+  /// Currencies whose reference mid moved >3% at the last live
+  /// update (Gary 2026-12-18 guardrail): floating listings in
+  /// these pause until the next update, so a noisy feed jump
+  /// cannot silently reprice every agent. Demo -> first live is
+  /// never a jump (only live -> live is compared).
+  final Set<String> _jumpedCodes = {};
+  Set<String> get jumpedCodes => Set.unmodifiable(_jumpedCodes);
+  bool referenceJumped(String code) => _jumpedCodes.contains(code);
+
+  /// Reference is stale when it is not live at all (demo
+  /// fallback) or older than 2 hours — floating prices must not
+  /// trade off an old reference.
+  bool get referenceStale =>
+      !_rates.isLive ||
+      DateTime.now().difference(_rates.updatedAt) >
+          const Duration(hours: 2);
+
   Timer? _retryTimer;
+  Timer? _refreshTimer;
   bool _disposed = false;
 
   RatesStore({
     http.Client? client,
     int maxAttempts = 3,
     Duration retryDelay = const Duration(seconds: 1),
+    LiveRates? initialRates,
   })  : _client = client,
         _maxAttempts = maxAttempts,
         _retryDelay = retryDelay {
-    _load();
+    // Tests may seed rates; production always loads live.
+    if (initialRates != null) {
+      _rates = initialRates;
+    } else {
+      _load();
+      // Rates refresh hourly server-side; re-fetch every 30 min
+      // so a long-open app sees new references (and stale/jump
+      // guardrails can engage and clear). Cancellable timer,
+      // cancelled on dispose — no pending-timer test leaks.
+      _refreshTimer =
+          Timer.periodic(const Duration(minutes: 30), (_) => _load());
+    }
   }
 
   Future<void> _load() async {
@@ -54,6 +84,13 @@ class RatesStore extends ChangeNotifier {
       final live = await fetchLiveRates(client: _client);
       if (_disposed) return;
       if (live.isLive || attempt == _maxAttempts) {
+        if (live.isLive && _rates.isLive) {
+          _jumpedCodes
+            ..clear()
+            ..addAll(_jumpedBetween(_rates, live));
+        } else if (live.isLive) {
+          _jumpedCodes.clear();
+        }
         _rates = live;
         notifyListeners();
         return;
@@ -73,10 +110,27 @@ class RatesStore extends ChangeNotifier {
     return completer.future;
   }
 
+  /// Codes whose reference mid ((buy+sell)/2) moved >3%
+  /// between two live snapshots.
+  static Set<String> _jumpedBetween(LiveRates before, LiveRates after) {
+    final out = <String>{};
+    for (final next in after.rates) {
+      final prev = rateForCode(before.rates, next.code);
+      if (prev == null) continue;
+      final prevMid = (prev.buy + prev.sell) / 2;
+      final nextMid = (next.buy + next.sell) / 2;
+      if (prevMid > 0 && (nextMid - prevMid).abs() / prevMid > 0.03) {
+        out.add(next.code);
+      }
+    }
+    return out;
+  }
+
   @override
   void dispose() {
     _disposed = true;
     _retryTimer?.cancel();
+    _refreshTimer?.cancel();
     super.dispose();
   }
 }

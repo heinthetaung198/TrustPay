@@ -236,7 +236,7 @@ class _TrustPayAppState extends State<TrustPayApp> {
   /// IMMEDIATELY with the local order — pushed as a route above
   /// the Orders tab list, so Back returns to the list (which now
   /// contains the order) — then persist the order in Firestore
-  /// in the background (status 'pending_payment') and attach the
+  /// in the background (status 'pending_agent') and attach the
   /// returned id when it lands. Awaiting the Firestore write
   /// first left the user sitting on the Marketplace with no
   /// feedback for the network round-trip.

@@ -158,7 +158,7 @@ void main() {
   /// locally (optimistic) and the listing appears immediately.
   /// The listing's prices are the agent's own and ignore the
   /// reference (in tests the live rate fetch fails, so the demo
-  /// rates apply: USD buy ref 4,500, sell ref 4,480).
+  /// rates apply: USD display buy ref 4,469, sell ref 4,477).
   Future<void> seedTestListing(WidgetTester tester,
       {String sell = '5359', String buy = '5253'}) async {
     await tester.tap(find.text('Marketplace'));
@@ -478,9 +478,8 @@ void main() {
     expect(find.text('You'), findsOneWidget);
     expect(find.text('Test Agent'), findsWidgets);
     expect(find.text('Admin Gary'), findsOneWidget);
-    expect(
-        find.text('Admin Gary will send the KPay number in this chat'),
-        findsOneWidget);
+    // Agent-confirm step: buyer waits, must not pay yet.
+    expect(find.textContaining('Do NOT pay yet'), findsOneWidget);
     expect(find.textContaining('Order summary: Buy 10 USD'), findsOneWidget);
     expect(find.text('54,126 MMK'), findsWidgets);
 
@@ -507,20 +506,21 @@ void main() {
     // No layout overflow anywhere on the Home screen.
     expect(tester.takeException(), isNull);
 
-    // Demo rates in tests: USD 4,500/4,480, THB ฿755/฿759,
-    // KRW 3.412/3.397, MYR 1,075.0/1,070.3, SGD 3,474.1/3,458.6.
+    // Demo display in tests (spread calibration, all currencies):
+    // USD 4,469/4,477, THB ฿750/฿773, KRW 3.378/3.431,
+    // MYR 1,064.3/1,081.0, SGD 3,439.4/3,493.2.
     // Every row shows MMK (THB quotes in baht, MMK in its label).
-    expect(find.text('4,500 MMK'), findsOneWidget);
-    expect(find.text('4,480 MMK'), findsOneWidget);
-    expect(find.text('฿755'), findsOneWidget);
-    expect(find.text('฿759'), findsOneWidget);
+    expect(find.text('4,469 MMK'), findsOneWidget);
+    expect(find.text('4,477 MMK'), findsOneWidget);
+    expect(find.text('฿750'), findsOneWidget);
+    expect(find.text('฿773'), findsOneWidget);
     expect(find.text('100,000 MMK ='), findsOneWidget);
-    expect(find.text('3.412 MMK'), findsOneWidget);
-    expect(find.text('3.397 MMK'), findsOneWidget);
-    expect(find.text('1,075.0 MMK'), findsOneWidget);
-    expect(find.text('1,070.3 MMK'), findsOneWidget);
-    expect(find.text('3,474.1 MMK'), findsOneWidget);
-    expect(find.text('3,458.6 MMK'), findsOneWidget);
+    expect(find.text('3.378 MMK'), findsOneWidget);
+    expect(find.text('3.431 MMK'), findsOneWidget);
+    expect(find.text('1,064.3 MMK'), findsOneWidget);
+    expect(find.text('1,081.0 MMK'), findsOneWidget);
+    expect(find.text('3,439.4 MMK'), findsOneWidget);
+    expect(find.text('3,493.2 MMK'), findsOneWidget);
 
     await expectLater(
       find.byType(MaterialApp),
@@ -544,12 +544,12 @@ void main() {
     // No layout overflow even with a larger system font, and every
     // row's values are still present in full.
     expect(tester.takeException(), isNull);
-    expect(find.text('4,500 MMK'), findsOneWidget);
-    expect(find.text('4,480 MMK'), findsOneWidget);
-    expect(find.text('฿755'), findsOneWidget);
-    expect(find.text('฿759'), findsOneWidget);
-    expect(find.text('1,075.0 MMK'), findsOneWidget);
-    expect(find.text('3,474.1 MMK'), findsOneWidget);
+    expect(find.text('4,469 MMK'), findsOneWidget);
+    expect(find.text('4,477 MMK'), findsOneWidget);
+    expect(find.text('฿750'), findsOneWidget);
+    expect(find.text('฿773'), findsOneWidget);
+    expect(find.text('1,064.3 MMK'), findsOneWidget);
+    expect(find.text('3,439.4 MMK'), findsOneWidget);
   });
 
   /// Switches the app to Myanmar via the AppBar language toggle.
@@ -600,10 +600,10 @@ void main() {
     expect(find.text('100,000 MMK ='), findsOneWidget);
     expect(find.text('ဝယ်'), findsWidgets);
     expect(find.text('ရောင်း'), findsWidgets);
-    expect(find.text('4,500 MMK'), findsOneWidget);
-    expect(find.text('4,480 MMK'), findsOneWidget);
-    expect(find.text('฿755'), findsOneWidget);
-    expect(find.text('฿759'), findsOneWidget);
+    expect(find.text('4,469 MMK'), findsOneWidget);
+    expect(find.text('4,477 MMK'), findsOneWidget);
+    expect(find.text('฿750'), findsOneWidget);
+    expect(find.text('฿773'), findsOneWidget);
     // The Monetized tile label fits on one line now (the old
     // "Monetized အကောင့်များ" split the Myanmar word in two).
     expect(find.text('Monetized အကောင့်'), findsOneWidget);

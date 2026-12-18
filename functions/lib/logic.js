@@ -57,6 +57,8 @@ function statusRecipients(order, adminUids, from, to) {
   const agent = order.agentId;
   const admins = adminUids || [];
   switch (to) {
+    case "pending_payment": // agent confirmed price -> buyer pays
+      return without([buyer, ...admins], [agent]);
     case "paid": // buyer paid -> agent + admin act next
       return without([agent, ...admins], [buyer]);
     case "confirmed": // admin confirmed -> buyer + agent
@@ -64,9 +66,14 @@ function statusRecipients(order, adminUids, from, to) {
     case "agent_sent": // agent sent -> buyer + admin
       return without([buyer, ...admins], [agent]);
     case "completed": // buyer confirmed OR admin closed
-    case "cancelled":
     case "refunded":
       return uniqUids([buyer, agent]);
+    case "cancelled":
+      // Agent/seller reject at pending_agent -> buyer + admin;
+      // other cancels -> buyer + agent.
+      return from === "pending_agent"
+        ? without([buyer, ...admins], [agent])
+        : uniqUids([buyer, agent]);
     case "disputed": // anyone may open it; tell everyone
       return participants(order, admins);
     default:
@@ -96,6 +103,10 @@ function orderSummary(order) {
 }
 
 const STATUS_TEXT = {
+  pending_payment: [
+    "ဈေး အတည်ပြုပြီးပါပြီ — ငွေ ပေးချေနိုင်ပါပြီ",
+    "Price confirmed — you may pay now",
+  ],
   paid: ["ငွေပေးချေပြီးပါပြီ", "Payment marked as paid"],
   confirmed: ["Admin အတည်ပြုပြီးပါပြီ", "Admin confirmed"],
   agent_sent: ["Agent ပို့ပြီးပါပြီ", "Agent sent"],
@@ -112,7 +123,7 @@ function notificationFor(type, order, extra) {
     case "new_order":
       return {
         title: "TrustPay — အော်ဒါအသစ် / New order",
-        body: `အော်ဒါအသစ် ရောက်လာပါပြီ${suffix}။ Chat ဖွင့်ကြည့်ပါ။ / A new order arrived${suffix}. Open the chat.`,
+        body: `အော်ဒါအသစ် ရောက်လာပါပြီ${suffix}။ ဈေး အတည်ပြုပေးပါ။ / A new order arrived${suffix}. Please confirm the price.`,
       };
     case "new_message": {
       const sender =
@@ -129,7 +140,10 @@ function notificationFor(type, order, extra) {
       };
     }
     case "status": {
-      const pair = STATUS_TEXT[extra && extra.to] || [
+      const pair =
+        extra && extra.to === "cancelled" && extra.from === "pending_agent"
+          ? ["အော်ဒါ ပယ်ချလိုက်ပါပြီ", "Order rejected"]
+          : STATUS_TEXT[extra && extra.to] || [
         "အော်ဒါ အခြေအနေ ပြောင်းသွားပါပြီ",
         "Order status changed",
       ];

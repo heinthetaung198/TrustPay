@@ -36,6 +36,35 @@ const Map<String, ({String base, String quote, double factor, bool invert})>
   'SGD': (base: '1 SGD', quote: 'MMK', factor: 1, invert: false),
 };
 
+/// Display spread calibration for every currency (indicative
+/// retail spread).
+///
+/// Raw rates come from the USD street rate plus crosses, so
+/// their buy/sell spreads are far narrower than what agents
+/// actually quote. Gary directed widening ALL currencies on
+/// 2026-12-18. Calibration at that day's raw rates:
+///   THB raw buy 157.59 / sell 159.56 -> display ฿620 / ฿650
+///     per 100,000 MMK (Gary's agent quote; lakh figures are
+///     inverted, so Buy derives from raw sell, Sell from raw
+///     buy — see displayBuyValue).
+///   USD raw buy 5,367 / sell 5,434 -> display 5,330 / 5,430
+///     (Gary's market screenshot buy 5,330 / sell 5,430).
+///   KRW/MYR/SGD: no agent quote known, so indicative factors
+///     widen each to a ~3.3% retail spread (buy x0.99,
+///     sell x1.01).
+/// Display layer only — raw rates and agent listing prices are
+/// never adjusted. The displayed figures are also the floating
+/// pricing reference bases (see referenceSellPriceValue /
+/// referenceBuyPriceValue), so floating listings track the
+/// same agent-like levels the card shows.
+const Map<String, ({double buy, double sell})> kDisplaySpreadFactors = {
+  'USD': (buy: 0.9931, sell: 0.9993),
+  'THB': (buy: 0.989, sell: 1.024),
+  'KRW': (buy: 0.99, sell: 1.01),
+  'MYR': (buy: 0.99, sell: 1.01),
+  'SGD': (buy: 0.99, sell: 1.01),
+};
+
 class CurrencyRate {
   final String code;
   final double buy;
@@ -64,11 +93,61 @@ class CurrencyRate {
   String get buyText => format(buy);
   String get sellText => format(sell);
 
-  /// Display form, e.g. USD "5,301", THB "฿641", KRW "4.020".
+  /// Display form, e.g. USD "5,301", THB "฿620", KRW "4.020".
   /// Per-unit rows keep their own decimals; the THB lakh figure is a
   /// whole number — decimals there add noise, not clarity.
-  String get displayBuy => _displayValue(buy);
-  String get displaySell => _displayValue(sell);
+  ///
+  /// THB is inverted (baht per 100,000 MMK), so the labels flip
+  /// with the unit: "Buy" is the baht a user RECEIVES for
+  /// 100,000 MMK, which comes from the raw SELL rate
+  /// (100,000 / sell), and "Sell" is the baht a user GIVES for
+  /// 100,000 MMK, from the raw BUY rate (100,000 / buy).
+  /// Without the flip the card showed Buy ฿635 / Sell ฿627,
+  /// backwards against agent quotes of Buy ฿620 / Sell ฿650.
+  /// Every currency then gets the indicative retail spread
+  /// calibration above (buy factor < 1, sell factor > 1 for
+  /// per-unit currencies; THB's lakh factors widen the same
+  /// way in baht terms).
+  String get displayBuy => formatDisplay(displayBuyValue);
+  String get displaySell => formatDisplay(displaySellValue);
+
+  /// Numeric display values behind [displayBuy] / [displaySell].
+  double get displayBuyValue =>
+      _displayNumber(code == 'THB' ? sell : buy) *
+      (kDisplaySpreadFactors[code]?.buy ?? 1);
+  double get displaySellValue =>
+      _displayNumber(code == 'THB' ? buy : sell) *
+      (kDisplaySpreadFactors[code]?.sell ?? 1);
+
+  /// Reference hint for an agent's own SELL price field (the
+  /// price at which the agent sells foreign currency to a user).
+  /// Per-unit currencies hint the displayed Sell figure; THB
+  /// lakh hints the displayed Buy figure, because an agent's
+  /// THB sellPrice is the baht a buyer receives per 100,000
+  /// MMK (฿620-style).
+  String get referenceSellPriceHint =>
+      code == 'THB' ? displayBuy : displaySell;
+
+  /// Numeric reference base for an agent's SELL price (floating
+  /// pricing): THB lakh = displayBuy (฿620-style, baht the buyer
+  /// receives per 100,000 MMK); per-unit = displaySell.
+  double get referenceSellPriceValue =>
+      code == 'THB' ? displayBuyValue : displaySellValue;
+
+  /// Reference hint for an agent's own BUY price field (the
+  /// price at which the agent buys foreign currency from a
+  /// user). Per-unit currencies hint the displayed Buy figure;
+  /// THB lakh hints the displayed Sell figure, because an
+  /// agent's THB buyPrice is the baht a seller gives per
+  /// 100,000 MMK (฿650-style).
+  String get referenceBuyPriceHint =>
+      code == 'THB' ? displaySell : displayBuy;
+
+  /// Numeric reference base for an agent's BUY price (floating
+  /// pricing): THB lakh = displaySell (฿650-style, baht the
+  /// seller gives per 100,000 MMK); per-unit = displayBuy.
+  double get referenceBuyPriceValue =>
+      code == 'THB' ? displaySellValue : displayBuyValue;
 
   /// Display value with its unit, e.g. USD "5,263 MMK", THB "฿641".
   /// The THB row quotes in baht — its MMK is in the row label
@@ -78,11 +157,10 @@ class CurrencyRate {
   String get displaySellWithUnit =>
       code == 'THB' ? displaySell : '$displaySell MMK';
 
-  String _displayValue(double perUnit) {
+  double _displayNumber(double perUnit) {
     final d = kRateDisplay[code];
-    if (d == null) return buyText;
-    final v = d.invert ? d.factor / perUnit : perUnit * d.factor;
-    return formatDisplay(v);
+    if (d == null) return perUnit;
+    return d.invert ? d.factor / perUnit : perUnit * d.factor;
   }
 
   /// Formats an already-converted display number the same way the

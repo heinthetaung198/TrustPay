@@ -140,7 +140,7 @@ void main() {
         agentId: 'agent-uid',
       );
       final map = order.toMap();
-      expect(map['status'], 'pending_payment');
+      expect(map['status'], 'pending_agent');
       expect(map['price'], 5348);
       expect(map['exchangeMmk'], 99010);
       expect(map['feeMmk'], 990);
@@ -150,7 +150,7 @@ void main() {
       final restored = Order.fromMap(map, listing: usdListing());
       expect(restored.id, 'order-1');
       expect(restored.buyerId, 'buyer-uid');
-      expect(restored.status, 'pending_payment');
+      expect(restored.status, 'pending_agent');
       // The stored snapshot is used, not recomputed.
       expect(restored.exchangeMmk, 99010);
       expect(restored.feeMmkValue, 990);

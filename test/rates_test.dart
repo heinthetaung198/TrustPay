@@ -31,6 +31,97 @@ Future<void> _waitUntil(bool Function() condition) async {
 }
 
 void main() {
+  group('display spread calibration, all currencies', () {
+    // Gary's agent quote 2026-12-18: buy ฿620 / sell ฿650 per
+    // 100,000 MMK, against raw cross buy 157.59 / sell 159.56.
+    const thb = CurrencyRate(
+      code: 'THB',
+      buy: 157.59,
+      sell: 159.56,
+      decimals: 2,
+    );
+
+    test('Buy comes from raw sell, Sell from raw buy, spread widened',
+        () {
+      // 100,000 / 159.56 = 626.7 -> x0.989 = 619.8 -> ฿620.
+      expect(thb.displayBuy, '฿620');
+      // 100,000 / 157.59 = 634.6 -> x1.024 = 649.8 -> ฿650.
+      expect(thb.displaySell, '฿650');
+      expect(thb.displayBuyValue, lessThan(thb.displaySellValue));
+      expect(thb.displayBuyWithUnit, '฿620');
+      expect(thb.displaySellWithUnit, '฿650');
+    });
+
+    test('listing-form hints match agent price semantics', () {
+      // Agent sellPrice = baht buyer receives per lakh (Buy side).
+      expect(thb.referenceSellPriceHint, '฿620');
+      // Agent buyPrice = baht seller gives per lakh (Sell side).
+      expect(thb.referenceBuyPriceHint, '฿650');
+    });
+
+    test('USD calibrated to Gary market screenshot 5,330/5,430', () {
+      // Raw 2026-12-18 10:30 Bangkok buy 5,367 / sell 5,434;
+      // Gary's market screenshot buy 5,330 / sell 5,430.
+      const usd = CurrencyRate(
+        code: 'USD',
+        buy: 5367,
+        sell: 5434,
+        decimals: 0,
+      );
+      expect(usd.displayBuy, '5,330');
+      expect(usd.displaySell, '5,430');
+      // Agent sell base = displaySell, agent buy base =
+      // displayBuy (per-unit semantics); hints match.
+      expect(usd.referenceSellPriceHint, '5,430');
+      expect(usd.referenceBuyPriceHint, '5,330');
+      expect(usd.referenceSellPriceValue, closeTo(5430, 1));
+      expect(usd.referenceBuyPriceValue, closeTo(5330, 1));
+    });
+
+    test('KRW/MYR/SGD widened to ~3.3% retail spread', () {
+      // Raw 2026-12-18 10:30 Bangkok; indicative x0.99 / x1.01.
+      const krw = CurrencyRate(
+        code: 'KRW',
+        buy: 3.996,
+        sell: 4.046,
+        decimals: 3,
+      );
+      expect(krw.displayBuy, '3.956');
+      expect(krw.displaySell, '4.086');
+      expect(krw.referenceSellPriceHint, '4.086');
+      expect(krw.referenceBuyPriceHint, '3.956');
+
+      const myr = CurrencyRate(
+        code: 'MYR',
+        buy: 1283.3,
+        sell: 1299.3,
+        decimals: 1,
+      );
+      expect(myr.displayBuy, '1,270.5');
+      expect(myr.displaySell, '1,312.3');
+      expect(myr.referenceSellPriceHint, '1,312.3');
+      expect(myr.referenceBuyPriceHint, '1,270.5');
+
+      const sgd = CurrencyRate(
+        code: 'SGD',
+        buy: 4122.4,
+        sell: 4173.9,
+        decimals: 1,
+      );
+      expect(sgd.displayBuy, '4,081.2');
+      expect(sgd.displaySell, '4,215.6');
+      expect(sgd.referenceSellPriceHint, '4,215.6');
+      expect(sgd.referenceBuyPriceHint, '4,081.2');
+
+      for (final r in [krw, myr, sgd]) {
+        final spread =
+            (r.displaySellValue - r.displayBuyValue) / r.displayBuyValue;
+        expect(spread, greaterThan(0.03));
+        expect(r.displayBuyValue, lessThan(r.displaySellValue));
+      }
+    });
+  });
+
   group('fetchLiveRates (single attempt)', () {
     test('succeeds on the first attempt', () async {
       var calls = 0;

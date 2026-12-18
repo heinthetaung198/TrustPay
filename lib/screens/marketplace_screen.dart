@@ -125,9 +125,10 @@ class _MarketplaceScreenState extends State<MarketplaceScreen> {
   /// Money-transfer marketplace: currency + Buy/Sell + agents.
   Widget _moneyMarket(BuildContext context) {
     final listings = context.watch<ListingsStore>().listings;
-    final rates = context.watch<RatesStore>().rates;
+    final ratesStore = context.watch<RatesStore>();
+    final rates = ratesStore.rates;
     final rate = rateForCode(rates.rates, _currency);
-    final shown = _sortedFor(listings);
+    final shown = _sortedFor(listings, rate);
     final actionButton = _roleActionButton(context);
     return Column(
       children: [
@@ -227,7 +228,7 @@ class _MarketplaceScreenState extends State<MarketplaceScreen> {
               : ListView(
                   children: [
                     const SizedBox(height: 8),
-                    ...shown.map((l) => _agentRow(context, l, rate!)),
+                    ...shown.map((l) => _agentRow(context, l, rate!, ratesStore)),
                     const SizedBox(height: 24),
                   ],
                 ),
@@ -236,19 +237,47 @@ class _MarketplaceScreenState extends State<MarketplaceScreen> {
     );
   }
 
-  /// Agents who posted the selected currency, best rate first for
-  /// the user: Buy tab = lowest sell price; Sell tab = highest
-  /// buy price. Prices are the agents' own stored prices.
-  List<Listing> _sortedFor(List<Listing> listings) {
+  /// Agents who posted the selected currency, best EFFECTIVE
+  /// price first for the user (floating listings price off the
+  /// current reference). Per-unit currencies: Buy = lowest sell
+  /// price, Sell = highest buy price. THB lakh is inverted
+  /// (baht per 100,000 MMK): Buy = MOST baht received (highest
+  /// sell price), Sell = FEWEST baht given (lowest buy price).
+  List<Listing> _sortedFor(List<Listing> listings, CurrencyRate? rate) {
     final shown =
         listings.where((l) => l.currency == _currency).toList();
-    if (_direction == 'buy') {
-      shown.sort((a, b) => a.sellPrice.compareTo(b.sellPrice));
-    } else {
-      shown.sort((a, b) => b.buyPrice.compareTo(a.buyPrice));
+    // Paused floating listings sink below orderable ones.
+    final ratesStore = context.read<RatesStore>();
+    bool paused(Listing l) =>
+        l.floatingPauseReason(rate,
+            referenceStale: ratesStore.referenceStale,
+            referenceJumped: ratesStore.referenceJumped(l.currency)) !=
+        null;
+    final thb = _currency == 'THB';
+    int priceCompare(Listing a, Listing b) {
+      if (_direction == 'buy') {
+        return thb
+            ? b.effectiveSellPrice(rate).compareTo(a.effectiveSellPrice(rate))
+            : a.effectiveSellPrice(rate).compareTo(b.effectiveSellPrice(rate));
+      }
+      return thb
+          ? a.effectiveBuyPrice(rate).compareTo(b.effectiveBuyPrice(rate))
+          : b.effectiveBuyPrice(rate).compareTo(a.effectiveBuyPrice(rate));
     }
+
+    shown.sort((a, b) {
+      final byPaused =
+          (paused(a) ? 1 : 0).compareTo(paused(b) ? 1 : 0);
+      return byPaused != 0 ? byPaused : priceCompare(a, b);
+    });
     return shown;
   }
+
+  String _pauseLabel(String? reason) => switch (reason) {
+        'stale' => l10n('listingPausedStale'),
+        'jump' => l10n('listingPausedJump'),
+        _ => l10n('listingPausedBounds'),
+      };
 
   /// The top action button, by role — null when there is none.
   /// The public "+ Listing တင်ရန်" button is gone: only approved
@@ -396,10 +425,20 @@ class _MarketplaceScreenState extends State<MarketplaceScreen> {
   /// One agent row: name + New badge, the agent's own price for the
   /// selected direction, limits, and a Buy/Sell chip. Tapping opens
   /// the order card.
-  Widget _agentRow(
-      BuildContext context, Listing listing, CurrencyRate rate) {
+  Widget _agentRow(BuildContext context, Listing listing,
+      CurrencyRate rate, RatesStore ratesStore) {
+    // Floating guardrails: bounds / stale / jump pause — shown
+    // but not orderable until the reference is back in range.
+    final pauseReason = listing.floatingPauseReason(
+      rate,
+      referenceStale: ratesStore.referenceStale,
+      referenceJumped: ratesStore.referenceJumped(listing.currency),
+    );
+    final paused = pauseReason != null;
     final isBuy = _direction == 'buy';
-    final effective = isBuy ? listing.sellPrice : listing.buyPrice;
+    final effective = isBuy
+        ? listing.effectiveSellPrice(rate)
+        : listing.effectiveBuyPrice(rate);
     final effectiveText = priceRateText(rate, effective);
     final dirColor = isBuy ? TpColors.green : TpColors.red;
     return Card(
@@ -413,7 +452,10 @@ class _MarketplaceScreenState extends State<MarketplaceScreen> {
       child: InkWell(
         key: ValueKey('agentRow_${listing.id}'),
         borderRadius: BorderRadius.circular(12),
-        onTap: () => _openOrderSheet(listing),
+        onTap: paused
+            ? () => ScaffoldMessenger.of(context).showSnackBar(
+                SnackBar(content: Text(_pauseLabel(pauseReason))))
+            : () => _openOrderSheet(listing),
         child: Padding(
           padding: const EdgeInsets.all(12),
           child: Column(
@@ -487,12 +529,25 @@ class _MarketplaceScreenState extends State<MarketplaceScreen> {
               const SizedBox(height: 4),
               Text(
                 '${formatForeign(listing.minAmount)} – '
-                '${formatForeign(listing.maxAmount)} ${listing.currency}',
+                '${formatForeign(listing.maxAmount)} ${listing.currency}'
+                '${listing.isFloating ? ' · ${l10n('floatingPrice')}' : ''}',
                 style: const TextStyle(
                     fontSize: 12,
                     color: TpColors.muted,
                     height: kMyLineHeight),
               ),
+              if (paused) ...[
+                const SizedBox(height: 4),
+                Text(
+                  _pauseLabel(pauseReason),
+                  key: ValueKey('listingPaused_${listing.id}'),
+                  style: const TextStyle(
+                      fontSize: 12,
+                      fontWeight: FontWeight.w700,
+                      color: TpColors.red,
+                      height: kMyLineHeight),
+                ),
+              ],
             ],
           ),
         ),
@@ -530,13 +585,19 @@ class _OrderSheetState extends State<_OrderSheet> {
   Listing get _listing => widget.listing;
   bool get _isBuy => widget.direction == 'buy';
 
+  /// Listing with effective prices baked in at the CURRENT
+  /// reference — recomputed on every build, so the price the
+  /// user confirms is the price locked into the order.
+  Listing _effectiveListing(CurrencyRate? rate) =>
+      _listing.withEffectivePrices(rate);
+
   @override
   void initState() {
     super.initState();
     _amountController =
         TextEditingController(text: formatForeign(_listing.minAmount));
-    _payController =
-        TextEditingController(text: formatMmk(_minPayMmk));
+    _payController = TextEditingController(
+        text: formatMmk(_minPayMmkFor(_listing)));
   }
 
   @override
@@ -548,16 +609,16 @@ class _OrderSheetState extends State<_OrderSheet> {
 
   /// MMK per 1 unit of foreign currency at the agent's SELL price
   /// (what a buyer pays per unit).
-  double get _buyUnitMmk =>
-      mmkPerUnit(_listing.currency, _listing.sellPrice);
+  double _buyUnitMmkFor(Listing listing) =>
+      mmkPerUnit(listing.currency, listing.sellPrice);
 
   /// Buy pay range in MMK, converted from the listing's foreign
   /// min/max: the pay must buy at least minForeign and at most
   /// maxForeign worth (pay / 1.01 / rate).
-  int get _minPayMmk =>
-      (_listing.minAmount * _buyUnitMmk * 1.01).ceil();
-  int get _maxPayMmk =>
-      (_listing.maxAmount * _buyUnitMmk * 1.01).floor();
+  int _minPayMmkFor(Listing listing) =>
+      (listing.minAmount * _buyUnitMmkFor(listing) * 1.01).ceil();
+  int _maxPayMmkFor(Listing listing) =>
+      (listing.maxAmount * _buyUnitMmkFor(listing) * 1.01).floor();
 
   /// The typed MMK pay, or null when the field is not a number.
   /// Commas from the formatted display are stripped first.
@@ -570,12 +631,12 @@ class _OrderSheetState extends State<_OrderSheet> {
   }
 
   /// Buy pay validation: a number inside [min, max] MMK.
-  String? get _payError {
+  String? _payErrorFor(Listing listing) {
     final pay = _payParsed;
     if (pay == null) return l10n('enterNumber');
-    if (pay < _minPayMmk || pay > _maxPayMmk) {
-      return l10n.payRangeError(
-          formatMmk(_minPayMmk), formatMmk(_maxPayMmk));
+    if (pay < _minPayMmkFor(listing) || pay > _maxPayMmkFor(listing)) {
+      return l10n.payRangeError(formatMmk(_minPayMmkFor(listing)),
+          formatMmk(_maxPayMmkFor(listing)));
     }
     return null;
   }
@@ -620,19 +681,19 @@ class _OrderSheetState extends State<_OrderSheet> {
   /// so the card and the escrow screen show the same numbers.
   /// An unparseable pay falls back to the minimum for display;
   /// the confirm button stays disabled until it is valid.
-  Order get _order {
+  Order _orderFor(Listing listing) {
     if (_isBuy) {
-      final pay = _payParsed ?? _minPayMmk;
+      final pay = _payParsed ?? _minPayMmkFor(listing);
       final exchange = (pay / 1.01).round();
       return Order(
-        listing: _listing,
+        listing: listing,
         direction: 'buy',
-        amount: exchange / _buyUnitMmk,
+        amount: exchange / _buyUnitMmkFor(listing),
         payMmk: pay,
       );
     }
     return Order(
-      listing: _listing,
+      listing: listing,
       direction: 'sell',
       amount: _amount,
     );
@@ -643,7 +704,9 @@ class _OrderSheetState extends State<_OrderSheet> {
     final rate =
         context.watch<RatesStore>().rateFor(_listing.currency);
     if (rate == null) return const SizedBox.shrink();
-    final order = _order;
+    final effectiveListing = _effectiveListing(rate);
+    final payError = _payErrorFor(effectiveListing);
+    final order = _orderFor(effectiveListing);
     final dirColor = _isBuy ? TpColors.green : TpColors.red;
     return Padding(
       padding: EdgeInsets.only(
@@ -712,7 +775,7 @@ class _OrderSheetState extends State<_OrderSheet> {
           ),
           const SizedBox(height: 12),
           if (_isBuy) ...[
-            ..._buyInput(),
+            ..._buyInput(effectiveListing, payError),
             const SizedBox(height: 12),
             _moneyRow(
               l10n('youPay'),
@@ -733,7 +796,7 @@ class _OrderSheetState extends State<_OrderSheet> {
               '(${l10n.worthMmk(formatMmk(order.exchangeMmk))})',
               bold: true,
             ),
-            if (_payError == null) ...[
+            if (payError == null) ...[
               const SizedBox(height: 10),
               _grossUpHint(order),
             ],
@@ -768,7 +831,7 @@ class _OrderSheetState extends State<_OrderSheet> {
               // Disabled while the amount is out of range (or not a
               // number) — Buy checks the MMK pay, Sell checks the
               // foreign amount; the error is shown above.
-              onPressed: (_isBuy && _payError != null) ||
+              onPressed: (_isBuy && payError != null) ||
                       (!_isBuy && _amountError != null)
                   ? null
                   : () => Navigator.of(context).pop(order),
@@ -809,7 +872,7 @@ class _OrderSheetState extends State<_OrderSheet> {
   /// range under it is the listing's foreign min/max converted
   /// to MMK; an out-of-range value shows an error and disables
   /// the confirm button.
-  List<Widget> _buyInput() {
+  List<Widget> _buyInput(Listing listing, String? payError) {
     return [
       Row(
         children: [
@@ -849,16 +912,17 @@ class _OrderSheetState extends State<_OrderSheet> {
       ),
       const SizedBox(height: 4),
       Text(
-        l10n.mmkRange(formatMmk(_minPayMmk), formatMmk(_maxPayMmk)),
+        l10n.mmkRange(formatMmk(_minPayMmkFor(listing)),
+            formatMmk(_maxPayMmkFor(listing))),
         style: const TextStyle(
             fontSize: 11,
             color: TpColors.muted,
             height: kMyLineHeight),
       ),
-      if (_payError != null) ...[
+      if (payError != null) ...[
         const SizedBox(height: 4),
         Text(
-          _payError!,
+          payError,
           style: const TextStyle(
               fontSize: 12, color: TpColors.red, height: kMyLineHeight),
         ),

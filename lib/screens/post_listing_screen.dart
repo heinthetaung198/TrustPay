@@ -181,7 +181,7 @@ class _PostListingScreenState extends State<PostListingScreen> {
             keyboardType:
                 const TextInputType.numberWithOptions(decimal: true),
             decoration: InputDecoration(
-              hintText: _rate == null ? null : 'e.g. ${_rate!.displaySell}',
+              hintText: _rate == null ? null : 'e.g. ${_rate!.referenceSellPriceHint}',
               errorText: _sellPriceError,
               border: const OutlineInputBorder(),
             ),
@@ -201,7 +201,7 @@ class _PostListingScreenState extends State<PostListingScreen> {
             keyboardType:
                 const TextInputType.numberWithOptions(decimal: true),
             decoration: InputDecoration(
-              hintText: _rate == null ? null : 'e.g. ${_rate!.displayBuy}',
+              hintText: _rate == null ? null : 'e.g. ${_rate!.referenceBuyPriceHint}',
               errorText: _buyPriceError,
               border: const OutlineInputBorder(),
             ),

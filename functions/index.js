@@ -326,6 +326,7 @@ exports.notifyOrderStatus = onDocumentUpdated(
     );
     await notify(recipients, "status", event.params.orderId, after, {
       to: after.status,
+      from: before.status,
       eventId: event.id,
     });
   }

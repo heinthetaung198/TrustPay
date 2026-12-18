@@ -25,6 +25,34 @@ test("new order notifies agent + admin, never buyer", () => {
   );
 });
 
+test("agent-confirm: confirm/reject notify buyer + admin", () => {
+  assert.deepEqual(
+    logic.statusRecipients(order, admins, "pending_agent", "pending_payment"),
+    ["buyer1", "admin1"]
+  );
+  assert.deepEqual(
+    logic.statusRecipients(order, admins, "pending_agent", "cancelled"),
+    ["buyer1", "admin1"]
+  );
+  // Other cancels still notify buyer + agent.
+  assert.deepEqual(
+    logic.statusRecipients(order, admins, "pending_payment", "cancelled"),
+    ["buyer1", "agent1"]
+  );
+  const confirmed = logic.notificationFor("status", order, {
+    from: "pending_agent",
+    to: "pending_payment",
+  });
+  assert.match(confirmed.title, /Price confirmed/);
+  const rejected = logic.notificationFor("status", order, {
+    from: "pending_agent",
+    to: "cancelled",
+  });
+  assert.match(rejected.title, /Order rejected/);
+  const fresh = logic.notificationFor("new_order", order);
+  assert.match(fresh.body, /confirm the price/);
+});
+
 test("chat message notifies other participants only", () => {
   assert.deepEqual(logic.messageRecipients(order, admins, "buyer1"), [
     "agent1",

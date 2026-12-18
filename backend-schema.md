@@ -182,7 +182,7 @@ reference rate can never move them.
 | `exchangeMmk` | int | MMK actually exchanged. Buy: `payMmk / 1.01` (fee stripped out). Sell: `amount × rate`. `>= 0`. |
 | `feeMmk` | int | TrustPay's **1% escrow fee** on the exchange value. Buy: `payMmk − exchangeMmk` (so pay = exchange + fee exactly). Sell: 1% of the base value. `>= 0`. |
 | `totalMmk` | int | Buy: the pay itself (`payMmk`). Sell: base − fee (what the user receives). `>= 0`. |
-| `status` | string | See lifecycle below. Starts `'pending_payment'`. |
+| `status` | string | See lifecycle below. Starts `'pending_agent'`. |
 | `createdAt` | timestamp | |
 | `updatedAt` | timestamp | |
 
@@ -195,13 +195,14 @@ pricing — the math above is exactly `Order` in `lib/data.dart`
 
 | Status | Meaning | Who moves TO it |
 |---|---|---|
-| `pending_payment` | Order placed, buyer has not paid yet. | (initial, buyer creates) |
+| `pending_agent` | Waiting agent/seller price confirm; buyer must NOT pay yet. | (initial, buyer creates) |
+| `pending_payment` | Price confirmed, buyer has not paid yet. | agent/seller or admin, from `pending_agent` |
 | `paid` | Buyer sent MMK to Gary's KPay. | buyer, from `pending_payment` |
 | `confirmed` | Gary confirmed receipt, told the agent to send. | admin, from `paid` |
 | `agent_sent` | Agent sent the foreign currency / delivered the account. | agent, from `confirmed` |
 | `completed` | Buyer confirmed receipt, escrow released. | buyer, from `agent_sent`; or admin resolving a dispute |
 | `disputed` | A participant opened a dispute. | buyer, agent, or admin, from any open status |
-| `cancelled` | Trade called off before completion. | buyer (from `pending_payment`), admin (from `paid`/`confirmed`/dispute) |
+| `cancelled` | Trade called off / agent rejected before completion. | agent/seller reject or buyer/admin (from `pending_agent`), buyer (from `pending_payment`), admin (from `paid`/`confirmed`/dispute) |
 | `refunded` | Admin returned the buyer's money. | admin, from `disputed` |
 
 `completed`, `cancelled`, `refunded` are **terminal** — no further

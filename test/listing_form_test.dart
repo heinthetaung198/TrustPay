@@ -84,7 +84,12 @@ void main() {
     await tester.pumpAndSettle();
   }
 
-  Future<void> fillPrices(WidgetTester tester) async {
+  Future<void> fillPrices(WidgetTester tester,
+      {bool myanmar = false}) async {
+    // New listings default to Floating; these tests exercise the
+    // Fixed price fields.
+    await tester.tap(find.text(myanmar ? 'ဈေးအသေ' : 'Fixed'));
+    await tester.pumpAndSettle();
     await tester.enterText(
         find.byKey(const ValueKey('listingSellPriceField')), '6000');
     await tester.enterText(
@@ -100,10 +105,11 @@ void main() {
       (tester) async {
     await openForm(tester);
     final l10n = const L10n(false);
-    // Every field of the earlier form is present.
-    expect(find.byKey(const ValueKey('listingSellPriceField')),
+    // New listings default to Floating: margin fields present.
+    expect(find.byKey(const ValueKey('pricingModeToggle')), findsOneWidget);
+    expect(find.byKey(const ValueKey('listingSellMarginField')),
         findsOneWidget);
-    expect(find.byKey(const ValueKey('listingBuyPriceField')),
+    expect(find.byKey(const ValueKey('listingBuyMarginField')),
         findsOneWidget);
     expect(find.byKey(const ValueKey('listingMinAmountField')),
         findsOneWidget);
@@ -112,9 +118,9 @@ void main() {
     expect(find.byKey(const ValueKey('saveListingButton')), findsOneWidget);
     // Currency chips carry their flags (as in the earlier form).
     expect(find.text('🇺🇸'), findsOneWidget);
-    // Price hints show the live reference rate as a guide.
-    expect(find.text('e.g. 4,480'), findsOneWidget);
-    expect(find.text('e.g. 4,500'), findsOneWidget);
+    // Margin hints show the reference base each margin applies to.
+    expect(find.text('0% = 4,477'), findsOneWidget);
+    expect(find.text('0% = 4,469'), findsOneWidget);
     // The live preview box: reference rate + what each side pays.
     expect(find.text(l10n('referenceRate')), findsOneWidget);
     expect(find.text(l10n('buyersPayYou')), findsOneWidget);
@@ -130,11 +136,11 @@ void main() {
   testWidgets('preview follows the typed prices', (tester) async {
     await openForm(tester);
     await fillPrices(tester);
-    // Demo reference USD buy 4,500 / sell 4,480; the agent's own
+    // Demo display reference USD buy 4,469 / sell 4,477; the agent's own
     // prices are shown in user terms, guide only.
     expect(find.text('1 USD = 6,000 MMK'), findsOneWidget);
     expect(find.text('1 USD = 5,253 MMK'), findsOneWidget);
-    expect(find.text('Buy 4,500 · Sell 4,480'), findsOneWidget);
+    expect(find.text('Buy 4,469 · Sell 4,477'), findsOneWidget);
   });
 
   testWidgets('form at 390px (golden, EN)', (tester) async {
@@ -148,7 +154,7 @@ void main() {
 
   testWidgets('form at 390px (golden, Myanmar)', (tester) async {
     await openForm(tester, myanmar: true);
-    await fillPrices(tester);
+    await fillPrices(tester, myanmar: true);
     await expectLater(
       find.byType(MaterialApp),
       matchesGoldenFile('goldens/listing_form_my_390.png'),

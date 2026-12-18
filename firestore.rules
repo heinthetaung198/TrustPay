@@ -62,9 +62,34 @@ service cloud.firestore {
       return c in ['USD', 'THB', 'KRW', 'MYR', 'SGD'];
     }
 
+    // Floating/fixed agent pricing (2026-12-18): pricingMode is
+    // 'fixed' | 'floating'; margins are percents -10..+10 applied
+    // to the reference display rate client-side. Fields may be
+    // absent on pre-floating listings (treated as fixed).
+    function isValidPricing(d) {
+      return (!('pricingMode' in d)
+          || d.pricingMode in ['fixed', 'floating'])
+        && (!('buyMarginPct' in d)
+          || (d.buyMarginPct is number
+            && d.buyMarginPct >= -10 && d.buyMarginPct <= 10))
+        && (!('sellMarginPct' in d)
+          || (d.sellMarginPct is number
+            && d.sellMarginPct >= -10 && d.sellMarginPct <= 10))
+        // Optional floating bounds (2026-12-18): absent/null =
+        // no bound; when present, positive and floor < ceiling.
+        && (!('priceFloor' in d) || d.priceFloor == null
+          || (d.priceFloor is number && d.priceFloor > 0))
+        && (!('priceCeiling' in d) || d.priceCeiling == null
+          || (d.priceCeiling is number && d.priceCeiling > 0))
+        && (!('priceFloor' in d) || !('priceCeiling' in d)
+          || d.priceFloor == null || d.priceCeiling == null
+          || d.priceFloor < d.priceCeiling);
+    }
+
     function isValidOrderStatus(s) {
       return s in [
-        'pending_payment', // order placed, buyer has not paid yet
+        'pending_agent',   // waiting agent/seller price confirm
+        'pending_payment', // price confirmed, buyer has not paid
         'paid',            // buyer sent MMK to Gary's KPay
         'confirmed',       // Gary confirmed receipt, told agent to send
         'agent_sent',      // agent sent the foreign currency / account
@@ -184,6 +209,7 @@ service cloud.firestore {
         && request.resource.data.maxAmount is number
         && request.resource.data.maxAmount >= request.resource.data.minAmount
         && request.resource.data.active is bool
+        && isValidPricing(request.resource.data)
         && request.resource.data.createdAt is timestamp;
       allow update: if (isAgent() || isAdmin())
         && resource.data.agentId == request.auth.uid
@@ -199,7 +225,8 @@ service cloud.firestore {
         && request.resource.data.minAmount > 0
         && request.resource.data.maxAmount is number
         && request.resource.data.maxAmount >= request.resource.data.minAmount
-        && request.resource.data.active is bool;
+        && request.resource.data.active is bool
+        && isValidPricing(request.resource.data);
       allow delete: if (isAgent() || isAdmin())
         && resource.data.agentId == request.auth.uid;
     }
@@ -212,8 +239,14 @@ service cloud.firestore {
     // refunded) have no outgoing transition.
     function canTransition(from, to, uid, buyerId, agentId) {
       return
+        // agent/seller (or admin) confirms the price; only then
+        // may the buyer pay. Reject = cancel before payment.
+        (from == 'pending_agent' && to == 'pending_payment'
+            && (uid == agentId || isAdmin()))
+        || (from == 'pending_agent' && to == 'cancelled'
+            && (uid == agentId || uid == buyerId || isAdmin()))
         // buyer marks "I paid" (buyer sent MMK to Gary's KPay)
-        (from == 'pending_payment' && to == 'paid' && uid == buyerId)
+        || (from == 'pending_payment' && to == 'paid' && uid == buyerId)
         // buyer or admin calls the trade off before payment
         || (from == 'pending_payment' && to == 'cancelled'
             && (uid == buyerId || isAdmin()))
@@ -227,11 +260,12 @@ service cloud.firestore {
         // still-open order to completed after the trade is done
         // (Close button in the escrow chat). Terminal states have
         // no outgoing transition, so this cannot reopen them.
-        || (from in ['pending_payment', 'paid', 'confirmed',
-                     'agent_sent', 'disputed']
+        || (from in ['pending_agent', 'pending_payment', 'paid',
+                     'confirmed', 'agent_sent', 'disputed']
             && to == 'completed' && isAdmin())
         // any participant may open a dispute while the trade is open
-        || (from in ['pending_payment', 'paid', 'confirmed', 'agent_sent']
+        || (from in ['pending_agent', 'pending_payment', 'paid',
+                     'confirmed', 'agent_sent']
             && to == 'disputed'
             && (uid == buyerId || uid == agentId || isAdmin()))
         // admin resolves a dispute
@@ -297,7 +331,7 @@ service cloud.firestore {
         && request.resource.data.feeMmk >= 0
         && request.resource.data.totalMmk is int
         && request.resource.data.totalMmk >= 0
-        && request.resource.data.status == 'pending_payment'
+        && request.resource.data.status == 'pending_agent'
         && request.resource.data.createdAt is timestamp;
       allow update: if isSignedIn()
         && (request.auth.uid == resource.data.buyerId

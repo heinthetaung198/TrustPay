@@ -114,6 +114,7 @@ class _EscrowScreenState extends State<EscrowScreen>
   /// Firestore, this screen updates locally on success).
   String? _statusOverride;
   bool _closing = false;
+  bool _acting = false;
   final List<ChatMessage> _userMessages = [];
 
   /// Messages already shown: when the count grows (a new message
@@ -174,6 +175,7 @@ class _EscrowScreenState extends State<EscrowScreen>
   void _resetForOrder() {
     _statusOverride = null;
     _closing = false;
+    _acting = false;
     _notified = false;
     _notifyTimer?.cancel();
     _userMessages.clear();
@@ -241,23 +243,76 @@ class _EscrowScreenState extends State<EscrowScreen>
   /// chat from Admin Gary himself.)
   List<ChatMessage> _systemMessages(CurrencyRate? rate) {
     final order = _order;
+    // Agent-confirm step (Gary 2026-12-18): until the agent /
+    // seller confirms the price the buyer must NOT pay. After
+    // confirmation the pay instructions appear.
+    final waiting = _status == 'pending_agent';
     if (order != null && order.isAccount) {
-      // Account flow, spelled out in chat: pay Admin first,
-      // seller delivers after admin confirms, buyer secures
-      // the account, admin releases/closes.
+      // Account flow, spelled out in chat: seller confirms,
+      // buyer pays Admin, seller delivers after admin confirms
+      // receipt, buyer secures the account, admin releases.
       return [
         ChatMessage(_summaryLine(rate), false, ''),
-        ChatMessage(widget.l10n('adminWillSendKpay'), false, '',
-            isAdmin: true),
-        ChatMessage(widget.l10n('accountEscrowNote'), false, ''),
+        if (waiting)
+          ChatMessage(widget.l10n('waitingAgentConfirm'), false, '')
+        else ...[
+          ChatMessage(widget.l10n('agentConfirmedPayNow'), false, '',
+              isAdmin: true),
+          ChatMessage(widget.l10n('accountEscrowNote'), false, ''),
+        ],
         ChatMessage(widget.l10n('accountSecureNote'), false, ''),
       ];
     }
     return [
       ChatMessage(_summaryLine(rate), false, ''),
-      ChatMessage(widget.l10n('adminWillSendKpay'), false, '',
-          isAdmin: true),
+      if (waiting)
+        ChatMessage(widget.l10n('waitingAgentConfirm'), false, '')
+      else
+        ChatMessage(widget.l10n('adminWillSendKpay'), false, '',
+            isAdmin: true),
     ];
+  }
+
+  /// Only the agent/seller on this order (or Admin Gary) may
+  /// confirm/reject, only while waiting, only a persisted order.
+  bool get _canConfirmReject =>
+      _status == 'pending_agent' &&
+      widget.orderId != null &&
+      _order != null &&
+      (_myUid == _order!.resolvedAgentId || _auth?.isAdmin == true);
+
+  Future<void> _confirmOrReject(bool confirm) async {
+    final orderId = widget.orderId;
+    if (orderId == null || _acting) return;
+    final l10n = widget.l10n;
+    setState(() => _acting = true);
+    try {
+      final orders = _ordersService;
+      if (orders == null) throw StateError('Orders are not available.');
+      await orders.updateOrderStatus(
+          orderId, confirm ? 'pending_payment' : 'cancelled');
+      if (!mounted) return;
+      setState(() {
+        _statusOverride = confirm ? 'pending_payment' : 'cancelled';
+        _acting = false;
+        _userMessages.add(ChatMessage(
+            confirm
+                ? l10n('agentConfirmedPayNow')
+                : l10n('orderRejected'),
+            false,
+            ''));
+      });
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+          content: Text(
+              confirm ? l10n('priceConfirmed') : l10n('orderRejected'))));
+    } catch (e) {
+      if (!mounted) return;
+      setState(() => _acting = false);
+      final code = e is FirebaseException ? ' (${e.code})' : '';
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('${l10n('somethingWentWrong')}$code')),
+      );
+    }
   }
 
   AuthService? get _auth {
@@ -286,7 +341,7 @@ class _EscrowScreenState extends State<EscrowScreen>
     }
   }
 
-  String get _status => _statusOverride ?? _order?.status ?? 'pending_payment';
+  String get _status => _statusOverride ?? _order?.status ?? 'pending_agent';
 
   bool get _isFinal =>
       _status == 'completed' ||
@@ -997,6 +1052,55 @@ class _EscrowScreenState extends State<EscrowScreen>
               '${formatMmk(total)} MMK',
               bold: true,
             ),
+            ],
+            if (_canConfirmReject) ...[
+              const SizedBox(height: 10),
+              Text(
+                l10n('waitingAgentConfirm'),
+                style: const TextStyle(
+                    fontSize: 12.5,
+                    color: TpColors.muted,
+                    height: kMyLineHeight),
+              ),
+              const SizedBox(height: 8),
+              Row(
+                children: [
+                  Expanded(
+                    child: FilledButton(
+                      key: const ValueKey('agentConfirmButton'),
+                      onPressed:
+                          _acting ? null : () => _confirmOrReject(true),
+                      style: FilledButton.styleFrom(
+                        backgroundColor: TpColors.green,
+                        minimumSize: const Size(0, 44),
+                      ),
+                      child: Text(l10n('confirmPrice'),
+                          style: const TextStyle(
+                              fontSize: 13,
+                              fontWeight: FontWeight.w700,
+                              height: kMyLineHeight)),
+                    ),
+                  ),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: OutlinedButton(
+                      key: const ValueKey('agentRejectButton'),
+                      onPressed:
+                          _acting ? null : () => _confirmOrReject(false),
+                      style: OutlinedButton.styleFrom(
+                        foregroundColor: TpColors.red,
+                        side: const BorderSide(color: TpColors.red),
+                        minimumSize: const Size(0, 44),
+                      ),
+                      child: Text(l10n('rejectOrder'),
+                          style: const TextStyle(
+                              fontSize: 13,
+                              fontWeight: FontWeight.w700,
+                              height: kMyLineHeight)),
+                    ),
+                  ),
+                ],
+              ),
             ],
           ],
         ),

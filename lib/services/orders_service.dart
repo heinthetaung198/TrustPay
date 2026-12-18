@@ -10,6 +10,10 @@
 // Status lifecycle (the rules enforce it; [canTransition] mirrors
 // it client-side so the UI gets a fast, clear error instead of a
 // rules rejection):
+//   pending_agent -> pending_payment (agent/seller or admin
+//                                     confirms the price)
+//   pending_agent -> cancelled    (agent/seller rejects, buyer
+//                                  or admin calls it off)
 //   pending_payment -> paid        (buyer)
 //   pending_payment -> cancelled  (buyer or admin)
 //   paid -> confirmed             (admin)
@@ -57,7 +61,8 @@ class OrdersService {
   CollectionReference<Map<String, dynamic>>? get _collection =>
       _db?.collection('orders');
 
-  /// Creates orders/{id} with status 'pending_payment' and
+  /// Creates orders/{id} with status 'pending_agent' (agent /
+  /// seller must confirm the price before the buyer pays) and
   /// returns the new id. The buyer is the signed-in user (from
   /// [order.buyerId] when set, else the current auth uid). Throws
   /// when Firestore is unusable or nobody is signed in.
@@ -78,7 +83,7 @@ class OrdersService {
           id: doc.id,
           buyerId: buyerId,
           agentId: order.resolvedAgentId,
-          status: 'pending_payment',
+          status: 'pending_agent',
         )
         .toMap()
       ..['createdAt'] = FieldValue.serverTimestamp()
@@ -165,24 +170,25 @@ class OrdersService {
         }
       }
     }
-    // Account orders: keep the listing in step when the ADMIN
-    // moves the order (admin Close -> listing sold; admin
-    // cancel/refund -> listing back to active), atomically in
-    // one batch. Buyer/agent status moves do not touch the
-    // listing — the rules only let the seller/admin write it,
-    // and there is no buyer cancel UI yet.
+    // Account orders: keep the listing in step atomically in
+    // one batch — admin Close -> listing sold; cancel/refund by
+    // admin OR the seller rejecting at pending_agent -> listing
+    // back to active. (Seller may write own listing per rules;
+    // buyer moves never touch it.)
     Map<String, dynamic>? orderData;
     if (uid != null) {
       orderData =
           (await collection.doc(orderId).get()).data();
     }
-    final listingSync = isAdmin &&
-        orderData != null &&
-        orderData['type'] == 'account' &&
-        (orderData['listingId'] as String? ?? '').isNotEmpty
+    final actorIsSeller =
+        uid != null && uid == (orderData?['agentId'] as String? ?? '');
+    final listingSync = orderData != null &&
+            orderData['type'] == 'account' &&
+            (orderData['listingId'] as String? ?? '').isNotEmpty
         ? switch (status) {
-            'completed' => 'sold',
-            'cancelled' || 'refunded' => 'active',
+            'completed' => isAdmin ? 'sold' : null,
+            'cancelled' || 'refunded' =>
+              (isAdmin || actorIsSeller) ? 'active' : null,
             _ => null,
           }
         : null;
@@ -226,6 +232,18 @@ class OrdersService {
     if (from == 'completed' || from == 'cancelled' || from == 'refunded') {
       return false;
     }
+    // Agent/seller (or admin) confirms the price — only then
+    // may the buyer pay. Reject = cancel before any payment.
+    if (from == 'pending_agent' &&
+        to == 'pending_payment' &&
+        (uid == agentId || isAdmin)) {
+      return true;
+    }
+    if (from == 'pending_agent' &&
+        to == 'cancelled' &&
+        (uid == agentId || uid == buyerId || isAdmin)) {
+      return true;
+    }
     // Buyer marks "I paid" (buyer sent MMK to Gary's KPay).
     if (from == 'pending_payment' && to == 'paid' && uid == buyerId) {
       return true;
@@ -252,7 +270,8 @@ class OrdersService {
     // chat). Terminal states were rejected above.
     if (to == 'completed' && isAdmin) return true;
     // Any participant may open a dispute while the trade is open.
-    if ((from == 'pending_payment' ||
+    if ((from == 'pending_agent' ||
+            from == 'pending_payment' ||
             from == 'paid' ||
             from == 'confirmed' ||
             from == 'agent_sent') &&

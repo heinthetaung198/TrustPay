@@ -661,6 +661,8 @@ void main() {
       // Sell 6,000 is ABOVE the demo reference sell (4,480) — the
       // dashboard form must accept it with no error (Gary's key
       // demand: agents set their own prices, no margin limit).
+      await tester.tap(find.text('Fixed'));
+      await tester.pumpAndSettle();
       await tester.enterText(
           find.byKey(const ValueKey('listingSellPriceField')), '6000');
       await tester.enterText(
@@ -711,6 +713,8 @@ void main() {
       // The admin is not locked out of the agent dashboard.
       expect(find.byKey(const ValueKey('newListingButton')), findsOneWidget);
       await tester.tap(find.byKey(const ValueKey('newListingButton')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Fixed'));
       await tester.pumpAndSettle();
       await tester.enterText(
           find.byKey(const ValueKey('listingSellPriceField')), '6000');

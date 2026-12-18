@@ -40,6 +40,7 @@ class L10n {
   /// Localized order-status label for the escrow card and the
   /// Orders list (raw Firestore status strings must never show).
   String orderStatus(String status) => switch (status) {
+        'pending_agent' => get('statusPendingAgent'),
         'pending_payment' => get('statusPendingPayment'),
         'paid' => get('statusPaid'),
         'confirmed' => get('statusConfirmed'),
@@ -105,6 +106,16 @@ const Map<String, (String, String)> _strings = {
   'sellPrice': ('Your sell price', 'သင့်ရောင်းဈေး'),
   'buyPrice': ('Your buy price', 'သင့်ဝယ်ဈေး'),
   'priceMustBePositive': ('Price must be above 0', 'ဈေးက 0 ထက် ကြီးရမယ်'),
+  'pricingMode': ('Pricing', 'ဈေးသတ်မှတ်ပုံ'),
+  'fixedPrice': ('Fixed', 'ဈေးအသေ'),
+  'floatingPrice': ('Floating', 'ဈေးလိုက်ပြောင်း'),
+  'floatingNote': (
+      'Prices follow the reference rate automatically — no need to keep editing.',
+      'ဈေးက reference နှုန်းအတိုင်း အလိုအလျောက် လိုက်ပြောင်းမယ် — ခဏခဏ ပြင်စရာ မလိုဘူး။'),
+  'sellMargin': ('Sell margin %', 'ရောင်းဈေး margin %'),
+  'buyMargin': ('Buy margin %', 'ဝယ်ဈေး margin %'),
+  'marginRangeError': ('Margin must be -10% to +10%',
+      'Margin က -10% မှ +10% အတွင်း ဖြစ်ရမယ်'),
   'minAmount': ('Min amount', 'အနည်းဆုံး ပမာဏ'),
   'maxAmount': ('Max amount', 'အများဆုံး ပမာဏ'),
   'referenceRate': ('Reference rate', 'Reference နှုန်း'),
@@ -167,7 +178,31 @@ const Map<String, (String, String)> _strings = {
     'This order is closed. Chat is locked.',
     'ဒီအော်ဒါ ပိတ်ပြီးပါပြီ။ Chat ပိတ်ထားပါတယ်။'
   ),
+  'statusPendingAgent': ('Waiting for agent', 'Agent အတည်ပြုရန် စောင့်နေ'),
   'statusPendingPayment': ('Pending payment', 'ငွေပေးချေရန် စောင့်နေ'),
+  'confirmPrice': ('Confirm price', 'ဈေး အတည်ပြုရန်'),
+  'rejectOrder': ('Reject', 'ပယ်ချရန်'),
+  'waitingAgentConfirm': (
+      'Waiting for the agent/seller to confirm the price. Do NOT pay yet — pay only after confirmation. The agent should confirm quickly.',
+      'Agent/ရောင်းသူက ဈေး အတည်ပြုရန် စောင့်နေပါသည်။ ငွေ မပေးချေပါနှင့် — အတည်ပြုပြီးမှသာ ပေးချေပါ။ Agent က မြန်မြန် အတည်ပြုပေးပါ။'),
+  'agentConfirmedPayNow': (
+      'Price confirmed. Buyer may now pay Admin Gary — Admin Gary will send the KPay number in this chat.',
+      'ဈေး အတည်ပြုပြီးပါပြီ။ ဝယ်သူက Admin Gary ထံ ငွေ ပေးချေနိုင်ပါပြီ — KPay နံပါတ်ကို Admin Gary က ဒီ chat မှာ ပို့ပေးပါမယ်။'),
+  'orderRejected': ('Order rejected', 'အော်ဒါ ပယ်ချလိုက်ပါပြီ'),
+  'priceConfirmed': ('Price confirmed', 'ဈေး အတည်ပြုပြီးပါပြီ'),
+  'priceFloor': ('Min price (optional)', 'အနိမ့်ဆုံး ဈေး (မထည့်လည်း ရ)'),
+  'priceCeiling': ('Max price (optional)', 'အမြင့်ဆုံး ဈေး (မထည့်လည်း ရ)'),
+  'boundsNote': (
+      'If the floating price moves outside this range, the listing pauses until it comes back.',
+      'Floating ဈေးက ဒီအပိုင်းအခြားပြင် ရောက်သွားရင် Listing ခေတ္တရပ်ထားပြီး ပြန်ဝင်မှ ပြန်ဖွင့်ပါမယ်။'),
+  'boundsError': ('Min price must be below max price, both above 0',
+      'အနိမ့်ဆုံး ဈေးက အမြင့်ဆုံးထက် နည်းပြီး နှစ်ခုလုံး 0 ထက် ကြီးရမယ်'),
+  'listingPausedBounds': ('Paused — price out of range',
+      'ခေတ္တရပ်ထား — ဈေး အပိုင်းအခြားပြင် ရောက်နေ'),
+  'listingPausedStale': ('Paused — rate updating',
+      'ခေတ္တရပ်ထား — နှုန်း အပ်ဒိတ် လုပ်နေ'),
+  'listingPausedJump': ('Paused — rate moved sharply',
+      'ခေတ္တရပ်ထား — နှုန်း ရုတ်တရက် ပြောင်းနေ'),
   'statusPaid': ('Paid', 'ပေးချေပြီး'),
   'statusConfirmed': ('Confirmed', 'အတည်ပြုပြီး'),
   'statusAgentSent': ('Agent sent', 'Agent ပို့ပြီး'),

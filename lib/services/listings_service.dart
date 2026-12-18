@@ -147,6 +147,9 @@ class ListingsService {
       'currency': listing.currency,
       'sellPrice': listing.sellPrice,
       'buyPrice': listing.buyPrice,
+      'pricingMode': listing.pricingMode,
+      'buyMarginPct': listing.buyMarginPct,
+      'sellMarginPct': listing.sellMarginPct,
       'minAmount': listing.minAmount,
       'maxAmount': listing.maxAmount,
       'active': listing.active,
@@ -227,6 +230,21 @@ class ListingsService {
       return false;
     }
     if (listing.sellPrice <= 0 || listing.buyPrice <= 0) return false;
+    if (listing.pricingMode != 'fixed' &&
+        listing.pricingMode != 'floating') {
+      return false;
+    }
+    for (final m in [listing.buyMarginPct, listing.sellMarginPct]) {
+      if (!m.isFinite || m < -10 || m > 10) return false;
+    }
+    for (final b in [listing.priceFloor, listing.priceCeiling]) {
+      if (b != null && (!b.isFinite || b <= 0)) return false;
+    }
+    if (listing.priceFloor != null &&
+        listing.priceCeiling != null &&
+        listing.priceFloor! >= listing.priceCeiling!) {
+      return false;
+    }
     if (listing.minAmount <= 0) return false;
     if (listing.maxAmount < listing.minAmount) return false;
     return true;

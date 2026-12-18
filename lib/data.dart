@@ -56,6 +56,19 @@ String formatChatTime(DateTime time) =>
 /// The agent types both prices directly; either may be above
 /// TrustPay's reference rate. Amounts are in the foreign currency.
 ///
+/// Pricing mode (Gary 2026-12-18): 'fixed' = [sellPrice] /
+/// [buyPrice] are the prices, as before. 'floating' = prices
+/// follow the reference rate: effective sell =
+/// referenceSellPriceValue x (1 + [sellMarginPct]/100), effective
+/// buy = referenceBuyPriceValue x (1 + [buyMarginPct]/100),
+/// computed at display/order time so agents need not keep
+/// editing prices. Margins apply to the DISPLAYED number
+/// (THB lakh: sell base ฿620-style, buy base ฿650-style) and
+/// range -10..+10%. Stored [sellPrice]/[buyPrice] on a floating
+/// listing are the effective snapshot at save time (fallback for
+/// old clients / no rate); an order always locks the effective
+/// price at creation. Listings without the fields are fixed.
+///
 /// [agentId] is the agent's Firebase Auth uid ('' for listings
 /// created before the backend, e.g. local test listings).
 /// [active] is false when the agent paused the listing — paused
@@ -72,6 +85,16 @@ class Listing {
   final double maxAmount;
   final DateTime createdAt;
   final bool active;
+  final String pricingMode; // 'fixed' | 'floating'
+  final double buyMarginPct;
+  final double sellMarginPct;
+
+  /// Optional floating guardrails (Gary 2026-12-18): when either
+  /// effective price moves outside [priceFloor]..[priceCeiling]
+  /// the listing pauses (shown, not orderable) until the
+  /// reference comes back in range. Null = no bound that side.
+  final double? priceFloor;
+  final double? priceCeiling;
 
   const Listing({
     required this.id,
@@ -84,7 +107,64 @@ class Listing {
     required this.maxAmount,
     required this.createdAt,
     this.active = true,
+    this.pricingMode = 'fixed',
+    this.buyMarginPct = 0,
+    this.sellMarginPct = 0,
+    this.priceFloor,
+    this.priceCeiling,
   });
+
+  bool get isFloating => pricingMode == 'floating';
+
+  /// Effective agent sell price (user buys) at the current
+  /// reference [rate]; fixed listings and missing rates use the
+  /// stored snapshot.
+  double effectiveSellPrice(CurrencyRate? rate) =>
+      isFloating && rate != null
+          ? rate.referenceSellPriceValue * (1 + sellMarginPct / 100)
+          : sellPrice;
+
+  /// Effective agent buy price (user sells) — see above.
+  double effectiveBuyPrice(CurrencyRate? rate) =>
+      isFloating && rate != null
+          ? rate.referenceBuyPriceValue * (1 + buyMarginPct / 100)
+          : buyPrice;
+
+  /// Copy with effective prices baked in and mode fixed — the
+  /// snapshot an order locks at creation, so later reference
+  /// moves never change an agreed trade.
+  /// Why this floating listing is paused right now, or null when
+  /// it is orderable: 'bounds' (effective price outside the
+  /// agent's floor/ceiling), 'stale' (reference older than 2h /
+  /// not live), 'jump' (reference moved >3% at the last update).
+  /// Fixed listings never pause this way. A reference jump is
+  /// also caught by bounds when the agent set them; the jump
+  /// pause covers agents who set none.
+  String? floatingPauseReason(
+    CurrencyRate? rate, {
+    bool referenceStale = false,
+    bool referenceJumped = false,
+  }) {
+    if (!isFloating) return null;
+    if (referenceStale) return 'stale';
+    if (referenceJumped) return 'jump';
+    final sell = effectiveSellPrice(rate);
+    final buy = effectiveBuyPrice(rate);
+    if (priceFloor != null && (sell < priceFloor! || buy < priceFloor!)) {
+      return 'bounds';
+    }
+    if (priceCeiling != null &&
+        (sell > priceCeiling! || buy > priceCeiling!)) {
+      return 'bounds';
+    }
+    return null;
+  }
+
+  Listing withEffectivePrices(CurrencyRate? rate) => copyWith(
+        sellPrice: effectiveSellPrice(rate),
+        buyPrice: effectiveBuyPrice(rate),
+        pricingMode: 'fixed',
+      );
 
   Listing copyWith({
     String? id,
@@ -97,6 +177,12 @@ class Listing {
     double? maxAmount,
     DateTime? createdAt,
     bool? active,
+    String? pricingMode,
+    double? buyMarginPct,
+    double? sellMarginPct,
+    double? priceFloor,
+    double? priceCeiling,
+    bool clearPriceBounds = false,
   }) =>
       Listing(
         id: id ?? this.id,
@@ -109,6 +195,13 @@ class Listing {
         maxAmount: maxAmount ?? this.maxAmount,
         createdAt: createdAt ?? this.createdAt,
         active: active ?? this.active,
+        pricingMode: pricingMode ?? this.pricingMode,
+        buyMarginPct: buyMarginPct ?? this.buyMarginPct,
+        sellMarginPct: sellMarginPct ?? this.sellMarginPct,
+        priceFloor:
+            clearPriceBounds ? null : (priceFloor ?? this.priceFloor),
+        priceCeiling:
+            clearPriceBounds ? null : (priceCeiling ?? this.priceCeiling),
       );
 
   Map<String, dynamic> toJson() => {
@@ -122,6 +215,11 @@ class Listing {
         'maxAmount': maxAmount,
         'createdAt': createdAt.toIso8601String(),
         'active': active,
+        'pricingMode': pricingMode,
+        'buyMarginPct': buyMarginPct,
+        'sellMarginPct': sellMarginPct,
+        'priceFloor': priceFloor,
+        'priceCeiling': priceCeiling,
       };
 
   factory Listing.fromJson(Map<String, dynamic> json) {
@@ -147,6 +245,11 @@ class Listing {
       maxAmount: (json['maxAmount'] as num).toDouble(),
       createdAt: DateTime.parse(json['createdAt'] as String),
       active: json['active'] as bool? ?? true,
+      pricingMode: json['pricingMode'] as String? ?? 'fixed',
+      buyMarginPct: (json['buyMarginPct'] as num?)?.toDouble() ?? 0,
+      sellMarginPct: (json['sellMarginPct'] as num?)?.toDouble() ?? 0,
+      priceFloor: (json['priceFloor'] as num?)?.toDouble(),
+      priceCeiling: (json['priceCeiling'] as num?)?.toDouble(),
     );
   }
 
@@ -163,6 +266,11 @@ class Listing {
         'minAmount': minAmount,
         'maxAmount': maxAmount,
         'active': active,
+        'pricingMode': pricingMode,
+        'buyMarginPct': buyMarginPct,
+        'sellMarginPct': sellMarginPct,
+        'priceFloor': priceFloor,
+        'priceCeiling': priceCeiling,
         'createdAt': Timestamp.fromDate(createdAt),
         'updatedAt': FieldValue.serverTimestamp(),
       };
@@ -189,6 +297,11 @@ class Listing {
       createdAt: parseFirestoreDate(map['createdAt']) ??
           DateTime.fromMillisecondsSinceEpoch(0),
       active: map['active'] as bool? ?? true,
+      pricingMode: map['pricingMode'] as String? ?? 'fixed',
+      buyMarginPct: (map['buyMarginPct'] as num?)?.toDouble() ?? 0,
+      sellMarginPct: (map['sellMarginPct'] as num?)?.toDouble() ?? 0,
+      priceFloor: (map['priceFloor'] as num?)?.toDouble(),
+      priceCeiling: (map['priceCeiling'] as num?)?.toDouble(),
     );
   }
 }
@@ -213,7 +326,9 @@ class Listing {
 /// Backend fields (see backend-schema.md §2.4): [id] is the
 /// Firestore document id, [buyerId]/[agentId] are the trade's
 /// participants, [status] is the order lifecycle state
-/// ('pending_payment' first, then 'paid' -> 'confirmed' ->
+/// ('pending_agent' first — agent/seller confirms the price
+/// before the buyer pays — then 'pending_payment' -> 'paid' ->
+/// 'confirmed' ->
 /// 'agent_sent' -> 'completed', plus 'disputed' / 'cancelled' /
 /// 'refunded'). When an order is read back from Firestore the
 /// money snapshot stored at order time ([storedExchangeMmk] /
@@ -253,7 +368,7 @@ class Order {
     this.id = '',
     this.buyerId = '',
     this.agentId = '',
-    this.status = 'pending_payment',
+    this.status = 'pending_agent',
     this.createdAt,
     this.updatedAt,
     this.storedExchangeMmk,

@@ -171,7 +171,7 @@ class FirestoreAccountListingsService implements AccountListingsService {
         throw StateError('You cannot order your own listing.');
       }
       final orderData = order
-          .copyWith(id: orderRef.id, status: 'pending_payment')
+          .copyWith(id: orderRef.id, status: 'pending_agent')
           .toMap()
         ..['createdAt'] = FieldValue.serverTimestamp()
         ..['updatedAt'] = FieldValue.serverTimestamp();

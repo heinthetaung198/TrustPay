@@ -198,6 +198,7 @@ class _AgentDashboardScreenState extends State<AgentDashboardScreen> {
 
   Widget _listingRow(
       Listing listing, ListingsStore store, String uid, AuthService auth) {
+    final rate = context.watch<RatesStore>().rateFor(listing.currency);
     return Card(
       key: ValueKey('myListing_${listing.id}'),
       margin: const EdgeInsets.only(bottom: 8),
@@ -219,8 +220,9 @@ class _AgentDashboardScreenState extends State<AgentDashboardScreen> {
                 Expanded(
                   child: Text(
                     '${listing.currency} · '
-                    '${l10n('sell')} ${formatForeign(listing.sellPrice)} · '
-                    '${l10n('buy')} ${formatForeign(listing.buyPrice)}',
+                    '${l10n('sell')} ${formatForeign(listing.effectiveSellPrice(rate))} · '
+                    '${l10n('buy')} ${formatForeign(listing.effectiveBuyPrice(rate))}'
+                    '${listing.isFloating ? ' · ${l10n('floatingPrice')}' : ''}',
                     style: const TextStyle(
                         fontSize: 13.5,
                         fontWeight: FontWeight.w700,
@@ -567,11 +569,19 @@ class _ListingFormSheet extends StatefulWidget {
 class _ListingFormSheetState extends State<_ListingFormSheet> {
   late final TextEditingController _sellPriceController;
   late final TextEditingController _buyPriceController;
+  late final TextEditingController _sellMarginController;
+  late final TextEditingController _buyMarginController;
+  late final TextEditingController _priceFloorController;
+  late final TextEditingController _priceCeilingController;
+  late String _pricingMode;
   late final TextEditingController _minController;
   late final TextEditingController _maxController;
   late String _currency;
   String? _sellPriceError;
   String? _buyPriceError;
+  String? _sellMarginError;
+  String? _buyMarginError;
+  String? _boundsError;
   String? _amountsError;
 
   L10n get l10n => widget.l10n;
@@ -585,6 +595,20 @@ class _ListingFormSheetState extends State<_ListingFormSheet> {
         text: e == null ? '' : formatForeign(e.sellPrice));
     _buyPriceController = TextEditingController(
         text: e == null ? '' : formatForeign(e.buyPrice));
+    // New listings default to Floating (Gary 2026-12-18) so the
+    // price follows the reference rate; existing keep their mode
+    // (pre-floating listings read back as fixed).
+    _pricingMode = e?.pricingMode ?? 'floating';
+    _sellMarginController = TextEditingController(
+        text: formatForeign(e?.sellMarginPct ?? 0));
+    _buyMarginController = TextEditingController(
+        text: formatForeign(e?.buyMarginPct ?? 0));
+    _priceFloorController = TextEditingController(
+        text: e?.priceFloor == null ? '' : formatForeign(e!.priceFloor!));
+    _priceCeilingController = TextEditingController(
+        text: e?.priceCeiling == null
+            ? ''
+            : formatForeign(e!.priceCeiling!));
     _minController = TextEditingController(
         text: e == null ? '' : formatForeign(e.minAmount));
     _maxController = TextEditingController(
@@ -595,6 +619,10 @@ class _ListingFormSheetState extends State<_ListingFormSheet> {
   void dispose() {
     _sellPriceController.dispose();
     _buyPriceController.dispose();
+    _sellMarginController.dispose();
+    _buyMarginController.dispose();
+    _priceFloorController.dispose();
+    _priceCeilingController.dispose();
     _minController.dispose();
     _maxController.dispose();
     super.dispose();
@@ -611,9 +639,29 @@ class _ListingFormSheetState extends State<_ListingFormSheet> {
     return null;
   }
 
+  String? _marginError(double? margin) {
+    if (margin == null) return l10n('enterNumber');
+    if (margin < -10 || margin > 10) return l10n('marginRangeError');
+    return null;
+  }
+
   void _save() {
-    final sellPrice = _parse(_sellPriceController);
-    final buyPrice = _parse(_buyPriceController);
+    final floating = _pricingMode == 'floating';
+    final sellMargin = _parse(_sellMarginController);
+    final buyMargin = _parse(_buyMarginController);
+    final rate = context.read<RatesStore>().rateFor(_currency);
+    // Floating: stored prices are the effective snapshot now;
+    // display/order recompute from margins + live reference.
+    final sellPrice = floating
+        ? (rate == null || sellMargin == null
+            ? null
+            : rate.referenceSellPriceValue * (1 + sellMargin / 100))
+        : _parse(_sellPriceController);
+    final buyPrice = floating
+        ? (rate == null || buyMargin == null
+            ? null
+            : rate.referenceBuyPriceValue * (1 + buyMargin / 100))
+        : _parse(_buyPriceController);
     final min = _parse(_minController);
     final max = _parse(_maxController);
     String? amountsError;
@@ -622,16 +670,45 @@ class _ListingFormSheetState extends State<_ListingFormSheet> {
     } else if (min <= 0 || max <= min) {
       amountsError = l10n('invalidAmounts');
     }
-    final sellPriceError = _priceError(sellPrice);
-    final buyPriceError = _priceError(buyPrice);
+    final sellPriceError = floating ? null : _priceError(sellPrice);
+    final buyPriceError = floating ? null : _priceError(buyPrice);
+    final sellMarginError = floating ? _marginError(sellMargin) : null;
+    final buyMarginError = floating ? _marginError(buyMargin) : null;
+    // Optional floating bounds: blank = no bound that side.
+    final priceFloor = floating && _priceFloorController.text.trim().isNotEmpty
+        ? _parse(_priceFloorController)
+        : null;
+    final priceCeiling =
+        floating && _priceCeilingController.text.trim().isNotEmpty
+            ? _parse(_priceCeilingController)
+            : null;
+    String? boundsError;
+    if (floating &&
+        ((_priceFloorController.text.trim().isNotEmpty &&
+                (priceFloor == null || priceFloor <= 0)) ||
+            (_priceCeilingController.text.trim().isNotEmpty &&
+                (priceCeiling == null || priceCeiling <= 0)) ||
+            (priceFloor != null &&
+                priceCeiling != null &&
+                priceFloor >= priceCeiling))) {
+      boundsError = l10n('boundsError');
+    }
     setState(() {
       _sellPriceError = sellPriceError;
       _buyPriceError = buyPriceError;
+      _sellMarginError = sellMarginError;
+      _buyMarginError = buyMarginError;
+      _boundsError = boundsError;
       _amountsError = amountsError;
     });
     if (sellPriceError != null ||
         buyPriceError != null ||
-        amountsError != null) {
+        sellMarginError != null ||
+        buyMarginError != null ||
+        boundsError != null ||
+        amountsError != null ||
+        sellPrice == null ||
+        buyPrice == null) {
       return;
     }
     final existing = widget.existing;
@@ -641,8 +718,14 @@ class _ListingFormSheetState extends State<_ListingFormSheet> {
       agentId: widget.agentId,
       agentName: widget.agentName,
       currency: _currency,
-      sellPrice: sellPrice!,
-      buyPrice: buyPrice!,
+      sellPrice: sellPrice,
+      buyPrice: buyPrice,
+      pricingMode: _pricingMode,
+      // Margins step 0.1%.
+      sellMarginPct: ((sellMargin ?? 0) * 10).round() / 10,
+      buyMarginPct: ((buyMargin ?? 0) * 10).round() / 10,
+      priceFloor: priceFloor,
+      priceCeiling: priceCeiling,
       minAmount: min!,
       maxAmount: max!,
       createdAt: existing?.createdAt ?? DateTime.now(),
@@ -652,6 +735,21 @@ class _ListingFormSheetState extends State<_ListingFormSheet> {
 
   double? get _sellPrice => _parse(_sellPriceController);
   double? get _buyPrice => _parse(_buyPriceController);
+  double? get _sellMargin => _parse(_sellMarginController);
+  double? get _buyMargin => _parse(_buyMarginController);
+
+  /// Price the preview shows: typed price (fixed) or reference
+  /// base x (1 + margin) (floating).
+  double? _effectiveSell(CurrencyRate? rate) => _pricingMode == 'floating'
+      ? (rate == null || _sellMargin == null
+          ? null
+          : rate.referenceSellPriceValue * (1 + _sellMargin! / 100))
+      : _sellPrice;
+  double? _effectiveBuy(CurrencyRate? rate) => _pricingMode == 'floating'
+      ? (rate == null || _buyMargin == null
+          ? null
+          : rate.referenceBuyPriceValue * (1 + _buyMargin! / 100))
+      : _buyPrice;
 
   @override
   Widget build(BuildContext context) {
@@ -745,39 +843,173 @@ class _ListingFormSheetState extends State<_ListingFormSheet> {
                 }).toList(),
               ),
             const SizedBox(height: 16),
-            _label('${l10n('sellPrice')} (${priceUnit(_currency)})'),
-            TextField(
-              key: const ValueKey('listingSellPriceField'),
-              controller: _sellPriceController,
-              keyboardType:
-                  const TextInputType.numberWithOptions(decimal: true),
-              decoration: InputDecoration(
-                hintText: rate == null ? null : 'e.g. ${rate.displaySell}',
-                errorText: _sellPriceError,
-                border: const OutlineInputBorder(),
+            _label(l10n('pricingMode')),
+            SizedBox(
+              width: double.infinity,
+              child: SegmentedButton<String>(
+                key: const ValueKey('pricingModeToggle'),
+                segments: [
+                  ButtonSegment(
+                    value: 'floating',
+                    label: Text(l10n('floatingPrice'),
+                        style: const TextStyle(
+                            fontSize: 12.5, height: kMyLineHeight)),
+                  ),
+                  ButtonSegment(
+                    value: 'fixed',
+                    label: Text(l10n('fixedPrice'),
+                        style: const TextStyle(
+                            fontSize: 12.5, height: kMyLineHeight)),
+                  ),
+                ],
+                selected: {_pricingMode},
+                onSelectionChanged: (s) =>
+                    setState(() => _pricingMode = s.first),
+                style: SegmentedButton.styleFrom(
+                  selectedBackgroundColor:
+                      TpColors.blue.withValues(alpha: 0.14),
+                  selectedForegroundColor: TpColors.blue,
+                ),
               ),
-              onChanged: (_) {
-                // Rebuild so the live preview follows the typing.
-                setState(() => _sellPriceError = null);
-              },
             ),
-            const SizedBox(height: 16),
-            _label('${l10n('buyPrice')} (${priceUnit(_currency)})'),
-            TextField(
-              key: const ValueKey('listingBuyPriceField'),
-              controller: _buyPriceController,
-              keyboardType:
-                  const TextInputType.numberWithOptions(decimal: true),
-              decoration: InputDecoration(
-                hintText: rate == null ? null : 'e.g. ${rate.displayBuy}',
-                errorText: _buyPriceError,
-                border: const OutlineInputBorder(),
+            if (_pricingMode == 'floating') ...[
+              const SizedBox(height: 8),
+              Text(l10n('floatingNote'),
+                  style: const TextStyle(
+                      fontSize: 12,
+                      color: TpColors.muted,
+                      height: kMyLineHeight)),
+              const SizedBox(height: 16),
+              _label('${l10n('sellMargin')} (${priceUnit(_currency)})'),
+              TextField(
+                key: const ValueKey('listingSellMarginField'),
+                controller: _sellMarginController,
+                keyboardType: const TextInputType.numberWithOptions(
+                    decimal: true, signed: true),
+                decoration: InputDecoration(
+                  hintText: rate == null
+                      ? null
+                      : '0% = ${rate.referenceSellPriceHint}',
+                  suffixText: '%',
+                  errorText: _sellMarginError,
+                  border: const OutlineInputBorder(),
+                ),
+                onChanged: (_) =>
+                    setState(() => _sellMarginError = null),
               ),
-              onChanged: (_) {
-                // Rebuild so the live preview follows the typing.
-                setState(() => _buyPriceError = null);
-              },
-            ),
+              const SizedBox(height: 16),
+              _label('${l10n('buyMargin')} (${priceUnit(_currency)})'),
+              TextField(
+                key: const ValueKey('listingBuyMarginField'),
+                controller: _buyMarginController,
+                keyboardType: const TextInputType.numberWithOptions(
+                    decimal: true, signed: true),
+                decoration: InputDecoration(
+                  hintText: rate == null
+                      ? null
+                      : '0% = ${rate.referenceBuyPriceHint}',
+                  suffixText: '%',
+                  errorText: _buyMarginError,
+                  border: const OutlineInputBorder(),
+                ),
+                onChanged: (_) =>
+                    setState(() => _buyMarginError = null),
+              ),
+              const SizedBox(height: 16),
+              Row(
+                children: [
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        _label('${l10n('priceFloor')} (${priceUnit(_currency)})'),
+                        TextField(
+                          key: const ValueKey('listingPriceFloorField'),
+                          controller: _priceFloorController,
+                          keyboardType:
+                              const TextInputType.numberWithOptions(
+                                  decimal: true),
+                          decoration: const InputDecoration(
+                            border: OutlineInputBorder(),
+                          ),
+                          onChanged: (_) =>
+                              setState(() => _boundsError = null),
+                        ),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        _label(
+                            '${l10n('priceCeiling')} (${priceUnit(_currency)})'),
+                        TextField(
+                          key: const ValueKey('listingPriceCeilingField'),
+                          controller: _priceCeilingController,
+                          keyboardType:
+                              const TextInputType.numberWithOptions(
+                                  decimal: true),
+                          decoration: const InputDecoration(
+                            border: OutlineInputBorder(),
+                          ),
+                          onChanged: (_) =>
+                              setState(() => _boundsError = null),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 6),
+              Text(
+                _boundsError ?? l10n('boundsNote'),
+                style: TextStyle(
+                    fontSize: 12,
+                    color: _boundsError == null
+                        ? TpColors.muted
+                        : TpColors.red,
+                    height: kMyLineHeight),
+              ),
+            ] else ...[
+              const SizedBox(height: 16),
+              _label('${l10n('sellPrice')} (${priceUnit(_currency)})'),
+              TextField(
+                key: const ValueKey('listingSellPriceField'),
+                controller: _sellPriceController,
+                keyboardType:
+                    const TextInputType.numberWithOptions(decimal: true),
+                decoration: InputDecoration(
+                  hintText: rate == null
+                      ? null
+                      : 'e.g. ${rate.referenceSellPriceHint}',
+                  errorText: _sellPriceError,
+                  border: const OutlineInputBorder(),
+                ),
+                onChanged: (_) {
+                  setState(() => _sellPriceError = null);
+                },
+              ),
+              const SizedBox(height: 16),
+              _label('${l10n('buyPrice')} (${priceUnit(_currency)})'),
+              TextField(
+                key: const ValueKey('listingBuyPriceField'),
+                controller: _buyPriceController,
+                keyboardType:
+                    const TextInputType.numberWithOptions(decimal: true),
+                decoration: InputDecoration(
+                  hintText: rate == null
+                      ? null
+                      : 'e.g. ${rate.referenceBuyPriceHint}',
+                  errorText: _buyPriceError,
+                  border: const OutlineInputBorder(),
+                ),
+                onChanged: (_) {
+                  setState(() => _buyPriceError = null);
+                },
+              ),
+            ],
             const SizedBox(height: 12),
             _livePreview(rate),
             const SizedBox(height: 16),
@@ -868,8 +1100,8 @@ class _ListingFormSheetState extends State<_ListingFormSheet> {
   /// full-screen post form; the sheet had lost it entirely, which
   /// is why it looked blank.
   Widget _livePreview(CurrencyRate? rate) {
-    final sellPrice = _sellPrice;
-    final buyPrice = _buyPrice;
+    final sellPrice = _effectiveSell(rate);
+    final buyPrice = _effectiveBuy(rate);
     String display(double value) =>
         '${rate?.baseLabel ?? ''} ${rate?.formatDisplay(value) ?? value}'
         '${rate?.code == 'THB' ? '' : ' MMK'}';
