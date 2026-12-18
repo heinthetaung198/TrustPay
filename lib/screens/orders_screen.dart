@@ -84,6 +84,13 @@ class OrdersScreen extends StatelessWidget {
         }
 
         return _OrdersListView(
+          // Role resolves async and the tab is built at app start
+          // (IndexedStack): without this key the list state kept
+          // the buyer-only stream captured while role was still
+          // 'user', so agents never saw incoming orders (Gary
+          // 2026-12-19). Keying by scope recreates the stream
+          // when the role/uid resolves or changes.
+          key: ValueKey('ordersScope-$uid-$role-${auth.isAdmin}'),
           l10n: l10n,
           myanmar: myanmar,
           onLanguageChanged: onLanguageChanged,
@@ -178,6 +185,7 @@ class _OrdersListView extends StatefulWidget {
   final Stream<List<Order>> Function() streamFactory;
   final bool history;
   const _OrdersListView({
+    super.key,
     required this.l10n,
     required this.myanmar,
     required this.onLanguageChanged,

@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:firebase_auth/firebase_auth.dart';
@@ -22,8 +23,14 @@ import 'package:trustpay/widgets.dart';
 class _FakeAuth extends ChangeNotifier implements AuthService {
   _FakeAuth({this.signedIn = true, this.role = 'user', this.admin = false});
   final bool signedIn;
-  final String role;
+  String role;
   final bool admin;
+  final roleController = StreamController<String>.broadcast();
+  void setRole(String r) {
+    role = r;
+    roleController.add(r);
+    notifyListeners();
+  }
   @override
   User? get currentUser => null;
   @override
@@ -39,7 +46,10 @@ class _FakeAuth extends ChangeNotifier implements AuthService {
   @override
   bool get isAdmin => admin;
   @override
-  Stream<String> get roleStream => Stream.value(role);
+  Stream<String> get roleStream async* {
+    yield role;
+    yield* roleController.stream;
+  }
   @override
   String get currentRole => role;
 }
@@ -213,6 +223,31 @@ void main() {
     final boughtTop =
         tester.getTopLeft(find.byKey(const ValueKey('orderRow_bought'))).dy;
     expect(sharedTop, lessThan(boughtTop));
+  });
+
+  // Regression (Gary 2026-12-19): the Orders tab is built at app
+  // start (IndexedStack) while the agent role is still resolving
+  // ('user'); the list must switch to the agent stream when the
+  // role arrives, or incoming pending_agent orders never show
+  // for the agent (admin/customer saw them fine).
+  testWidgets('role resolves user->agent: pending_agent incoming appears',
+      (tester) async {
+    final auth = _FakeAuth(role: 'user');
+    final orders = _FakeOrders()
+      ..agent = [
+        _order('incoming',
+            agentId: 'me-1', status: 'pending_agent',
+            createdAt: DateTime.utc(2026, 12, 19))
+      ];
+    await _pump(tester, _wrap(_screen(), auth: auth, orders: orders));
+    expect(find.byKey(const ValueKey('orderRow_incoming')), findsNothing);
+    auth.setRole('agent');
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('orderRow_incoming')), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('orderRow_incoming')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('agentConfirmButton')), findsOneWidget);
+    expect(find.text(_l10n('rejectOrder')), findsOneWidget);
   });
 
   testWidgets('admin: all orders', (tester) async {
