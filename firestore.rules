@@ -237,7 +237,7 @@ service cloud.firestore {
     // `uid` is the caller; `buyerId` / `agentId` are the trade's
     // participants. Terminal states (completed, cancelled,
     // refunded) have no outgoing transition.
-    function canTransition(from, to, uid, buyerId, agentId, createdAt) {
+    function canTransition(from, to, uid, buyerId, agentId, createdAt, type) {
       return
         // agent/seller ONLY confirms the price (Gary 2026-12-18:
         // not admin, not buyer); only then may the buyer pay.
@@ -246,18 +246,19 @@ service cloud.firestore {
             && uid == agentId)
         || (from == 'pending_agent' && to == 'cancelled'
             && uid == agentId)
-        // Total 30-minute order window expired (Gary
-        // 2026-12-19: buyer, agent and admin must ALL finish
-        // inside it, not just the agent confirm): any
-        // participant or admin may cancel ANY still-open
-        // order. Server time vs createdAt — cannot be
-        // triggered early by a lying client clock.
-        || (from in ['pending_agent', 'pending_payment', 'paid',
-                     'confirmed', 'agent_sent', 'disputed']
+        // Order window expired (Gary 2026-12-19: money 30 min,
+        // account 2 hours): any participant or admin may
+        // cancel an EXPIRABLE order. Paid/disputed NEVER
+        // auto-cancel (admin close only) so escrow money /
+        // handed-over credentials cannot be stranded. Server
+        // time vs createdAt — cannot be triggered early.
+        || (from in ['pending_agent', 'pending_payment',
+                     'confirmed', 'agent_sent']
             && to == 'cancelled'
             && (uid == buyerId || uid == agentId || isAdmin())
             && createdAt is timestamp
-            && request.time > createdAt + duration.value(30, 'm'))
+            && request.time > createdAt
+                 + duration.value(type == 'account' ? 120 : 30, 'm'))
         // buyer marks "I paid" (buyer sent MMK to Gary's KPay)
         || (from == 'pending_payment' && to == 'paid' && uid == buyerId)
         // buyer or admin calls the trade off before payment
@@ -303,8 +304,10 @@ service cloud.firestore {
     //   agent : confirmed -> agent_sent, any open -> disputed
     //   admin : paid -> confirmed, any open -> completed (close
     //           after the trade is done), disputed -> completed /
-    //           cancelled / refunded, any open -> cancelled or
-    //           disputed
+    //           cancelled / refunded
+    //   expiry: buyer/agent/admin cancel expirable statuses
+    //           after money 30m / account 2h; paid/disputed
+    //           never auto-cancel (admin close only)
     // completed / cancelled / refunded are terminal.
     match /orders/{orderId} {
       allow read: if isSignedIn()
@@ -360,7 +363,8 @@ service cloud.firestore {
                          request.auth.uid,
                          resource.data.buyerId,
                          resource.data.agentId,
-                         resource.data.get('createdAt', null));
+                         resource.data.get('createdAt', null),
+                         resource.data.get('type', 'money'));
       allow delete: if false; // orders are never deleted; cancel instead.
     }
 

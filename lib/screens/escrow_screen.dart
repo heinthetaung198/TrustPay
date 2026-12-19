@@ -304,15 +304,15 @@ class _EscrowScreenState extends State<EscrowScreen>
   }
 
 
-  /// Total 30-minute order countdown (Gary 2026-12-19: all
-  /// three parties must finish inside it, not just the agent
-  /// confirm): tick every second while the order is open; at
-  /// zero, whoever is viewing cancels it (rules verify the
-  /// elapsed time server-side).
+  /// Order countdown (Gary 2026-12-19: money 30 min, account
+  /// 2 hours): tick every second while the order is in an
+  /// expirable status; at zero, whoever is viewing cancels it
+  /// (rules verify elapsed time server-side). Paid/disputed
+  /// never auto-cancel — no countdown, admin close only.
   void _startCountdown() {
     _countdownTimer?.cancel();
     _countdownTimer = Timer.periodic(const Duration(seconds: 1), (_) {
-      if (!mounted || !OrdersService.isOpenStatus(_status)) return;
+      if (!mounted || !OrdersService.isExpirableStatus(_status)) return;
       setState(() {});
       _expireIfNeeded();
     });
@@ -324,7 +324,8 @@ class _EscrowScreenState extends State<EscrowScreen>
 
   Duration get _orderRemaining {
     final created = _order?.createdAt ?? _openedAt;
-    return OrdersService.orderRemaining(created) ?? Duration.zero;
+    return OrdersService.orderRemaining(created, type: _order?.type) ??
+        Duration.zero;
   }
 
   String get _countdownText =>
@@ -336,9 +337,10 @@ class _EscrowScreenState extends State<EscrowScreen>
     if (_expiring ||
         order == null ||
         orderId == null ||
-        !OrdersService.isOpenStatus(_status) ||
+        !OrdersService.isExpirableStatus(_status) ||
         order.createdAt == null ||
-        !OrdersService.isOrderWindowExpired(order.createdAt)) {
+        !OrdersService.isOrderWindowExpired(order.createdAt,
+            type: order.type)) {
       return;
     }
     _expiring = true;
@@ -347,9 +349,8 @@ class _EscrowScreenState extends State<EscrowScreen>
       _expiring = false;
       return;
     }
-    // Live status wins over the snapshot: an order confirmed
-    // (or paid, sent, disputed) since this screen opened is
-    // still under the same total window and still expires.
+    // Live status wins over the snapshot; paid/disputed since
+    // this screen opened no longer expire (guard above).
     final cancelled = await orders
         .expireOrderIfNeeded(order.copyWith(id: orderId, status: _status));
     if (!mounted) return;
@@ -357,11 +358,17 @@ class _EscrowScreenState extends State<EscrowScreen>
     if (cancelled) {
       setState(() {
         _statusOverride = 'cancelled';
-        _userMessages.add(
-            ChatMessage(_l10n('orderExpired'), false, ''));
+        _userMessages.add(ChatMessage(
+            _l10n(order.isAccount
+                ? 'orderExpiredAccount'
+                : 'orderExpired'),
+            false,
+            ''));
       });
-      ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text(_l10n('orderExpired'))));
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+          content: Text(_l10n(order.isAccount
+              ? 'orderExpiredAccount'
+              : 'orderExpired'))));
     }
   }
 
@@ -1200,11 +1207,11 @@ class _EscrowScreenState extends State<EscrowScreen>
                 ],
               ],
             ),
-            // Total 30-min countdown at the TOP of the card,
-            // visible to buyer/agent/admin alike in EVERY open
-            // status (Gary 2026-12-19: the whole order, not
-            // just the agent confirm, must finish in 30 min).
-            if (OrdersService.isOpenStatus(_status)) ...[
+            // Countdown at the TOP of the card (money 30 min /
+            // account 2 hours), buyer/agent/admin alike, in
+            // expirable statuses only. Paid/disputed show the
+            // no-auto-cancel note instead (Gary 2026-12-19).
+            if (OrdersService.isExpirableStatus(_status)) ...[
               const SizedBox(height: 8),
               Row(
                 key: const ValueKey('orderCountdown'),
@@ -1219,6 +1226,27 @@ class _EscrowScreenState extends State<EscrowScreen>
                           fontSize: 13,
                           fontWeight: FontWeight.w700,
                           color: TpColors.red,
+                          height: kMyLineHeight),
+                    ),
+                  ),
+                ],
+              ),
+            ] else if (_status == 'paid' ||
+                _status == 'disputed') ...[
+              const SizedBox(height: 8),
+              Row(
+                key: const ValueKey('orderNoAutoCancel'),
+                children: [
+                  const Icon(Icons.shield_outlined,
+                      size: 16, color: TpColors.green),
+                  const SizedBox(width: 6),
+                  Expanded(
+                    child: Text(
+                      l10n('orderNoAutoCancel'),
+                      style: const TextStyle(
+                          fontSize: 13,
+                          fontWeight: FontWeight.w700,
+                          color: TpColors.green,
                           height: kMyLineHeight),
                     ),
                   ),

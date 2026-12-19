@@ -320,10 +320,9 @@ test("ping cooldown is 5 minutes per sender", () => {
   assert.equal(logic.pingOnCooldown([NaN, null], now), false);
 });
 
-test("30-min expiry cancel notifies everyone with expiry text", () => {
-  // Total window: expiry from a later open status (paid) too,
-  // not just pending_agent — all three hear about it.
-  for (const from of ["pending_agent", "paid", "disputed"]) {
+test("window expiry cancel notifies everyone with expiry text", () => {
+  // Expiry from expirable statuses — all three hear about it.
+  for (const from of ["pending_agent", "confirmed", "agent_sent"]) {
     assert.deepEqual(
       logic.statusRecipients(
         order, admins, from, "cancelled", "expired"),
@@ -336,6 +335,12 @@ test("30-min expiry cancel notifies everyone with expiry text", () => {
     cancelReason: "expired",
   });
   assert.match(note.title, /not completed within 30 minutes/);
+  const accountNote = logic.notificationFor(
+    "status",
+    {...order, type: "account", title: "MLBB"},
+    {from: "confirmed", to: "cancelled", cancelReason: "expired"}
+  );
+  assert.match(accountNote.title, /not completed within 2 hours/);
   // Plain reject text unchanged.
   const rejected = logic.notificationFor("status", order, {
     from: "pending_agent",

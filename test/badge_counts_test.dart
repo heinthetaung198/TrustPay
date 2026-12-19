@@ -227,7 +227,7 @@ void main() {
     await tester.tap(find.byIcon(Icons.receipt_long_outlined));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 400));
-    // Total-window countdown on BOTH open cards: pending_agent
+    // Countdown on BOTH expirable cards: pending_agent
     // (a) and already-confirmed pending_payment (b) alike.
     expect(find.byKey(const ValueKey('orderCountdown_a')),
         findsOneWidget);

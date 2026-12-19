@@ -15,11 +15,12 @@
 //                                     Gary 2026-12-18)
 //   pending_agent -> cancelled    (agent/seller ONLY rejects;
 //                                  admin uses Close instead)
-//   any open -> cancelled         (any participant/admin once
-//                                  the order's total 30-minute
-//                                  window expires — buyer, agent
-//                                  and admin must ALL finish in
-//                                  30 minutes, Gary 2026-12-19)
+//   expirable -> cancelled        (any participant/admin once
+//                                  the order window expires:
+//                                  money 30 min, account 2 hours;
+//                                  paid/disputed NEVER auto-
+//                                  cancel — admin close only,
+//                                  Gary 2026-12-19)
 //   pending_payment -> paid        (buyer)
 //   pending_payment -> cancelled  (buyer or admin)
 //   paid -> confirmed             (admin)
@@ -196,7 +197,8 @@ class OrdersService {
           isAdmin: isAdmin,
           orderWindowExpired: cancelReason == 'expired' &&
               isOrderWindowExpired(
-                  (data['createdAt'] as Timestamp?)?.toDate()),
+                  (data['createdAt'] as Timestamp?)?.toDate(),
+                  type: data['type'] as String? ?? 'money'),
         )) {
           throw StateError('Cannot move order from $from to $status.');
         }
@@ -251,11 +253,7 @@ class OrdersService {
   }
 
 
-  /// Statuses still in play. Every one lives under the same
-  /// total 30-minute order window (Gary 2026-12-19: not just
-  /// waiting for the agent — buyer, agent and admin must all
-  /// finish within 30 minutes of creation, disputed included,
-  /// or the order auto-cancels).
+  /// Statuses still in play.
   static const Set<String> openStatuses = {
     'pending_agent',
     'pending_payment',
@@ -268,24 +266,48 @@ class OrdersService {
   static bool isOpenStatus(String status) =>
       openStatuses.contains(status);
 
-  /// Total lifetime of an order before it auto-cancels.
-  static const orderWindow = Duration(minutes: 30);
+  /// Statuses that auto-cancel when the order window expires
+  /// (Gary 2026-12-19): paid/disputed are deliberately absent —
+  /// once money is paid or a dispute is open, only Admin Gary
+  /// closes the order, so escrow money / handed-over account
+  /// credentials can never be stranded by a timer.
+  static const Set<String> expirableStatuses = {
+    'pending_agent',
+    'pending_payment',
+    'confirmed',
+    'agent_sent',
+  };
+
+  static bool isExpirableStatus(String status) =>
+      expirableStatuses.contains(status);
+
+  /// Total lifetime before auto-cancel, by order type: money
+  /// trades 30 minutes, account handover (recovery email,
+  /// password, 2FA, device logout, Owner role) 2 hours.
+  static const moneyOrderWindow = Duration(minutes: 30);
+  static const accountOrderWindow = Duration(hours: 2);
+
+  /// Back-compat alias (money window).
+  static const orderWindow = moneyOrderWindow;
+
+  static Duration orderWindowForType(String? type) =>
+      type == 'account' ? accountOrderWindow : moneyOrderWindow;
 
   /// Ping cooldown per order + sender (Gary 2026-12-19).
   static const pingCooldown = Duration(minutes: 5);
 
-  /// When an order created at [createdAt] expires, whatever
-  /// open status it has reached by then.
-  static DateTime? orderDeadline(DateTime? createdAt) =>
-      createdAt?.add(orderWindow);
+  /// When an order created at [createdAt] expires.
+  static DateTime? orderDeadline(DateTime? createdAt,
+          {String? type = 'money'}) =>
+      createdAt?.add(orderWindowForType(type));
 
   /// Test seam: freeze 'now' so countdown goldens are stable.
   @visibleForTesting
   static DateTime? debugNow;
 
   static bool isOrderWindowExpired(DateTime? createdAt,
-      {DateTime? now}) {
-    final deadline = orderDeadline(createdAt);
+      {DateTime? now, String? type = 'money'}) {
+    final deadline = orderDeadline(createdAt, type: type);
     if (deadline == null) return false;
     return !(now ?? debugNow ?? DateTime.now()).isBefore(deadline);
   }
@@ -293,24 +315,33 @@ class OrdersService {
   /// Remaining order time, clamped at zero; null when the
   /// creation time is not known yet (optimistic landing).
   static Duration? orderRemaining(DateTime? createdAt,
-      {DateTime? now}) {
-    final deadline = orderDeadline(createdAt);
+      {DateTime? now, String? type = 'money'}) {
+    final deadline = orderDeadline(createdAt, type: type);
     if (deadline == null) return null;
     final left = deadline.difference(now ?? debugNow ?? DateTime.now());
     return left.isNegative ? Duration.zero : left;
   }
 
-  /// 'mm:ss' for the order countdown, rounding UP so a
-  /// fresh order reads 30:00 (not 29:59) for its first second.
+  /// Countdown text, rounding UP so a fresh order reads
+  /// 30:00 / 2:00:00 (not 29:59 / 1:59:59) for its first
+  /// second. 'mm:ss' under an hour, 'h:mm:ss' at/above it.
   static String formatCountdown(Duration left) {
-    final secs = (left.inMilliseconds / 1000).ceil().clamp(0, 30 * 60);
-    final mm = (secs ~/ 60).toString().padLeft(2, '0');
+    final secs = (left.inMilliseconds / 1000)
+        .ceil()
+        .clamp(0, accountOrderWindow.inSeconds);
     final ss = (secs % 60).toString().padLeft(2, '0');
+    if (secs >= 3600) {
+      final h = secs ~/ 3600;
+      final mm = ((secs % 3600) ~/ 60).toString().padLeft(2, '0');
+      return '$h:$mm:$ss';
+    }
+    final mm = (secs ~/ 60).toString().padLeft(2, '0');
     return '$mm:$ss';
   }
 
-  /// Auto-cancel [order] if it is still open past the total
-  /// 30-minute window. Called by any participant
+  /// Auto-cancel [order] if it is in an expirable status past
+  /// its window (money 30 min / account 2 hours; paid and
+  /// disputed never auto-cancel). Called by any participant
   /// viewing the escrow chat and when the Orders list loads —
   /// whoever sees it first cancels it (the rules verify the
   /// elapsed time, and the status function notifies everyone
@@ -318,10 +349,12 @@ class OrdersService {
   /// when this call cancelled it. Never throws: a race (agent
   /// confirmed first, someone else cancelled) is a no-op.
   Future<bool> expireOrderIfNeeded(Order order) async {
-    if (!isOpenStatus(order.status) || order.id.isEmpty) {
+    if (!isExpirableStatus(order.status) || order.id.isEmpty) {
       return false;
     }
-    if (!isOrderWindowExpired(order.createdAt)) return false;
+    if (!isOrderWindowExpired(order.createdAt, type: order.type)) {
+      return false;
+    }
     try {
       await updateOrderStatus(order.id, 'cancelled',
           cancelReason: 'expired');
@@ -398,13 +431,13 @@ class OrdersService {
         uid == agentId) {
       return true;
     }
-    // Total 30-minute order window expired (Gary 2026-12-19):
-    // any participant or admin may cancel ANY still-open order
-    // (agent confirm is only the first step — all three parties
-    // must finish inside the window). The rules enforce the
-    // actual elapsed time server-side (request.time vs
-    // createdAt), so this flag alone cannot cancel early.
-    if (isOpenStatus(from) &&
+    // Order window expired (money 30 min / account 2 hours,
+    // Gary 2026-12-19): any participant or admin may cancel an
+    // expirable order. Paid/disputed never auto-cancel — admin
+    // close only. The rules enforce the actual elapsed time
+    // server-side (request.time vs createdAt + type window),
+    // so this flag alone cannot cancel early.
+    if (isExpirableStatus(from) &&
         to == 'cancelled' &&
         orderWindowExpired &&
         (uid == buyerId || uid == agentId || isAdmin)) {

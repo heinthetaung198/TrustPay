@@ -204,8 +204,8 @@ class _OrdersListView extends StatefulWidget {
 
 class _OrdersListViewState extends State<_OrdersListView> {
   late final Stream<List<Order>> _stream = widget.streamFactory();
-  // Orders already expiry-checked this session (total 30-min
-  // order window, Gary 2026-12-19) so the list load does
+  // Orders already expiry-checked this session (money 30-min
+  // / account 2-hour window, Gary 2026-12-19) so list load does
   // not retry the same cancel on every rebuild.
   final Set<String> _expiryChecked = {};
 
@@ -218,10 +218,11 @@ class _OrdersListViewState extends State<_OrdersListView> {
     }
     if (service == null) return;
     for (final order in orders) {
-      if (!OrdersService.isOpenStatus(order.status) ||
+      if (!OrdersService.isExpirableStatus(order.status) ||
           order.id.isEmpty ||
           _expiryChecked.contains(order.id) ||
-          !OrdersService.isOrderWindowExpired(order.createdAt)) {
+          !OrdersService.isOrderWindowExpired(order.createdAt,
+              type: order.type)) {
         continue;
       }
       _expiryChecked.add(order.id);
@@ -589,7 +590,9 @@ class OrderRow extends StatelessWidget {
                     color: TpColors.muted,
                     height: kMyLineHeight),
               ),
-              if (OrdersService.isOpenStatus(order.status))
+              if (OrdersService.isExpirableStatus(order.status) ||
+                  order.status == 'paid' ||
+                  order.status == 'disputed')
                 _OrderCountdownRow(order: order, l10n: l10n),
             ],
           ),
@@ -599,11 +602,10 @@ class OrderRow extends StatelessWidget {
   }
 }
 
-/// Live total-30-minute countdown on the order card (Gary
-/// 2026-12-19: buyer, agent and admin must ALL finish inside
-/// the window, so it shows in every open status — and with
-/// many chats the remaining time must be visible from the
-/// list). One 1-second timer per open card; disposed with it.
+/// Live countdown on the order card (Gary 2026-12-19: money
+/// 30 min, account 2 hours; paid/disputed show the
+/// no-auto-cancel note instead). One 1-second timer per
+/// expirable card; disposed with it.
 class _OrderCountdownRow extends StatefulWidget {
   final Order order;
   final L10n l10n;
@@ -634,9 +636,35 @@ class _OrderCountdownRowState extends State<_OrderCountdownRow> {
   @override
   Widget build(BuildContext context) {
     final l10n = LanguageScope.l10nOf(context, widget.l10n);
-    final left = OrdersService.orderRemaining(
-            widget.order.createdAt) ??
-        OrdersService.orderWindow;
+    final order = widget.order;
+    if (!OrdersService.isExpirableStatus(order.status)) {
+      return Padding(
+        padding: const EdgeInsets.only(top: 4),
+        child: Row(
+          key: ValueKey('orderNoAutoCancel_${order.id}'),
+          children: [
+            const Icon(Icons.shield_outlined,
+                size: 14, color: TpColors.green),
+            const SizedBox(width: 4),
+            Expanded(
+              child: Text(
+                l10n('orderNoAutoCancel'),
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: const TextStyle(
+                    fontSize: 12,
+                    fontWeight: FontWeight.w700,
+                    color: TpColors.green,
+                    height: kMyLineHeight),
+              ),
+            ),
+          ],
+        ),
+      );
+    }
+    final left = OrdersService.orderRemaining(order.createdAt,
+            type: order.type) ??
+        OrdersService.orderWindowForType(order.type);
     return Padding(
       padding: const EdgeInsets.only(top: 4),
       child: Row(

@@ -11,7 +11,7 @@
 //   chats/{orderId}/messages created  -> other participants
 //   orders/{orderId} status changed   -> per-transition set
 //                                        (incl. admin Close,
-//                                        30-min expiry cancel)
+//                                        window expiry cancel)
 //   pings/{pingId} created            -> other participants
 //                                        (chat bell, 5-min
 //                                        cooldown)

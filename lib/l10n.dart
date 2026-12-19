@@ -189,13 +189,19 @@ const Map<String, (String, String)> _strings = {
       'Price confirmed. Buyer may now pay Admin Gary — Admin Gary will send the KPay number in this chat.',
       'ဈေး အတည်ပြုပြီးပါပြီ။ ဝယ်သူက Admin Gary ထံ ငွေ ပေးချေနိုင်ပါပြီ — KPay နံပါတ်ကို Admin Gary က ဒီ chat မှာ ပို့ပေးပါမယ်။'),
   'orderRejected': ('Order rejected', 'အော်ဒါ ပယ်ချလိုက်ပါပြီ'),
-  // Total 30-minute order window (Gary 2026-12-19: buyer,
-  // agent and admin must all finish inside it).
+  // Order window (Gary 2026-12-19: money 30 min, account
+  // 2 hours; paid/disputed never auto-cancel).
   'orderExpiresIn': (
       'Order expires in', 'အော်ဒါ ပယ်ဖျက်ရန် ကျန်ချိန်'),
   'orderExpired': (
       'Order cancelled — not completed within 30 minutes.',
       'အော်ဒါ ပယ်ဖျက်လိုက်ပါပြီ — မိနစ် ၃၀ အတွင်း မပြီးဆုံးခဲ့ပါ။'),
+  'orderExpiredAccount': (
+      'Order cancelled — not completed within 2 hours.',
+      'အော်ဒါ ပယ်ဖျက်လိုက်ပါပြီ — ၂ နာရီအတွင်း မပြီးဆုံးခဲ့ပါ။'),
+  'orderNoAutoCancel': (
+      'No auto-cancel — Admin will close this order.',
+      'အလိုအလျောက် ပယ်ဖျက်မည် မဟုတ်ပါ — Admin က ပိတ်ပေးပါမည်။'),
   'pingCooldown': (
       'Already notified — please wait 5 minutes before pinging again.',
       'အကြောင်းကြားပြီးပါပြီ — ထပ်ပို့ရန် ၅ မိနစ် စောင့်ပါ။'),

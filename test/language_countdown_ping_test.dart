@@ -17,9 +17,9 @@ import 'package:trustpay/widgets.dart';
 import 'agent_ui_test.dart' show FakeAuthService, FakeOrdersService;
 
 /// Gary 2026-12-19: (1) language switch inside escrow chat
-/// must not exit the chat, (2) TOTAL 30-minute order window
-/// (buyer/agent/admin all finish inside it, any open status)
-/// countdown + auto-cancel, (3) chat bell is a real ping.
+/// must not exit the chat, (2) order window countdown +
+/// auto-cancel (money 30 min, account 2 hours; paid/disputed
+/// never auto-cancel), (3) chat bell is a real ping.
 
 const _thb = CurrencyRate(code: 'THB', buy: 157.59, sell: 159.56, decimals: 2);
 
@@ -43,7 +43,10 @@ Listing _listing() => Listing(
       createdAt: DateTime(2026, 12, 19),
     );
 
-Order _order({DateTime? createdAt, String status = 'pending_agent'}) =>
+Order _order(
+        {DateTime? createdAt,
+        String status = 'pending_agent',
+        String type = 'money'}) =>
     Order(
       listing: _listing(),
       direction: 'buy',
@@ -54,6 +57,10 @@ Order _order({DateTime? createdAt, String status = 'pending_agent'}) =>
       agentId: 'agent1',
       status: status,
       createdAt: createdAt,
+      type: type,
+      title: type == 'account' ? 'MLBB account' : '',
+      category: type == 'account' ? 'game' : '',
+      platform: type == 'account' ? 'Mobile Legends' : '',
     );
 
 class _RecordingOrders extends FakeOrdersService {
@@ -69,8 +76,9 @@ class _RecordingOrders extends FakeOrdersService {
 
   @override
   Future<bool> expireOrderIfNeeded(Order order) async {
-    if (!OrdersService.isOpenStatus(order.status) ||
-        !OrdersService.isOrderWindowExpired(order.createdAt)) {
+    if (!OrdersService.isExpirableStatus(order.status) ||
+        !OrdersService.isOrderWindowExpired(order.createdAt,
+            type: order.type)) {
       return false;
     }
     await updateOrderStatus(order.id, 'cancelled',
@@ -108,7 +116,7 @@ Future<void> _loadFonts() async {
 void main() {
   setUpAll(_loadFonts);
 
-  group('total 30-minute order window', () {
+  group('order window: money 30m, account 2h, paid/disputed safe', () {
     test('deadline, remaining, expiry', () {
       final created = DateTime(2026, 12, 19, 1, 0);
       expect(OrdersService.orderDeadline(created),
@@ -127,10 +135,31 @@ void main() {
           isTrue);
       expect(OrdersService.isOrderWindowExpired(null), isFalse);
       expect(OrdersService.orderRemaining(null), isNull);
+      // Account: 2-hour window, h:mm:ss format.
+      expect(
+          OrdersService.orderDeadline(created, type: 'account'),
+          DateTime(2026, 12, 19, 3, 0));
+      expect(
+          OrdersService.isOrderWindowExpired(created,
+              type: 'account', now: DateTime(2026, 12, 19, 2, 59)),
+          isFalse);
+      expect(
+          OrdersService.isOrderWindowExpired(created,
+              type: 'account', now: DateTime(2026, 12, 19, 3, 0)),
+          isTrue);
+      expect(OrdersService.formatCountdown(const Duration(hours: 2)),
+          '2:00:00');
+      expect(
+          OrdersService.formatCountdown(
+              const Duration(hours: 1, minutes: 5, seconds: 9)),
+          '1:05:09');
+      expect(
+          OrdersService.formatCountdown(const Duration(minutes: 30)),
+          '30:00');
     });
 
-    test('expiry cancel: ANY open status, participants/admin '
-        'only, only when expired', () {
+    test('expiry cancel: expirable statuses only (paid/disputed '
+        'never), participants/admin only, only when expired', () {
       bool can(String from, String uid,
               {bool admin = false, bool expired = true}) =>
           OrdersService.canTransition(
@@ -142,14 +171,19 @@ void main() {
             isAdmin: admin,
             orderWindowExpired: expired,
           );
-      // Agent confirm is only step one: the window covers the
-      // whole order, disputed included (Gary 2026-12-19).
-      for (final from in OrdersService.openStatuses) {
+      for (final from in OrdersService.expirableStatuses) {
         expect(can(from, 'buyer1'), isTrue, reason: from);
         expect(can(from, 'agent1'), isTrue, reason: from);
         expect(can(from, 'x', admin: true), isTrue, reason: from);
         expect(can(from, 'stranger'), isFalse, reason: from);
       }
+      // Paid/disputed NEVER auto-cancel (admin close only) —
+      // buyer/agent cannot; admin cancel there is the separate
+      // manual admin-cancel rule, not expiry.
+      expect(can('paid', 'buyer1'), isFalse);
+      expect(can('paid', 'agent1'), isFalse);
+      expect(can('disputed', 'buyer1'), isFalse);
+      expect(can('disputed', 'agent1'), isFalse);
       // Terminal orders never expire-cancel.
       for (final from in ['completed', 'cancelled', 'refunded']) {
         expect(can(from, 'buyer1'), isFalse, reason: from);
@@ -252,16 +286,13 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  // The window is total: an order that got past the agent
-  // confirm (paid / sent / disputed) still auto-cancels at
-  // createdAt + 30 min when a participant opens the chat.
+  // Expirable statuses auto-cancel at createdAt + window
+  // when a participant opens the chat.
   for (final status in [
     'pending_agent',
     'pending_payment',
-    'paid',
     'confirmed',
     'agent_sent',
-    'disputed',
   ]) {
     testWidgets('expired $status order auto-cancels on chat open',
         (tester) async {
@@ -308,6 +339,79 @@ void main() {
     expect(find.textContaining('အော်ဒါ ပယ်ဖျက်ရန် ကျန်ချိန်'),
         findsOneWidget);
     expect(orders.updates, isEmpty);
+  });
+
+  for (final status in ['paid', 'disputed']) {
+    testWidgets('expired $status never auto-cancels, shows note',
+        (tester) async {
+      tester.view.physicalSize = const Size(390, 844);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.resetPhysicalSize);
+      final orders = _RecordingOrders();
+      await tester.pumpWidget(wrap(
+        myanmar: ValueNotifier<bool>(true),
+        orders: orders,
+        order: _order(
+            status: status,
+            createdAt:
+                DateTime.now().subtract(const Duration(hours: 3))),
+      ));
+      await tester.tap(find.byKey(const ValueKey('openChat')));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 400));
+      expect(orders.updates, isEmpty);
+      expect(find.byKey(const ValueKey('orderCountdown')),
+          findsNothing);
+      expect(find.byKey(const ValueKey('orderNoAutoCancel')),
+          findsOneWidget);
+    });
+  }
+
+  testWidgets('account countdown 2:00:00 (Myanmar 390 golden)',
+      (tester) async {
+    tester.view.physicalSize = const Size(390, 844);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.resetPhysicalSize);
+    OrdersService.debugNow = DateTime(2026, 12, 19, 12, 0);
+    addTearDown(() => OrdersService.debugNow = null);
+    final orders = _RecordingOrders();
+    await tester.pumpWidget(wrap(
+      myanmar: ValueNotifier<bool>(true),
+      orders: orders,
+      order: _order(
+          type: 'account', createdAt: DateTime(2026, 12, 19, 12, 0)),
+    ));
+    await tester.tap(find.byKey(const ValueKey('openChat')));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+    expect(find.textContaining('2:00:00'), findsOneWidget);
+    expect(orders.updates, isEmpty);
+    await expectLater(
+      find.byType(MaterialApp),
+      matchesGoldenFile('goldens/escrow_account_countdown_my_390.png'),
+    );
+  });
+
+  testWidgets('account order at 31 min does NOT expire (2h window)',
+      (tester) async {
+    tester.view.physicalSize = const Size(390, 844);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.resetPhysicalSize);
+    final orders = _RecordingOrders();
+    await tester.pumpWidget(wrap(
+      myanmar: ValueNotifier<bool>(true),
+      orders: orders,
+      order: _order(
+          type: 'account',
+          createdAt:
+              DateTime.now().subtract(const Duration(minutes: 31))),
+    ));
+    await tester.tap(find.byKey(const ValueKey('openChat')));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+    expect(orders.updates, isEmpty);
+    expect(find.byKey(const ValueKey('orderCountdown')),
+        findsOneWidget);
   });
 
   testWidgets('bell ping: sent, cooldown and failure are honest',
