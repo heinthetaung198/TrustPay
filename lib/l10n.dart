@@ -202,6 +202,44 @@ const Map<String, (String, String)> _strings = {
   'orderNoAutoCancel': (
       'No auto-cancel — Admin will close this order.',
       'အလိုအလျောက် ပယ်ဖျက်မည် မဟုတ်ပါ — Admin က ပိတ်ပေးပါမည်။'),
+  // Step buttons (Gary 2026-12-19): each party marks their
+  // step; from 'paid' on there is no auto-cancel.
+  'stepPaid': ('I have paid', 'ငွေလွှဲပြီးပြီ'),
+  'stepPaidBody': (
+    'Only tap after you have sent the money to Admin Gary. After this, the order will not auto-cancel.',
+    'Admin Gary ထံ ငွေ လွှဲပြီးမှသာ နှိပ်ပါ။ ဒီနောက်ပိုင်း အော်ဒါ အလိုအလျောက် ပယ်ဖျက်မည် မဟုတ်ပါ။'),
+  'stepPaidDone': (
+    'Buyer has paid. Admin Gary will confirm receipt.',
+    'ဝယ်သူ ငွေလွှဲပြီးပါပြီ။ Admin Gary က ငွေရကြောင်း အတည်ပြုပေးပါမည်။'),
+  'stepPaymentReceived': ('Payment received', 'ငွေရပြီ'),
+  'stepPaymentReceivedBody': (
+    'Only tap after the money has arrived. The agent/seller will then send.',
+    'ငွေ ရောက်ပြီးမှသာ နှိပ်ပါ။ ပြီးရင် Agent/ရောင်းသူက ပို့ပေးပါမည်။'),
+  'stepPaymentReceivedDone': (
+    'Admin Gary received the payment. Agent/seller, please send now.',
+    'Admin Gary ငွေ ရပြီးပါပြီ။ Agent/ရောင်းသူ အခု ပို့ပေးပါ။'),
+  'stepSent': ('Sent', 'ပို့ပြီးပြီ'),
+  'stepSentBody': (
+    'Only tap after you have sent the money to the buyer.',
+    'ဝယ်သူထံ ငွေ ပို့ပြီးမှသာ နှိပ်ပါ။'),
+  'stepSentDone': (
+    'Agent has sent. Buyer, please check and confirm receipt.',
+    'Agent ပို့ပြီးပါပြီ။ ဝယ်သူ စစ်ပြီး ရကြောင်း အတည်ပြုပေးပါ။'),
+  'stepAccountHandedOver': (
+    'Account handed over', 'အကောင့် လွှဲပြီးပြီ'),
+  'stepAccountHandedOverBody': (
+    'Only tap after you have handed over the account details in this chat.',
+    'ဒီ chat မှာ အကောင့် အချက်အလက်တွေ လွှဲပြီးမှသာ နှိပ်ပါ။'),
+  'stepAccountHandedOverDone': (
+    'Seller has handed over the account. Buyer, secure it with the checklist, then confirm receipt.',
+    'ရောင်းသူ အကောင့် လွှဲပြီးပါပြီ။ ဝယ်သူ checklist အတိုင်း လုံခြုံအောင်လုပ်ပြီး ရကြောင်း အတည်ပြုပေးပါ။'),
+  'stepReceived': ('Received', 'ရပြီ'),
+  'stepReceivedBody': (
+    'Only tap after you have received and checked everything. This completes the order and releases the escrow.',
+    'အားလုံး ရပြီး စစ်ပြီးမှသာ နှိပ်ပါ။ အော်ဒါ ပြီးဆုံးပြီး escrow ငွေ ထုတ်ပေးပါမည်။'),
+  'stepReceivedDone': (
+    'Buyer confirmed receipt. Order completed.',
+    'ဝယ်သူ ရကြောင်း အတည်ပြုပြီးပါပြီ။ အော်ဒါ ပြီးဆုံးပါပြီ။'),
   'pingCooldown': (
       'Already notified — please wait 5 minutes before pinging again.',
       'အကြောင်းကြားပြီးပါပြီ — ထပ်ပို့ရန် ၅ မိနစ် စောင့်ပါ။'),

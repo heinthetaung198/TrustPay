@@ -351,6 +351,34 @@ exports.notifyOrderStatus = onDocumentUpdated(
         });
       }
     }
+    // Account order completed (buyer tapped Received, or
+    // admin Close): mark the listing sold server-side — the
+    // buyer cannot write the seller's listing under rules.
+    // Only from 'reserved'.
+    if (
+      after.status === "completed" &&
+      after.type === "account" &&
+      typeof after.listingId === "string" &&
+      after.listingId
+    ) {
+      try {
+        const listingRef = db
+          .collection("accountListings")
+          .doc(after.listingId);
+        const listingSnap = await listingRef.get();
+        if (listingSnap.exists &&
+            listingSnap.get("status") === "reserved") {
+          await listingRef.update({
+            status: "sold",
+            updatedAt: admin.firestore.FieldValue.serverTimestamp(),
+          });
+        }
+      } catch (err) {
+        logger.warn("account listing sold sync failed", {
+          code: err && err.code,
+        });
+      }
+    }
     const recipients = logic.statusRecipients(
       after,
       await adminUids(),

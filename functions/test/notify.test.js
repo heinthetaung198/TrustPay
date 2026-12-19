@@ -81,14 +81,19 @@ test("status recipients follow the transition, incl admin Close", () => {
     logic.statusRecipients(order, admins, "confirmed", "agent_sent"),
     ["buyer1", "admin1"]
   );
-  // Admin Close from any open status -> buyer + agent.
-  for (const from of ["pending_payment", "paid", "confirmed", "agent_sent"]) {
+  // Admin Close -> buyer + agent; buyer Received (from
+  // agent_sent) -> agent + admin (step buttons).
+  for (const from of ["pending_payment", "paid", "confirmed"]) {
     assert.deepEqual(
       logic.statusRecipients(order, admins, from, "completed"),
       ["buyer1", "agent1"],
       from
     );
   }
+  assert.deepEqual(
+    logic.statusRecipients(order, admins, "agent_sent", "completed"),
+    ["agent1", "admin1"]
+  );
   assert.deepEqual(
     logic.statusRecipients(order, admins, "paid", "disputed"),
     ["buyer1", "agent1", "admin1"]
@@ -322,7 +327,7 @@ test("ping cooldown is 5 minutes per sender", () => {
 
 test("window expiry cancel notifies everyone with expiry text", () => {
   // Expiry from expirable statuses — all three hear about it.
-  for (const from of ["pending_agent", "confirmed", "agent_sent"]) {
+  for (const from of ["pending_agent", "pending_payment"]) {
     assert.deepEqual(
       logic.statusRecipients(
         order, admins, from, "cancelled", "expired"),

@@ -182,6 +182,11 @@ void main() {
       // manual admin-cancel rule, not expiry.
       expect(can('paid', 'buyer1'), isFalse);
       expect(can('paid', 'agent1'), isFalse);
+      // Step buttons: paid onward NEVER expiry-cancels.
+      expect(can('confirmed', 'buyer1'), isFalse);
+      expect(can('confirmed', 'agent1'), isFalse);
+      expect(can('agent_sent', 'buyer1'), isFalse);
+      expect(can('agent_sent', 'agent1'), isFalse);
       expect(can('disputed', 'buyer1'), isFalse);
       expect(can('disputed', 'agent1'), isFalse);
       // Terminal orders never expire-cancel.
@@ -291,8 +296,6 @@ void main() {
   for (final status in [
     'pending_agent',
     'pending_payment',
-    'confirmed',
-    'agent_sent',
   ]) {
     testWidgets('expired $status order auto-cancels on chat open',
         (tester) async {
@@ -341,7 +344,7 @@ void main() {
     expect(orders.updates, isEmpty);
   });
 
-  for (final status in ['paid', 'disputed']) {
+  for (final status in ['paid', 'confirmed', 'agent_sent', 'disputed']) {
     testWidgets('expired $status never auto-cancels, shows note',
         (tester) async {
       tester.view.physicalSize = const Size(390, 844);

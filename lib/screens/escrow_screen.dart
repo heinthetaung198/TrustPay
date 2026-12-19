@@ -481,6 +481,121 @@ class _EscrowScreenState extends State<EscrowScreen>
     }
   }
 
+  /// Step button for THIS viewer at THIS status (Gary
+  /// 2026-12-19): buyer paid -> admin received -> agent/seller
+  /// sent/handed over -> buyer received. Only the exact party
+  /// sees it; admin Close stays separate. From 'paid' on the
+  /// order never auto-cancels.
+  ({String key, String labelKey, String bodyKey, String doneKey, String to})?
+      get _stepButton {
+    final order = _order;
+    if (order == null || widget.orderId == null) return null;
+    final uid = _myUid;
+    switch (_status) {
+      case 'pending_payment':
+        if (uid != null && uid == order.buyerId) {
+          return (
+            key: 'stepPaidButton',
+            labelKey: 'stepPaid',
+            bodyKey: 'stepPaidBody',
+            doneKey: 'stepPaidDone',
+            to: 'paid',
+          );
+        }
+      case 'paid':
+        if (_auth?.isAdmin == true) {
+          return (
+            key: 'stepPaymentReceivedButton',
+            labelKey: 'stepPaymentReceived',
+            bodyKey: 'stepPaymentReceivedBody',
+            doneKey: 'stepPaymentReceivedDone',
+            to: 'confirmed',
+          );
+        }
+      case 'confirmed':
+        if (uid != null && uid == order.resolvedAgentId) {
+          return order.isAccount
+              ? (
+                  key: 'stepSentButton',
+                  labelKey: 'stepAccountHandedOver',
+                  bodyKey: 'stepAccountHandedOverBody',
+                  doneKey: 'stepAccountHandedOverDone',
+                  to: 'agent_sent',
+                )
+              : (
+                  key: 'stepSentButton',
+                  labelKey: 'stepSent',
+                  bodyKey: 'stepSentBody',
+                  doneKey: 'stepSentDone',
+                  to: 'agent_sent',
+                );
+        }
+      case 'agent_sent':
+        if (uid != null && uid == order.buyerId) {
+          return (
+            key: 'stepReceivedButton',
+            labelKey: 'stepReceived',
+            bodyKey: 'stepReceivedBody',
+            doneKey: 'stepReceivedDone',
+            to: 'completed',
+          );
+        }
+    }
+    return null;
+  }
+
+  Future<void> _doStep() async {
+    final step = _stepButton;
+    final orderId = widget.orderId;
+    if (step == null || orderId == null || _acting) return;
+    final l10n = _l10n;
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: Text(l10n(step.labelKey),
+            style: const TextStyle(height: kMyLineHeight)),
+        content: Text(l10n(step.bodyKey),
+            style: const TextStyle(height: kMyLineHeight)),
+        actions: [
+          TextButton(
+            key: const ValueKey('stepCancel'),
+            onPressed: () => Navigator.of(dialogContext).pop(false),
+            child: Text(l10n('cancel')),
+          ),
+          FilledButton(
+            key: const ValueKey('stepConfirm'),
+            onPressed: () => Navigator.of(dialogContext).pop(true),
+            child: Text(l10n(step.labelKey),
+                style: const TextStyle(height: kMyLineHeight)),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true || !mounted) return;
+    setState(() => _acting = true);
+    try {
+      final orders = _ordersService;
+      if (orders == null) throw StateError('Orders are not available.');
+      await orders.updateOrderStatus(orderId, step.to);
+      if (!mounted) return;
+      setState(() {
+        _statusOverride = step.to;
+        _acting = false;
+        _userMessages
+            .add(ChatMessage(l10n(step.doneKey), false, ''));
+      });
+      ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text(l10n(step.doneKey))));
+    } catch (e) {
+      if (!mounted) return;
+      setState(() => _acting = false);
+      final code = e is FirebaseException ? ' (${e.code})' : '';
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('${l10n('somethingWentWrong')}$code')),
+      );
+    }
+  }
+
   AuthService? get _auth {
     try {
       return context.read<AuthService?>();
@@ -1232,6 +1347,8 @@ class _EscrowScreenState extends State<EscrowScreen>
                 ],
               ),
             ] else if (_status == 'paid' ||
+                _status == 'confirmed' ||
+                _status == 'agent_sent' ||
                 _status == 'disputed') ...[
               const SizedBox(height: 8),
               Row(
@@ -1377,6 +1494,25 @@ class _EscrowScreenState extends State<EscrowScreen>
                     ),
                   ),
                 ],
+              ),
+            ],
+            if (_stepButton != null) ...[
+              const SizedBox(height: 10),
+              SizedBox(
+                width: double.infinity,
+                child: FilledButton(
+                  key: ValueKey(_stepButton!.key),
+                  onPressed: _acting ? null : _doStep,
+                  style: FilledButton.styleFrom(
+                    backgroundColor: TpColors.green,
+                    minimumSize: const Size(0, 44),
+                  ),
+                  child: Text(l10n(_stepButton!.labelKey),
+                      style: const TextStyle(
+                          fontSize: 13.5,
+                          fontWeight: FontWeight.w700,
+                          height: kMyLineHeight)),
+                ),
               ),
             ],
           ],

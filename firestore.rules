@@ -248,12 +248,12 @@ service cloud.firestore {
             && uid == agentId)
         // Order window expired (Gary 2026-12-19: money 30 min,
         // account 2 hours): any participant or admin may
-        // cancel an EXPIRABLE order. Paid/disputed NEVER
-        // auto-cancel (admin close only) so escrow money /
-        // handed-over credentials cannot be stranded. Server
-        // time vs createdAt — cannot be triggered early.
-        || (from in ['pending_agent', 'pending_payment',
-                     'confirmed', 'agent_sent']
+        // cancel an EXPIRABLE order (pending_agent /
+        // pending_payment ONLY, Gary 2026-12-19 step buttons).
+        // Paid onward NEVER auto-cancels (admin close only) so
+        // escrow money / handed-over credentials cannot be
+        // stranded. Server time vs createdAt — not early.
+        || (from in ['pending_agent', 'pending_payment']
             && to == 'cancelled'
             && (uid == buyerId || uid == agentId || isAdmin())
             && createdAt is timestamp

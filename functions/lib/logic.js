@@ -65,7 +65,13 @@ function statusRecipients(order, adminUids, from, to, cancelReason) {
       return uniqUids([buyer, agent]);
     case "agent_sent": // agent sent -> buyer + admin
       return without([buyer, ...admins], [agent]);
-    case "completed": // buyer confirmed OR admin closed
+    case "completed":
+      // Buyer tapped Received (from agent_sent) -> agent +
+      // admin; admin Close from any other status -> buyer +
+      // agent.
+      return from === "agent_sent"
+        ? without([agent, ...admins], [buyer])
+        : uniqUids([buyer, agent]);
     case "refunded":
       return uniqUids([buyer, agent]);
     case "cancelled":

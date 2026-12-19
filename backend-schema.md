@@ -202,7 +202,7 @@ pricing — the math above is exactly `Order` in `lib/data.dart`
 | `agent_sent` | Agent sent the foreign currency / delivered the account. | agent, from `confirmed` |
 | `completed` | Buyer confirmed receipt, escrow released. | buyer, from `agent_sent`; or admin resolving a dispute |
 | `disputed` | A participant opened a dispute. | buyer, agent, or admin, from any open status |
-| `cancelled` | Trade called off / agent rejected / order window expired (money 30 min / account 2 hours). | agent/seller reject ONLY (from `pending_agent`; admin uses Close); ANY participant/admin from an expirable status (`pending_agent`/`pending_payment`/`confirmed`/`agent_sent`) once the window passes — money `createdAt` + 30 min, account + 2 hours; `paid`/`disputed` NEVER auto-cancel, admin close only (Gary 2026-12-19, `cancelReason: 'expired'`); buyer (from `pending_payment`), admin (from `paid`/`confirmed`/dispute) |
+| `cancelled` | Trade called off / agent rejected / order window expired (money 30 min / account 2 hours). | agent/seller reject ONLY (from `pending_agent`; admin uses Close); ANY participant/admin from an expirable status (`pending_agent`/`pending_payment` ONLY — step buttons, Gary 2026-12-19) once the window passes — money `createdAt` + 30 min, account + 2 hours; `paid` onward (`paid`/`confirmed`/`agent_sent`/`disputed`) NEVER auto-cancel, admin close only (`cancelReason: 'expired'`); buyer (from `pending_payment`), admin (from `paid`/`confirmed`/dispute) |
 | `refunded` | Admin returned the buyer's money. | admin, from `disputed` |
 
 `completed`, `cancelled`, `refunded` are **terminal** — no further

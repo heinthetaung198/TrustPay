@@ -592,6 +592,8 @@ class OrderRow extends StatelessWidget {
               ),
               if (OrdersService.isExpirableStatus(order.status) ||
                   order.status == 'paid' ||
+                  order.status == 'confirmed' ||
+                  order.status == 'agent_sent' ||
                   order.status == 'disputed')
                 _OrderCountdownRow(order: order, l10n: l10n),
             ],

@@ -267,15 +267,14 @@ class OrdersService {
       openStatuses.contains(status);
 
   /// Statuses that auto-cancel when the order window expires
-  /// (Gary 2026-12-19): paid/disputed are deliberately absent —
-  /// once money is paid or a dispute is open, only Admin Gary
-  /// closes the order, so escrow money / handed-over account
-  /// credentials can never be stranded by a timer.
+  /// (Gary 2026-12-19 step buttons): ONLY before the buyer
+  /// marks paid. From 'paid' on (paid/confirmed/agent_sent/
+  /// disputed) the timer can never cancel — escrow money may
+  /// already be with Gary / credentials handed over — only
+  /// Admin Gary closes the order.
   static const Set<String> expirableStatuses = {
     'pending_agent',
     'pending_payment',
-    'confirmed',
-    'agent_sent',
   };
 
   static bool isExpirableStatus(String status) =>
@@ -340,8 +339,8 @@ class OrdersService {
   }
 
   /// Auto-cancel [order] if it is in an expirable status past
-  /// its window (money 30 min / account 2 hours; paid and
-  /// disputed never auto-cancel). Called by any participant
+  /// its window (money 30 min / account 2 hours; only
+  /// pending_agent/pending_payment — paid onward never). Called by any participant
   /// viewing the escrow chat and when the Orders list loads —
   /// whoever sees it first cancels it (the rules verify the
   /// elapsed time, and the status function notifies everyone
@@ -433,8 +432,8 @@ class OrdersService {
     }
     // Order window expired (money 30 min / account 2 hours,
     // Gary 2026-12-19): any participant or admin may cancel an
-    // expirable order. Paid/disputed never auto-cancel — admin
-    // close only. The rules enforce the actual elapsed time
+    // expirable order (pending_agent/pending_payment only).
+    // Paid onward never auto-cancels — admin close only. The rules enforce the actual elapsed time
     // server-side (request.time vs createdAt + type window),
     // so this flag alone cannot cancel early.
     if (isExpirableStatus(from) &&
