@@ -69,7 +69,7 @@ function statusRecipients(order, adminUids, from, to, cancelReason) {
     case "refunded":
       return uniqUids([buyer, agent]);
     case "cancelled":
-      // 30-min expiry: nobody acted, tell everyone.
+      // 30-min total-window expiry: tell everyone.
       if (cancelReason === "expired") {
         return participants(order, admins);
       }
@@ -152,8 +152,8 @@ function notificationFor(type, order, extra) {
       const pair =
         extra && extra.to === "cancelled" &&
           extra.cancelReason === "expired"
-          ? ["အော်ဒါ ပယ်ဖျက်လိုက်ပါပြီ — Agent က မိနစ် ၃၀ အတွင်း အတည်မပြုခဲ့ပါ",
-            "Order cancelled — agent did not confirm within 30 minutes"]
+          ? ["အော်ဒါ ပယ်ဖျက်လိုက်ပါပြီ — မိနစ် ၃၀ အတွင်း မပြီးဆုံးခဲ့ပါ",
+            "Order cancelled — not completed within 30 minutes"]
           : extra && extra.to === "cancelled" &&
               extra.from === "pending_agent"
             ? ["အော်ဒါ ပယ်ချလိုက်ပါပြီ", "Order rejected"]

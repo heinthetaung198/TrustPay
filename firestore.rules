@@ -246,11 +246,15 @@ service cloud.firestore {
             && uid == agentId)
         || (from == 'pending_agent' && to == 'cancelled'
             && uid == agentId)
-        // 30-minute confirm window expired (Gary 2026-12-19):
-        // any participant or admin may cancel an order the
-        // agent never confirmed. Server time vs createdAt —
-        // cannot be triggered early by a lying client clock.
-        || (from == 'pending_agent' && to == 'cancelled'
+        // Total 30-minute order window expired (Gary
+        // 2026-12-19: buyer, agent and admin must ALL finish
+        // inside it, not just the agent confirm): any
+        // participant or admin may cancel ANY still-open
+        // order. Server time vs createdAt — cannot be
+        // triggered early by a lying client clock.
+        || (from in ['pending_agent', 'pending_payment', 'paid',
+                     'confirmed', 'agent_sent', 'disputed']
+            && to == 'cancelled'
             && (uid == buyerId || uid == agentId || isAdmin())
             && createdAt is timestamp
             && request.time > createdAt + duration.value(30, 'm'))

@@ -101,7 +101,9 @@ class FcmService extends ChangeNotifier {
   /// Foreground notifications received this session that the
   /// user has not seen yet — drives the red badge on the
   /// AppBar bell. Incremented by [recordMessage], cleared by
-  /// [markAllRead] when the notifications screen opens.
+  /// only by entering that order's chat (markOrderRead) —
+  /// opening the notifications list or Orders tab clears
+  /// nothing (Gary 2026-12-19).
   final ValueNotifier<int> unreadCount = ValueNotifier<int>(0);
 
   /// Session notifications already seen (identity set):

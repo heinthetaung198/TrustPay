@@ -322,8 +322,9 @@ exports.notifyOrderStatus = onDocumentUpdated(
     const after = event.data && event.data.after.data();
     if (!before || !after || before.status === after.status) return;
     if (!(await claimEvent(event.id))) return;
-    // Account order cancelled/refunded (incl. 30-min expiry by
-    // the buyer, who cannot write the seller's listing): put
+    // Account order cancelled/refunded (incl. total-30-min
+    // expiry by whoever saw it first, who may not be able to
+    // write the seller's listing): put
     // the listing back to active server-side. Only from
     // 'reserved' — never resurrect a sold listing.
     if (

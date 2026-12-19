@@ -14,10 +14,12 @@
 //                                     confirms the price —
 //                                     Gary 2026-12-18)
 //   pending_agent -> cancelled    (agent/seller ONLY rejects;
-//                                  admin uses Close instead;
-//                                  OR any participant/admin after
-//                                  the 30-minute confirm window
-//                                  expires — Gary 2026-12-19)
+//                                  admin uses Close instead)
+//   any open -> cancelled         (any participant/admin once
+//                                  the order's total 30-minute
+//                                  window expires — buyer, agent
+//                                  and admin must ALL finish in
+//                                  30 minutes, Gary 2026-12-19)
 //   pending_payment -> paid        (buyer)
 //   pending_payment -> cancelled  (buyer or admin)
 //   paid -> confirmed             (admin)
@@ -37,6 +39,8 @@
 // caller catches; nothing here crashes the app.
 
 import 'dart:async';
+
+import 'package:flutter/foundation.dart' show visibleForTesting;
 
 import 'package:cloud_firestore/cloud_firestore.dart' hide Order;
 
@@ -190,8 +194,8 @@ class OrdersService {
           buyerId: data['buyerId'] as String? ?? '',
           agentId: data['agentId'] as String? ?? '',
           isAdmin: isAdmin,
-          confirmWindowExpired: cancelReason == 'expired' &&
-              isConfirmWindowExpired(
+          orderWindowExpired: cancelReason == 'expired' &&
+              isOrderWindowExpired(
                   (data['createdAt'] as Timestamp?)?.toDate()),
         )) {
           throw StateError('Cannot move order from $from to $status.');
@@ -247,36 +251,66 @@ class OrdersService {
   }
 
 
-  /// How long the agent/seller has to confirm the price before
-  /// the order auto-cancels (Gary 2026-12-19).
-  static const confirmWindow = Duration(minutes: 30);
+  /// Statuses still in play. Every one lives under the same
+  /// total 30-minute order window (Gary 2026-12-19: not just
+  /// waiting for the agent — buyer, agent and admin must all
+  /// finish within 30 minutes of creation, disputed included,
+  /// or the order auto-cancels).
+  static const Set<String> openStatuses = {
+    'pending_agent',
+    'pending_payment',
+    'paid',
+    'confirmed',
+    'agent_sent',
+    'disputed',
+  };
+
+  static bool isOpenStatus(String status) =>
+      openStatuses.contains(status);
+
+  /// Total lifetime of an order before it auto-cancels.
+  static const orderWindow = Duration(minutes: 30);
 
   /// Ping cooldown per order + sender (Gary 2026-12-19).
   static const pingCooldown = Duration(minutes: 5);
 
-  /// When a pending_agent order created at [createdAt] expires.
-  static DateTime? confirmDeadline(DateTime? createdAt) =>
-      createdAt?.add(confirmWindow);
+  /// When an order created at [createdAt] expires, whatever
+  /// open status it has reached by then.
+  static DateTime? orderDeadline(DateTime? createdAt) =>
+      createdAt?.add(orderWindow);
 
-  static bool isConfirmWindowExpired(DateTime? createdAt,
+  /// Test seam: freeze 'now' so countdown goldens are stable.
+  @visibleForTesting
+  static DateTime? debugNow;
+
+  static bool isOrderWindowExpired(DateTime? createdAt,
       {DateTime? now}) {
-    final deadline = confirmDeadline(createdAt);
+    final deadline = orderDeadline(createdAt);
     if (deadline == null) return false;
-    return !(now ?? DateTime.now()).isBefore(deadline);
+    return !(now ?? debugNow ?? DateTime.now()).isBefore(deadline);
   }
 
-  /// Remaining confirm time, clamped at zero; null when the
+  /// Remaining order time, clamped at zero; null when the
   /// creation time is not known yet (optimistic landing).
-  static Duration? confirmRemaining(DateTime? createdAt,
+  static Duration? orderRemaining(DateTime? createdAt,
       {DateTime? now}) {
-    final deadline = confirmDeadline(createdAt);
+    final deadline = orderDeadline(createdAt);
     if (deadline == null) return null;
-    final left = deadline.difference(now ?? DateTime.now());
+    final left = deadline.difference(now ?? debugNow ?? DateTime.now());
     return left.isNegative ? Duration.zero : left;
   }
 
-  /// Auto-cancel [order] if it is still waiting for the agent
-  /// past the 30-minute window. Called by any participant
+  /// 'mm:ss' for the order countdown, rounding UP so a
+  /// fresh order reads 30:00 (not 29:59) for its first second.
+  static String formatCountdown(Duration left) {
+    final secs = (left.inMilliseconds / 1000).ceil().clamp(0, 30 * 60);
+    final mm = (secs ~/ 60).toString().padLeft(2, '0');
+    final ss = (secs % 60).toString().padLeft(2, '0');
+    return '$mm:$ss';
+  }
+
+  /// Auto-cancel [order] if it is still open past the total
+  /// 30-minute window. Called by any participant
   /// viewing the escrow chat and when the Orders list loads —
   /// whoever sees it first cancels it (the rules verify the
   /// elapsed time, and the status function notifies everyone
@@ -284,10 +318,10 @@ class OrdersService {
   /// when this call cancelled it. Never throws: a race (agent
   /// confirmed first, someone else cancelled) is a no-op.
   Future<bool> expireOrderIfNeeded(Order order) async {
-    if (order.status != 'pending_agent' || order.id.isEmpty) {
+    if (!isOpenStatus(order.status) || order.id.isEmpty) {
       return false;
     }
-    if (!isConfirmWindowExpired(order.createdAt)) return false;
+    if (!isOrderWindowExpired(order.createdAt)) return false;
     try {
       await updateOrderStatus(order.id, 'cancelled',
           cancelReason: 'expired');
@@ -344,7 +378,7 @@ class OrdersService {
     required String buyerId,
     required String agentId,
     required bool isAdmin,
-    bool confirmWindowExpired = false,
+    bool orderWindowExpired = false,
   }) {
     // Terminal states have no outgoing transition.
     if (from == 'completed' || from == 'cancelled' || from == 'refunded') {
@@ -364,14 +398,15 @@ class OrdersService {
         uid == agentId) {
       return true;
     }
-    // 30-minute confirm window expired (Gary 2026-12-19): any
-    // participant or admin may cancel a still-unconfirmed order.
-    // The rules enforce the actual elapsed time server-side
-    // (request.time vs createdAt), so this flag alone cannot
-    // cancel early.
-    if (from == 'pending_agent' &&
+    // Total 30-minute order window expired (Gary 2026-12-19):
+    // any participant or admin may cancel ANY still-open order
+    // (agent confirm is only the first step — all three parties
+    // must finish inside the window). The rules enforce the
+    // actual elapsed time server-side (request.time vs
+    // createdAt), so this flag alone cannot cancel early.
+    if (isOpenStatus(from) &&
         to == 'cancelled' &&
-        confirmWindowExpired &&
+        orderWindowExpired &&
         (uid == buyerId || uid == agentId || isAdmin)) {
       return true;
     }

@@ -40,14 +40,10 @@ class NotificationsScreen extends StatefulWidget {
 }
 
 class _NotificationsScreenState extends State<NotificationsScreen> {
-  @override
-  void initState() {
-    super.initState();
-    // Opening the list reads everything: bell badge clears.
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted) widget.fcm.markAllRead();
-    });
-  }
+  // Opening this list does NOT clear badges (Gary 2026-12-19):
+  // a notification is read only by entering that order's chat,
+  // so with many chats the user can see which ones still need
+  // attention. Viewing the Orders tab likewise clears nothing.
 
   L10n get l10n => LanguageScope.l10nOf(context, widget.l10n);
 

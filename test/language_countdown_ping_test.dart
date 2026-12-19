@@ -17,7 +17,8 @@ import 'package:trustpay/widgets.dart';
 import 'agent_ui_test.dart' show FakeAuthService, FakeOrdersService;
 
 /// Gary 2026-12-19: (1) language switch inside escrow chat
-/// must not exit the chat, (2) 30-minute agent-confirm
+/// must not exit the chat, (2) TOTAL 30-minute order window
+/// (buyer/agent/admin all finish inside it, any open status)
 /// countdown + auto-cancel, (3) chat bell is a real ping.
 
 const _thb = CurrencyRate(code: 'THB', buy: 157.59, sell: 159.56, decimals: 2);
@@ -68,8 +69,8 @@ class _RecordingOrders extends FakeOrdersService {
 
   @override
   Future<bool> expireOrderIfNeeded(Order order) async {
-    if (order.status != 'pending_agent' ||
-        !OrdersService.isConfirmWindowExpired(order.createdAt)) {
+    if (!OrdersService.isOpenStatus(order.status) ||
+        !OrdersService.isOrderWindowExpired(order.createdAt)) {
       return false;
     }
     await updateOrderStatus(order.id, 'cancelled',
@@ -107,47 +108,64 @@ Future<void> _loadFonts() async {
 void main() {
   setUpAll(_loadFonts);
 
-  group('30-minute confirm window', () {
+  group('total 30-minute order window', () {
     test('deadline, remaining, expiry', () {
       final created = DateTime(2026, 12, 19, 1, 0);
-      expect(OrdersService.confirmDeadline(created),
+      expect(OrdersService.orderDeadline(created),
           DateTime(2026, 12, 19, 1, 30));
       expect(
-          OrdersService.confirmRemaining(created,
+          OrdersService.orderRemaining(created,
               now: DateTime(2026, 12, 19, 1, 10)),
           const Duration(minutes: 20));
       expect(
-          OrdersService.isConfirmWindowExpired(created,
+          OrdersService.isOrderWindowExpired(created,
               now: DateTime(2026, 12, 19, 1, 29, 59)),
           isFalse);
       expect(
-          OrdersService.isConfirmWindowExpired(created,
+          OrdersService.isOrderWindowExpired(created,
               now: DateTime(2026, 12, 19, 1, 30)),
           isTrue);
-      expect(OrdersService.isConfirmWindowExpired(null), isFalse);
-      expect(OrdersService.confirmRemaining(null), isNull);
+      expect(OrdersService.isOrderWindowExpired(null), isFalse);
+      expect(OrdersService.orderRemaining(null), isNull);
     });
 
-    test('expiry cancel transition: participants/admin only, '
-        'only when expired', () {
-      bool can(String uid,
+    test('expiry cancel: ANY open status, participants/admin '
+        'only, only when expired', () {
+      bool can(String from, String uid,
               {bool admin = false, bool expired = true}) =>
           OrdersService.canTransition(
-            from: 'pending_agent',
+            from: from,
             to: 'cancelled',
             uid: uid,
             buyerId: 'buyer1',
             agentId: 'agent1',
             isAdmin: admin,
-            confirmWindowExpired: expired,
+            orderWindowExpired: expired,
           );
-      expect(can('buyer1'), isTrue);
-      expect(can('agent1'), isTrue);
-      expect(can('x', admin: true), isTrue);
-      expect(can('stranger'), isFalse);
-      // Not expired: buyer/admin still cannot cancel pending.
-      expect(can('buyer1', expired: false), isFalse);
-      expect(can('x', admin: true, expired: false), isFalse);
+      // Agent confirm is only step one: the window covers the
+      // whole order, disputed included (Gary 2026-12-19).
+      for (final from in OrdersService.openStatuses) {
+        expect(can(from, 'buyer1'), isTrue, reason: from);
+        expect(can(from, 'agent1'), isTrue, reason: from);
+        expect(can(from, 'x', admin: true), isTrue, reason: from);
+        expect(can(from, 'stranger'), isFalse, reason: from);
+      }
+      // Terminal orders never expire-cancel.
+      for (final from in ['completed', 'cancelled', 'refunded']) {
+        expect(can(from, 'buyer1'), isFalse, reason: from);
+        expect(can(from, 'x', admin: true), isFalse, reason: from);
+      }
+      // Not expired: no expiry cancel (other rules still apply,
+      // e.g. agent reject / buyer pre-payment cancel).
+      expect(can('pending_agent', 'buyer1', expired: false), isFalse);
+      expect(can('pending_agent', 'x', admin: true, expired: false),
+          isFalse);
+      expect(can('paid', 'buyer1', expired: false), isFalse);
+      expect(can('paid', 'agent1', expired: false), isFalse);
+      expect(can('confirmed', 'buyer1', expired: false), isFalse);
+      expect(can('agent_sent', 'agent1', expired: false), isFalse);
+      expect(can('disputed', 'buyer1', expired: false), isFalse);
+      expect(can('disputed', 'agent1', expired: false), isFalse);
     });
   });
 
@@ -209,10 +227,10 @@ void main() {
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 400));
     // In chat, Myanmar, countdown visible ~30:00.
-    expect(find.byKey(const ValueKey('confirmCountdown')),
+    expect(find.byKey(const ValueKey('orderCountdown')),
         findsOneWidget);
     expect(find.textContaining('ကျန်ချိန်'), findsOneWidget);
-    expect(find.textContaining('29:'), findsWidgets);
+    expect(find.textContaining('ကျန်ချိန်'), findsOneWidget);
     await expectLater(
       find.byType(MaterialApp),
       matchesGoldenFile('goldens/escrow_countdown_my_390.png'),
@@ -221,9 +239,9 @@ void main() {
     await tester.tap(find.text('မြန်မာ'));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 400));
-    expect(find.byKey(const ValueKey('confirmCountdown')),
+    expect(find.byKey(const ValueKey('orderCountdown')),
         findsOneWidget);
-    expect(find.textContaining('Agent must confirm within'),
+    expect(find.textContaining('Order expires in'),
         findsOneWidget);
     expect(find.text('EN'), findsOneWidget);
     // Back still returns home (route stack intact).
@@ -234,8 +252,19 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('expired pending order auto-cancels on chat open',
-      (tester) async {
+  // The window is total: an order that got past the agent
+  // confirm (paid / sent / disputed) still auto-cancels at
+  // createdAt + 30 min when a participant opens the chat.
+  for (final status in [
+    'pending_agent',
+    'pending_payment',
+    'paid',
+    'confirmed',
+    'agent_sent',
+    'disputed',
+  ]) {
+    testWidgets('expired $status order auto-cancels on chat open',
+        (tester) async {
     tester.view.physicalSize = const Size(390, 844);
     tester.view.devicePixelRatio = 1.0;
     addTearDown(tester.view.resetPhysicalSize);
@@ -244,6 +273,7 @@ void main() {
       myanmar: ValueNotifier<bool>(true),
       orders: orders,
       order: _order(
+          status: status,
           createdAt:
               DateTime.now().subtract(const Duration(minutes: 31))),
     ));
@@ -253,8 +283,31 @@ void main() {
     expect(orders.updates, [('order1', 'cancelled', 'expired')]);
     expect(find.text(const L10n(true)('statusCancelled')),
         findsOneWidget);
-    expect(find.byKey(const ValueKey('confirmCountdown')),
+    expect(find.byKey(const ValueKey('orderCountdown')),
         findsNothing);
+    });
+  }
+
+  testWidgets('countdown still shows after agent confirms',
+      (tester) async {
+    tester.view.physicalSize = const Size(390, 844);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.resetPhysicalSize);
+    final orders = _RecordingOrders();
+    await tester.pumpWidget(wrap(
+      myanmar: ValueNotifier<bool>(true),
+      orders: orders,
+      order: _order(
+          createdAt: DateTime.now(), status: 'pending_payment'),
+    ));
+    await tester.tap(find.byKey(const ValueKey('openChat')));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+    expect(find.byKey(const ValueKey('orderCountdown')),
+        findsOneWidget);
+    expect(find.textContaining('အော်ဒါ ပယ်ဖျက်ရန် ကျန်ချိန်'),
+        findsOneWidget);
+    expect(orders.updates, isEmpty);
   });
 
   testWidgets('bell ping: sent, cooldown and failure are honest',

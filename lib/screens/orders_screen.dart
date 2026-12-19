@@ -204,8 +204,8 @@ class _OrdersListView extends StatefulWidget {
 
 class _OrdersListViewState extends State<_OrdersListView> {
   late final Stream<List<Order>> _stream = widget.streamFactory();
-  // Orders already expiry-checked this session (30-min agent
-  // confirm window, Gary 2026-12-19) so the list load does
+  // Orders already expiry-checked this session (total 30-min
+  // order window, Gary 2026-12-19) so the list load does
   // not retry the same cancel on every rebuild.
   final Set<String> _expiryChecked = {};
 
@@ -218,10 +218,10 @@ class _OrdersListViewState extends State<_OrdersListView> {
     }
     if (service == null) return;
     for (final order in orders) {
-      if (order.status != 'pending_agent' ||
+      if (!OrdersService.isOpenStatus(order.status) ||
           order.id.isEmpty ||
           _expiryChecked.contains(order.id) ||
-          !OrdersService.isConfirmWindowExpired(order.createdAt)) {
+          !OrdersService.isOrderWindowExpired(order.createdAt)) {
         continue;
       }
       _expiryChecked.add(order.id);
@@ -589,9 +589,76 @@ class OrderRow extends StatelessWidget {
                     color: TpColors.muted,
                     height: kMyLineHeight),
               ),
+              if (OrdersService.isOpenStatus(order.status))
+                _OrderCountdownRow(order: order, l10n: l10n),
             ],
           ),
         ),
+      ),
+    );
+  }
+}
+
+/// Live total-30-minute countdown on the order card (Gary
+/// 2026-12-19: buyer, agent and admin must ALL finish inside
+/// the window, so it shows in every open status — and with
+/// many chats the remaining time must be visible from the
+/// list). One 1-second timer per open card; disposed with it.
+class _OrderCountdownRow extends StatefulWidget {
+  final Order order;
+  final L10n l10n;
+  const _OrderCountdownRow({required this.order, required this.l10n});
+
+  @override
+  State<_OrderCountdownRow> createState() =>
+      _OrderCountdownRowState();
+}
+
+class _OrderCountdownRowState extends State<_OrderCountdownRow> {
+  Timer? _timer;
+
+  @override
+  void initState() {
+    super.initState();
+    _timer = Timer.periodic(const Duration(seconds: 1), (_) {
+      if (mounted) setState(() {});
+    });
+  }
+
+  @override
+  void dispose() {
+    _timer?.cancel();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = LanguageScope.l10nOf(context, widget.l10n);
+    final left = OrdersService.orderRemaining(
+            widget.order.createdAt) ??
+        OrdersService.orderWindow;
+    return Padding(
+      padding: const EdgeInsets.only(top: 4),
+      child: Row(
+        key: ValueKey('orderCountdown_${widget.order.id}'),
+        children: [
+          const Icon(Icons.timer_outlined,
+              size: 14, color: TpColors.red),
+          const SizedBox(width: 4),
+          Expanded(
+            child: Text(
+              '${l10n('orderExpiresIn')} '
+              '${OrdersService.formatCountdown(left)}',
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: const TextStyle(
+                  fontSize: 12,
+                  fontWeight: FontWeight.w700,
+                  color: TpColors.red,
+                  height: kMyLineHeight),
+            ),
+          ),
+        ],
       ),
     );
   }

@@ -136,6 +136,12 @@ class _EscrowScreenState extends State<EscrowScreen>
   String? _watchedOrderId;
   bool _closing = false;
   bool _acting = false;
+  // Captured in didChangeDependencies: provider lookup via
+  // context in dispose() can fail silently, leaving this
+  // order 'active' so later messages auto-read and badges
+  // cleared without entering the chat (Gary 2026-12-19).
+  UnreadBadges? _unreadBadges;
+  FcmService? _fcm;
   final List<ChatMessage> _userMessages = [];
 
   /// Messages already shown: when the count grows (a new message
@@ -193,26 +199,21 @@ class _EscrowScreenState extends State<EscrowScreen>
   void _markChatActive() {
     final orderId = widget.orderId;
     try {
-      context.read<UnreadBadges?>()?.setActiveOrder(orderId);
+      _unreadBadges = context.read<UnreadBadges?>();
     } catch (_) {}
     try {
-      final fcm = context.read<FcmService?>();
-      fcm?.activeOrderId = orderId;
-      if (orderId != null) fcm?.markOrderRead(orderId);
+      _fcm = context.read<FcmService?>();
     } catch (_) {}
+    _unreadBadges?.setActiveOrder(orderId);
+    _fcm?.activeOrderId = orderId;
+    if (orderId != null) _fcm?.markOrderRead(orderId);
   }
 
   void _clearChatActive() {
-    try {
-      final unread = context.read<UnreadBadges?>();
-      if (unread?.activeOrderId == widget.orderId) {
-        unread?.setActiveOrder(null);
-      }
-    } catch (_) {}
-    try {
-      final fcm = context.read<FcmService?>();
-      if (fcm?.activeOrderId == widget.orderId) fcm?.activeOrderId = null;
-    } catch (_) {}
+    if (_unreadBadges?.activeOrderId == widget.orderId) {
+      _unreadBadges?.setActiveOrder(null);
+    }
+    if (_fcm?.activeOrderId == widget.orderId) _fcm?.activeOrderId = null;
   }
 
   void _watchLiveOrder() {
@@ -303,13 +304,15 @@ class _EscrowScreenState extends State<EscrowScreen>
   }
 
 
-  /// 30-minute agent-confirm countdown (Gary 2026-12-19):
-  /// tick every second while waiting; at zero, whoever is
-  /// viewing cancels the order (rules verify elapsed time).
+  /// Total 30-minute order countdown (Gary 2026-12-19: all
+  /// three parties must finish inside it, not just the agent
+  /// confirm): tick every second while the order is open; at
+  /// zero, whoever is viewing cancels it (rules verify the
+  /// elapsed time server-side).
   void _startCountdown() {
     _countdownTimer?.cancel();
     _countdownTimer = Timer.periodic(const Duration(seconds: 1), (_) {
-      if (!mounted || _status != 'pending_agent') return;
+      if (!mounted || !OrdersService.isOpenStatus(_status)) return;
       setState(() {});
       _expireIfNeeded();
     });
@@ -319,17 +322,13 @@ class _EscrowScreenState extends State<EscrowScreen>
         .addPostFrameCallback((_) => _expireIfNeeded());
   }
 
-  Duration get _confirmRemaining {
+  Duration get _orderRemaining {
     final created = _order?.createdAt ?? _openedAt;
-    return OrdersService.confirmRemaining(created) ?? Duration.zero;
+    return OrdersService.orderRemaining(created) ?? Duration.zero;
   }
 
-  String get _countdownText {
-    final left = _confirmRemaining;
-    final mm = left.inMinutes.toString().padLeft(2, '0');
-    final ss = (left.inSeconds % 60).toString().padLeft(2, '0');
-    return '$mm:$ss';
-  }
+  String get _countdownText =>
+      OrdersService.formatCountdown(_orderRemaining);
 
   Future<void> _expireIfNeeded() async {
     final order = _order;
@@ -337,25 +336,32 @@ class _EscrowScreenState extends State<EscrowScreen>
     if (_expiring ||
         order == null ||
         orderId == null ||
-        _status != 'pending_agent' ||
+        !OrdersService.isOpenStatus(_status) ||
         order.createdAt == null ||
-        !OrdersService.isConfirmWindowExpired(order.createdAt)) {
+        !OrdersService.isOrderWindowExpired(order.createdAt)) {
       return;
     }
     _expiring = true;
     final orders = _ordersService;
-    if (orders == null) return;
-    final cancelled =
-        await orders.expireOrderIfNeeded(order.copyWith(id: orderId));
+    if (orders == null) {
+      _expiring = false;
+      return;
+    }
+    // Live status wins over the snapshot: an order confirmed
+    // (or paid, sent, disputed) since this screen opened is
+    // still under the same total window and still expires.
+    final cancelled = await orders
+        .expireOrderIfNeeded(order.copyWith(id: orderId, status: _status));
     if (!mounted) return;
+    if (!cancelled) _expiring = false;
     if (cancelled) {
       setState(() {
         _statusOverride = 'cancelled';
         _userMessages.add(
-            ChatMessage(_l10n('orderExpiredNoAgent'), false, ''));
+            ChatMessage(_l10n('orderExpired'), false, ''));
       });
       ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text(_l10n('orderExpiredNoAgent'))));
+          SnackBar(content: Text(_l10n('orderExpired'))));
     }
   }
 
@@ -1194,6 +1200,31 @@ class _EscrowScreenState extends State<EscrowScreen>
                 ],
               ],
             ),
+            // Total 30-min countdown at the TOP of the card,
+            // visible to buyer/agent/admin alike in EVERY open
+            // status (Gary 2026-12-19: the whole order, not
+            // just the agent confirm, must finish in 30 min).
+            if (OrdersService.isOpenStatus(_status)) ...[
+              const SizedBox(height: 8),
+              Row(
+                key: const ValueKey('orderCountdown'),
+                children: [
+                  const Icon(Icons.timer_outlined,
+                      size: 16, color: TpColors.red),
+                  const SizedBox(width: 6),
+                  Expanded(
+                    child: Text(
+                      '${l10n('orderExpiresIn')} $_countdownText',
+                      style: const TextStyle(
+                          fontSize: 13,
+                          fontWeight: FontWeight.w700,
+                          color: TpColors.red,
+                          height: kMyLineHeight),
+                    ),
+                  ),
+                ],
+              ),
+            ],
             if (compact) ...[
               // Keyboard open: one compact line — direction,
               // amount and total stay visible, detail rows return
@@ -1270,27 +1301,6 @@ class _EscrowScreenState extends State<EscrowScreen>
               '${formatMmk(total)} MMK',
               bold: true,
             ),
-            ],
-            if (_status == 'pending_agent') ...[
-              const SizedBox(height: 10),
-              Row(
-                key: const ValueKey('confirmCountdown'),
-                children: [
-                  const Icon(Icons.timer_outlined,
-                      size: 16, color: TpColors.red),
-                  const SizedBox(width: 6),
-                  Expanded(
-                    child: Text(
-                      '${l10n('agentConfirmCountdown')} $_countdownText',
-                      style: const TextStyle(
-                          fontSize: 13,
-                          fontWeight: FontWeight.w700,
-                          color: TpColors.red,
-                          height: kMyLineHeight),
-                    ),
-                  ),
-                ],
-              ),
             ],
             if (_canConfirmReject) ...[
               const SizedBox(height: 10),

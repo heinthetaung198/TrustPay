@@ -100,7 +100,7 @@ Order _order(String id, String status) => Order(
   buyerId: 'buyer-1',
   agentId: 'agent-1',
   status: status,
-  createdAt: DateTime.utc(2026, 12, 18),
+  createdAt: DateTime.utc(2026, 12, 19, 10),
 );
 
 Future<void> _loadFonts() async {
@@ -129,7 +129,10 @@ Future<void> _loadFonts() async {
 void main() {
   setUpAll(() async {
     await _loadFonts();
+    // Freeze countdown 'now' at order creation: 30:00 stable.
+    OrdersService.debugNow = DateTime.utc(2026, 12, 19, 10);
   });
+  tearDownAll(() => OrdersService.debugNow = null);
 
   test('badge label caps at 99+', () {
     expect(formatBadgeCount(1), '1');
@@ -160,6 +163,7 @@ void main() {
   Future<({FcmService fcm, List<int> iconBadges})> pumpApp(
     WidgetTester tester, {
     bool myanmar = false,
+    bool secondUnread = false,
   }) async {
     tester.view.physicalSize = const Size(390, 844);
     tester.view.devicePixelRatio = 1.0;
@@ -177,6 +181,7 @@ void main() {
         const ChatMessage('sys', false, '', isSystem: true),
       ]
       ..messages['c'] = [_msg('buyer-1', 4)];
+    if (secondUnread) chat.messages['b'] = [_msg('buyer-1', 5)];
     final iconBadges = <int>[];
     await tester.pumpWidget(
       TrustPayApp(
@@ -220,7 +225,16 @@ void main() {
     await tester.pump();
     expect(fcm.unreadCount.value, 1);
     await tester.tap(find.byIcon(Icons.receipt_long_outlined));
-    await tester.pumpAndSettle();
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+    // Total-window countdown on BOTH open cards: pending_agent
+    // (a) and already-confirmed pending_payment (b) alike.
+    expect(find.byKey(const ValueKey('orderCountdown_a')),
+        findsOneWidget);
+    expect(find.byKey(const ValueKey('orderCountdown_b')),
+        findsOneWidget);
+    expect(find.textContaining('Order expires in 30:00'),
+        findsNWidgets(2));
     expect(
       find.descendant(
         of: find.byKey(const ValueKey('orderUnreadBadge_a')),
@@ -230,17 +244,22 @@ void main() {
     );
     // Enter the chat: card, tab, app icon and bell all clear.
     await tester.tap(find.byKey(const ValueKey('orderRow_a')));
-    await tester.pumpAndSettle();
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+    // Countdown also at the top of the escrow card.
+    expect(find.byKey(const ValueKey('orderCountdown')),
+        findsOneWidget);
     expect(fcm.unreadCount.value, 0);
     expect(iconBadges.last, 0);
     await tester.pageBack();
-    await tester.pumpAndSettle();
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
     expect(find.byKey(const ValueKey('orderUnreadBadge_a')), findsNothing);
     expect(find.byKey(const ValueKey('ordersTabBadge')), findsNothing);
     expect(find.byKey(const ValueKey('bellBadge')), findsNothing);
   });
 
-  testWidgets('bell badge counts unread, clears on open', (tester) async {
+  testWidgets('bell badge counts unread, list open does NOT clear', (tester) async {
     final (:fcm, iconBadges: _) = await pumpApp(tester);
     const msg = RemoteMessage(
       notification: RemoteNotification(
@@ -263,11 +282,68 @@ void main() {
     // Dismiss the foreground banner, then open the list.
     await tester.pump(const Duration(seconds: 7));
     await tester.tap(find.byIcon(Icons.notifications_outlined));
-    await tester.pumpAndSettle();
-    expect(fcm.unreadCount.value, 0);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+    // Viewing the list clears nothing (Gary 2026-12-19):
+    // only entering that order's chat reads it.
+    expect(fcm.unreadCount.value, 2);
     await tester.pageBack();
-    await tester.pumpAndSettle();
-    expect(find.byKey(const ValueKey('bellBadge')), findsNothing);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+    expect(find.byKey(const ValueKey('bellBadge')), findsOneWidget);
+  });
+
+  testWidgets(
+      'Orders tab entry clears nothing; chat entry clears '
+      'only that order', (tester) async {
+    final (:fcm, :iconBadges) =
+        await pumpApp(tester, secondUnread: true);
+    // a: 2 unread, b: 1 unread -> tab/icon 3.
+    expect(iconBadges.last, 3);
+    for (final id in ['a', 'b']) {
+      fcm.recordMessage(RemoteMessage(
+        notification:
+            const RemoteNotification(title: 'Chat', body: 'hi'),
+        data: {'url': '/#/escrow', 'orderId': id},
+      ));
+    }
+    await tester.pump();
+    expect(fcm.unreadCount.value, 2);
+    await tester.pump(const Duration(seconds: 7));
+    // Enter Orders tab: badges must persist.
+    await tester.tap(find.byIcon(Icons.receipt_long_outlined));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+    expect(
+        find.descendant(
+            of: find.byKey(const ValueKey('ordersTabBadge')),
+            matching: find.text('3')),
+        findsOneWidget);
+    expect(find.byKey(const ValueKey('orderUnreadBadge_a')),
+        findsOneWidget);
+    expect(find.byKey(const ValueKey('orderUnreadBadge_b')),
+        findsOneWidget);
+    expect(find.byKey(const ValueKey('bellBadge')), findsOneWidget);
+    expect(fcm.unreadCount.value, 2);
+    // Enter chat a only: a clears, b stays everywhere.
+    await tester.tap(find.byKey(const ValueKey('orderRow_a')));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+    expect(fcm.unreadCount.value, 1);
+    expect(iconBadges.last, 1);
+    await tester.pageBack();
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+    expect(find.byKey(const ValueKey('orderUnreadBadge_a')),
+        findsNothing);
+    expect(find.byKey(const ValueKey('orderUnreadBadge_b')),
+        findsOneWidget);
+    expect(
+        find.descendant(
+            of: find.byKey(const ValueKey('ordersTabBadge')),
+            matching: find.text('1')),
+        findsOneWidget);
+    expect(find.byKey(const ValueKey('bellBadge')), findsOneWidget);
   });
 
   testWidgets('Myanmar orders list 390: card badges (golden)', (tester) async {
@@ -287,8 +363,11 @@ void main() {
     // badges on the plain home screen.
     await tester.pump(const Duration(seconds: 7));
     await tester.tap(find.byIcon(Icons.receipt_long_outlined));
-    await tester.pumpAndSettle();
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
     expect(find.byKey(const ValueKey('ordersTabBadge')), findsOneWidget);
+    expect(find.byKey(const ValueKey('orderCountdown_a')),
+        findsOneWidget);
     expect(find.byKey(const ValueKey('bellBadge')), findsOneWidget);
     expect(find.byKey(const ValueKey('orderUnreadBadge_a')), findsOneWidget);
     await expectLater(

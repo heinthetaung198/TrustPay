@@ -202,7 +202,7 @@ pricing — the math above is exactly `Order` in `lib/data.dart`
 | `agent_sent` | Agent sent the foreign currency / delivered the account. | agent, from `confirmed` |
 | `completed` | Buyer confirmed receipt, escrow released. | buyer, from `agent_sent`; or admin resolving a dispute |
 | `disputed` | A participant opened a dispute. | buyer, agent, or admin, from any open status |
-| `cancelled` | Trade called off / agent rejected / 30-min confirm window expired. | agent/seller reject ONLY (from `pending_agent`; admin uses Close); ANY participant/admin from `pending_agent` once `createdAt` + 30 min has passed (Gary 2026-12-19, `cancelReason: 'expired'`); buyer (from `pending_payment`), admin (from `paid`/`confirmed`/dispute) |
+| `cancelled` | Trade called off / agent rejected / total 30-min order window expired. | agent/seller reject ONLY (from `pending_agent`; admin uses Close); ANY participant/admin from ANY open status (`pending_agent`/`pending_payment`/`paid`/`confirmed`/`agent_sent`/`disputed`) once `createdAt` + 30 min has passed — buyer, agent and admin must all finish inside the window (Gary 2026-12-19, `cancelReason: 'expired'`); buyer (from `pending_payment`), admin (from `paid`/`confirmed`/dispute) |
 | `refunded` | Admin returned the buyer's money. | admin, from `disputed` |
 
 `completed`, `cancelled`, `refunded` are **terminal** — no further
