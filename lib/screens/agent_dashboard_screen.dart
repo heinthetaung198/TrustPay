@@ -122,7 +122,6 @@ class _AgentDashboardScreenState extends State<AgentDashboardScreen> {
             ),
           ),
         ),
-        SectionTitle(l10n('incomingOrders')),
         _incomingOrders(ordersService, uid),
         SectionTitle(l10n('earnings')),
         _earnings(ordersService, uid),
@@ -327,31 +326,48 @@ class _AgentDashboardScreenState extends State<AgentDashboardScreen> {
     return StreamBuilder<List<Order>>(
       stream: service.watchOrdersForAgent(uid),
       builder: (context, snapshot) {
+        // Title lives inside the stream so its red badge can
+        // count orders waiting for THIS agent to confirm
+        // (pending_agent) — the ones needing action now.
+        final pending = (snapshot.data ?? const <Order>[])
+            .where((o) => o.status == 'pending_agent')
+            .length;
+        final title = SectionTitle(l10n('incomingOrders'),
+            badgeCount: pending);
         if (snapshot.hasError) {
-          return _centered(Text(l10n('somethingWentWrong'),
-              style: const TextStyle(
-                  fontSize: 13,
-                  color: TpColors.muted,
-                  height: kMyLineHeight)));
+          return Column(children: [
+            title,
+            _centered(Text(l10n('somethingWentWrong'),
+                style: const TextStyle(
+                    fontSize: 13,
+                    color: TpColors.muted,
+                    height: kMyLineHeight))),
+          ]);
         }
         if (snapshot.connectionState == ConnectionState.waiting &&
             !snapshot.hasData) {
-          return const Center(
-              child: Padding(
-                  padding: EdgeInsets.all(16),
-                  child: CircularProgressIndicator()));
+          return Column(children: [
+            title,
+            const Center(
+                child: Padding(
+                    padding: EdgeInsets.all(16),
+                    child: CircularProgressIndicator())),
+          ]);
         }
         // Closed orders live in Orders tab > History, not here.
         final orders = openOrders(snapshot.data ?? const <Order>[]);
         if (orders.isEmpty) {
-          return _centered(Text(l10n('noIncomingOrders'),
-              style: const TextStyle(
-                  fontSize: 13,
-                  color: TpColors.muted,
-                  height: kMyLineHeight)));
+          return Column(children: [
+            title,
+            _centered(Text(l10n('noIncomingOrders'),
+                style: const TextStyle(
+                    fontSize: 13,
+                    color: TpColors.muted,
+                    height: kMyLineHeight))),
+          ]);
         }
         return Column(
-          children: orders.map(_orderRow).toList(),
+          children: [title, ...orders.map(_orderRow)],
         );
       },
     );

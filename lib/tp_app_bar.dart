@@ -1,6 +1,9 @@
 import 'package:flutter/material.dart';
+import 'package:provider/provider.dart';
 
 import 'l10n.dart';
+import 'language_scope.dart';
+import 'services/fcm_service.dart';
 import 'widgets.dart';
 
 /// The app's top bar — TrustPay logo + title, language toggle,
@@ -15,10 +18,9 @@ import 'widgets.dart';
 /// route (registered in main.dart) so this file never imports
 /// the Notifications screen — no import cycle.
 ///
-/// Language toggle on a pushed screen also pops the route: a
-/// pushed route keeps the L10n it was built with, so it would
-/// not rebuild in the new language otherwise (same reason the
-/// Settings language tiles pop after switching).
+/// Language toggle NEVER pops (Gary 2026-12-19: switching
+/// inside the escrow chat kicked him out). LanguageScope
+/// rebuilds pushed screens in place, route/state preserved.
 class TpAppBar extends StatelessWidget implements PreferredSizeWidget {
   final L10n l10n;
   final bool myanmar;
@@ -40,6 +42,8 @@ class TpAppBar extends StatelessWidget implements PreferredSizeWidget {
 
   @override
   Widget build(BuildContext context) {
+    final liveMyanmar =
+        LanguageScope.maybeOf(context)?.myanmar ?? myanmar;
     return AppBar(
       automaticallyImplyLeading: false,
       leading: showBack ? const BackButton(color: TpColors.blue) : null,
@@ -65,7 +69,7 @@ class TpAppBar extends StatelessWidget implements PreferredSizeWidget {
         Padding(
           padding: const EdgeInsets.only(right: 4),
           child: TextButton(
-            onPressed: () => _onLanguageToggle(context),
+            onPressed: () => onLanguageChanged(!liveMyanmar),
             style: TextButton.styleFrom(
               padding:
                   const EdgeInsets.symmetric(horizontal: 10, vertical: 10),
@@ -83,7 +87,7 @@ class TpAppBar extends StatelessWidget implements PreferredSizeWidget {
               ),
             ),
             child: Text(
-              myanmar ? 'မြန်မာ' : 'EN',
+              liveMyanmar ? 'မြန်မာ' : 'EN',
               style: const TextStyle(
                 fontSize: 12,
                 fontWeight: FontWeight.w700,
@@ -93,18 +97,39 @@ class TpAppBar extends StatelessWidget implements PreferredSizeWidget {
             ),
           ),
         ),
-        if (showBell)
-          IconButton(
-            icon: const Icon(Icons.notifications_outlined, size: 22),
-            onPressed: () =>
-                Navigator.of(context).pushNamed('/notifications'),
-          ),
+        if (showBell) _bellButton(context),
       ],
     );
   }
 
-  void _onLanguageToggle(BuildContext context) {
-    onLanguageChanged(!myanmar);
-    if (showBack) Navigator.of(context).maybePop();
+  /// Bell with the red unread-count badge (foreground
+  /// notifications this session; cleared when the list opens).
+  /// The FcmService lookup is guarded: some tests/pushed
+  /// screens build this bar without the provider, and a
+  /// missing badge must never crash the bar.
+  Widget _bellButton(BuildContext context) {
+    FcmService? fcm;
+    try {
+      fcm = Provider.of<FcmService?>(context, listen: false);
+    } catch (_) {
+      fcm = null;
+    }
+    Widget icon(int count) => TpBadgedIcon(
+          icon: Icons.notifications_outlined,
+          size: 22,
+          count: count,
+          badgeKey: const ValueKey('bellBadge'),
+        );
+    return IconButton(
+      icon: fcm == null
+          ? icon(0)
+          : ValueListenableBuilder<int>(
+              valueListenable: fcm.unreadCount,
+              builder: (_, count, __) => icon(count),
+            ),
+      onPressed: () =>
+          Navigator.of(context).pushNamed('/notifications'),
+    );
   }
+
 }

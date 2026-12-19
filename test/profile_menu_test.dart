@@ -291,7 +291,12 @@ void main() {
       await tester.pumpAndSettle();
       await tester.tap(find.byKey(const ValueKey('languageMyanmarOption')));
       await tester.pumpAndSettle();
-      // Settings pops and Profile rebuilds in Myanmar.
+      // Gary 2026-12-19: language switch rebuilds IN PLACE —
+      // Settings stays open, now in Myanmar; Back then shows
+      // Profile in Myanmar too.
+      expect(find.text(_l10nMy('language')), findsOneWidget);
+      await tester.tap(find.byType(BackButton));
+      await tester.pumpAndSettle();
       expect(find.text(_l10nMy('myOrders')), findsOneWidget);
       expect(find.text(_l10n('myOrders')), findsNothing);
     });

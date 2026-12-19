@@ -6,12 +6,12 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
 import '../data.dart';
+import '../language_scope.dart';
 import '../l10n.dart';
 import '../rates.dart';
 import '../rates_store.dart';
 import '../services/auth_service.dart';
 import '../services/chat_service.dart';
-import '../services/fcm_service.dart';
 import '../services/orders_service.dart';
 import '../tp_app_bar.dart';
 import '../widgets.dart';
@@ -35,10 +35,9 @@ import '../widgets.dart';
 /// silently fall back to the local list, or the sender thinks
 /// the message was delivered when nobody else can see it.
 ///
-/// The bell button notifies Admin & Agent: it tries the FCM
-/// permission/token flow first, and always keeps the local-only
-/// confirmation (system line + snackbar). A denied permission or a
-/// missing backend changes nothing about that confirmation.
+/// The bell button is a REAL ping: it writes pings/{id} and the
+/// notifyPing Cloud Function sends FCM + Telegram to the other
+/// participants (5-minute cooldown per order + sender).
 /// [EscrowScreen] as a pushed route — how the Orders tab list,
 /// the agent (Incoming Orders), the admin (All Orders) and the
 /// Marketplace order-confirm landing open an order's chat. Same
@@ -63,6 +62,11 @@ class PushedEscrowScreen extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    // Live language (Gary 2026-12-19): rebuild in place when
+    // the toggle flips — never pop the chat route.
+    final scope = LanguageScope.maybeOf(context);
+    final liveL10n = scope?.l10n ?? l10n;
+    final liveMyanmar = scope?.myanmar ?? myanmar;
     return Scaffold(
       // Keyboard handling is manual in EscrowScreen (bottom
       // viewInsets padding + compact card). With the default
@@ -71,14 +75,15 @@ class PushedEscrowScreen extends StatelessWidget {
       // chat input/messages on Gary's phone.
       resizeToAvoidBottomInset: false,
       appBar: TpAppBar(
-        l10n: l10n,
-        myanmar: myanmar,
+        l10n: liveL10n,
+        myanmar: liveMyanmar,
         onLanguageChanged: onLanguageChanged,
       ),
       body: Center(
         child: ConstrainedBox(
           constraints: const BoxConstraints(maxWidth: 640),
-          child: EscrowScreen(l10n: l10n, order: order, orderId: orderId),
+          child:
+              EscrowScreen(l10n: liveL10n, order: order, orderId: orderId),
         ),
       ),
     );
@@ -103,7 +108,14 @@ class EscrowScreen extends StatefulWidget {
 class _EscrowScreenState extends State<EscrowScreen>
     with WidgetsBindingObserver {
   bool _notified = false;
+  bool _pinging = false;
   Timer? _notifyTimer;
+  Timer? _countdownTimer;
+  bool _expiring = false;
+  // Optimistic landing has no createdAt until the persist
+  // lands; the countdown then runs from screen-open (display
+  // only — expiry itself needs the real createdAt).
+  DateTime _openedAt = DateTime.now();
   Timer? _scrollTimer;
   final _chatController = TextEditingController();
   final _chatFocusNode = FocusNode();
@@ -113,6 +125,13 @@ class _EscrowScreenState extends State<EscrowScreen>
   /// (the passed-in [Order] is a snapshot; the list re-reads
   /// Firestore, this screen updates locally on success).
   String? _statusOverride;
+
+  /// Live status from Firestore (watchOrder): another
+  /// participant's close/confirm/reject locks or unlocks this
+  /// chat immediately for buyer, agent and admin alike.
+  String? _liveStatus;
+  StreamSubscription<Order?>? _orderSub;
+  String? _watchedOrderId;
   bool _closing = false;
   bool _acting = false;
   final List<ChatMessage> _userMessages = [];
@@ -124,12 +143,17 @@ class _EscrowScreenState extends State<EscrowScreen>
 
   Order? get _order => widget.order;
 
+  /// Live language: switching inside the chat rebuilds in
+  /// place (route + chat state preserved), never pops.
+  L10n get _l10n => LanguageScope.l10nOf(context, widget.l10n);
+
   @override
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
     _chatFocusNode.addListener(_onChatFocusChanged);
     _resetForOrder();
+    _startCountdown();
   }
 
   /// Keyboard opening/closing changes the metrics: keep the
@@ -153,8 +177,38 @@ class _EscrowScreenState extends State<EscrowScreen>
   }
 
   @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _watchLiveOrder();
+  }
+
+  void _watchLiveOrder() {
+    final orderId = widget.orderId;
+    if (orderId == null || orderId == _watchedOrderId) return;
+    _watchedOrderId = orderId;
+    _orderSub?.cancel();
+    final orders = _ordersService;
+    if (orders == null) return;
+    _orderSub = orders.watchOrder(orderId).listen((live) {
+      if (!mounted || live == null) return;
+      if (live.status != _liveStatus) {
+        setState(() {
+          _liveStatus = live.status;
+          _statusOverride = null;
+          if (_isFinal) _chatFocusNode.unfocus();
+        });
+      }
+    }, onError: (_) {
+      // Stream failure must not crash chat; snapshot status
+      // remains as fallback.
+    });
+  }
+
+  @override
   void didUpdateWidget(covariant EscrowScreen oldWidget) {
     super.didUpdateWidget(oldWidget);
+    // Order id may arrive after optimistic landing.
+    _watchLiveOrder();
     // A new order (different listing / direction / amount) resets
     // the chat. The order id arriving later — the background
     // persist finishing after the optimistic landing — does NOT
@@ -174,9 +228,13 @@ class _EscrowScreenState extends State<EscrowScreen>
 
   void _resetForOrder() {
     _statusOverride = null;
+    _liveStatus = null;
+    _watchedOrderId = null;
     _closing = false;
     _acting = false;
     _notified = false;
+    _expiring = false;
+    _openedAt = DateTime.now();
     _notifyTimer?.cancel();
     _userMessages.clear();
     _lastMessageCount = 0;
@@ -202,10 +260,68 @@ class _EscrowScreenState extends State<EscrowScreen>
     _chatFocusNode.removeListener(_onChatFocusChanged);
     _chatFocusNode.dispose();
     _notifyTimer?.cancel();
+    _countdownTimer?.cancel();
     _scrollTimer?.cancel();
     _chatController.dispose();
     _scrollController.dispose();
     super.dispose();
+  }
+
+
+  /// 30-minute agent-confirm countdown (Gary 2026-12-19):
+  /// tick every second while waiting; at zero, whoever is
+  /// viewing cancels the order (rules verify elapsed time).
+  void _startCountdown() {
+    _countdownTimer?.cancel();
+    _countdownTimer = Timer.periodic(const Duration(seconds: 1), (_) {
+      if (!mounted || _status != 'pending_agent') return;
+      setState(() {});
+      _expireIfNeeded();
+    });
+    // Also check immediately on open (order may already be
+    // past the window when the chat is opened).
+    WidgetsBinding.instance
+        .addPostFrameCallback((_) => _expireIfNeeded());
+  }
+
+  Duration get _confirmRemaining {
+    final created = _order?.createdAt ?? _openedAt;
+    return OrdersService.confirmRemaining(created) ?? Duration.zero;
+  }
+
+  String get _countdownText {
+    final left = _confirmRemaining;
+    final mm = left.inMinutes.toString().padLeft(2, '0');
+    final ss = (left.inSeconds % 60).toString().padLeft(2, '0');
+    return '$mm:$ss';
+  }
+
+  Future<void> _expireIfNeeded() async {
+    final order = _order;
+    final orderId = widget.orderId;
+    if (_expiring ||
+        order == null ||
+        orderId == null ||
+        _status != 'pending_agent' ||
+        order.createdAt == null ||
+        !OrdersService.isConfirmWindowExpired(order.createdAt)) {
+      return;
+    }
+    _expiring = true;
+    final orders = _ordersService;
+    if (orders == null) return;
+    final cancelled =
+        await orders.expireOrderIfNeeded(order.copyWith(id: orderId));
+    if (!mounted) return;
+    if (cancelled) {
+      setState(() {
+        _statusOverride = 'cancelled';
+        _userMessages.add(
+            ChatMessage(_l10n('orderExpiredNoAgent'), false, ''));
+      });
+      ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text(_l10n('orderExpiredNoAgent'))));
+    }
   }
 
   /// The order's numbers are fixed at order creation — the
@@ -216,7 +332,7 @@ class _EscrowScreenState extends State<EscrowScreen>
 
   String _summaryLine(CurrencyRate? rate) {
     final order = _order!;
-    final l10n = widget.l10n;
+    final l10n = _l10n;
     if (order.isAccount) {
       return '${l10n('orderSummary')}: ${order.title} • '
           '${order.platform} • ${l10n('total')} '
@@ -254,21 +370,20 @@ class _EscrowScreenState extends State<EscrowScreen>
       return [
         ChatMessage(_summaryLine(rate), false, ''),
         if (waiting)
-          ChatMessage(widget.l10n('waitingAgentConfirm'), false, '')
+          ChatMessage(_l10n('waitingAgentConfirm'), false, '')
         else ...[
-          ChatMessage(widget.l10n('agentConfirmedPayNow'), false, '',
+          ChatMessage(_l10n('agentConfirmedPayNow'), false, '',
               isAdmin: true),
-          ChatMessage(widget.l10n('accountEscrowNote'), false, ''),
+          ChatMessage(_l10n('accountEscrowNote'), false, ''),
         ],
-        ChatMessage(widget.l10n('accountSecureNote'), false, ''),
       ];
     }
     return [
       ChatMessage(_summaryLine(rate), false, ''),
       if (waiting)
-        ChatMessage(widget.l10n('waitingAgentConfirm'), false, '')
+        ChatMessage(_l10n('waitingAgentConfirm'), false, '')
       else
-        ChatMessage(widget.l10n('adminWillSendKpay'), false, '',
+        ChatMessage(_l10n('adminWillSendKpay'), false, '',
             isAdmin: true),
     ];
   }
@@ -287,7 +402,7 @@ class _EscrowScreenState extends State<EscrowScreen>
   Future<void> _confirmOrReject(bool confirm) async {
     final orderId = widget.orderId;
     if (orderId == null || _acting) return;
-    final l10n = widget.l10n;
+    final l10n = _l10n;
     setState(() => _acting = true);
     try {
       final orders = _ordersService;
@@ -344,7 +459,8 @@ class _EscrowScreenState extends State<EscrowScreen>
     }
   }
 
-  String get _status => _statusOverride ?? _order?.status ?? 'pending_agent';
+  String get _status =>
+      _liveStatus ?? _statusOverride ?? _order?.status ?? 'pending_agent';
 
   bool get _isFinal =>
       _status == 'completed' ||
@@ -363,7 +479,7 @@ class _EscrowScreenState extends State<EscrowScreen>
   Future<void> _closeOrder() async {
     final orderId = widget.orderId;
     if (orderId == null || _closing) return;
-    final l10n = widget.l10n;
+    final l10n = _l10n;
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (dialogContext) => AlertDialog(
@@ -427,10 +543,10 @@ class _EscrowScreenState extends State<EscrowScreen>
     final uid = _myUid;
     final fromMe = msg.senderId != null && msg.senderId == uid;
     final label = msg.senderRole == 'admin'
-        ? widget.l10n('adminGary')
+        ? _l10n('adminGary')
         : msg.senderRole == 'agent'
             ? order.listing.agentName
-            : (msg.senderName ?? widget.l10n('you'));
+            : (msg.senderName ?? _l10n('you'));
     return ChatMessage(
       msg.text,
       fromMe,
@@ -466,7 +582,7 @@ class _EscrowScreenState extends State<EscrowScreen>
         final auth = _auth;
         final name = auth?.currentUser?.displayName ??
             auth?.currentUser?.email ??
-            widget.l10n('you');
+            _l10n('you');
         await chat.sendMessage(
           orderId,
           senderId: uid,
@@ -485,7 +601,7 @@ class _EscrowScreenState extends State<EscrowScreen>
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
               content:
-                  Text('${widget.l10n('somethingWentWrong')}$code')),
+                  Text('${_l10n('somethingWentWrong')}$code')),
         );
         return;
       }
@@ -504,25 +620,50 @@ class _EscrowScreenState extends State<EscrowScreen>
   /// outcome — denied, no Firebase, offline — leaves the
   /// local-only confirmation below untouched, exactly as before
   /// (system line + snackbar confirming it was recorded).
+  /// Real ping (Gary 2026-12-19: the bell was local-only and
+  /// nothing arrived). Writes a ping doc via OrdersService;
+  /// the notifyPing function sends FCM + Telegram to the other
+  /// participants. Success / cooldown / failure are all shown
+  /// honestly — never a fake "sent".
   Future<void> _notify() async {
-    try {
-      final fcm = context.read<FcmService?>();
-      await fcm?.requestPermissionAndStoreToken();
-    } catch (_) {
-      // Push is best-effort; the local confirmation still stands.
+    final orderId = widget.orderId;
+    if (_pinging) return;
+    if (orderId == null) {
+      ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text(_l10n('pingFailed'))));
+      return;
     }
-    if (!mounted) return;
-    setState(() {
-      _notified = true;
-      _userMessages.add(ChatMessage(widget.l10n('youNotified'), false, ''));
-    });
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(content: Text(widget.l10n('notiSent'))),
-    );
-    _notifyTimer?.cancel();
-    _notifyTimer = Timer(const Duration(seconds: 3), () {
-      if (mounted) setState(() => _notified = false);
-    });
+    setState(() => _pinging = true);
+    try {
+      final orders = _ordersService;
+      if (orders == null) throw StateError('Orders unavailable');
+      final result = await orders.sendPing(orderId);
+      if (!mounted) return;
+      if (result == 'cooldown') {
+        ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(content: Text(_l10n('pingCooldown'))));
+        return;
+      }
+      setState(() {
+        _notified = true;
+        _userMessages.add(ChatMessage(_l10n('youNotified'), false, ''));
+      });
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(_l10n('notiSent'))),
+      );
+      _notifyTimer?.cancel();
+      _notifyTimer = Timer(const Duration(seconds: 3), () {
+        if (mounted) setState(() => _notified = false);
+      });
+    } catch (e) {
+      if (!mounted) return;
+      final code = e is FirebaseException ? ' (${e.code})' : '';
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('${_l10n('pingFailed')}$code')),
+      );
+    } finally {
+      if (mounted) setState(() => _pinging = false);
+    }
   }
 
   @override
@@ -534,7 +675,7 @@ class _EscrowScreenState extends State<EscrowScreen>
         ? null
         : context.watch<RatesStore>().rateFor(order.listing.currency);
     if (!order.isAccount && rate == null) return _emptyState();
-    final l10n = widget.l10n;
+    final l10n = _l10n;
     // Keyboard-safe layout (Gary's phone: keyboard covered the
     // chat text). The pushed Scaffold does not resize; instead
     // the whole column is padded up by the keyboard inset, so
@@ -554,14 +695,53 @@ class _EscrowScreenState extends State<EscrowScreen>
       child: Column(
         children: [
           _escrowCard(order, rate, l10n, compact: compact),
+          if (order.isAccount && !compact) _checklistCard(l10n),
           Expanded(child: _chatSection(order, rate, l10n, compact: compact)),
         ],
       ),
     );
   }
 
+  /// Handover checklist pinned above the chat (Gary 2026-12-19:
+  /// as a chat system line it scrolled out of sight). Always
+  /// visible/findable on account orders; tap to expand.
+  Widget _checklistCard(L10n l10n) {
+    return Card(
+      margin: const EdgeInsets.fromLTRB(16, 8, 16, 0),
+      elevation: 0,
+      color: TpColors.goldLight,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(12),
+        side: const BorderSide(color: TpColors.gold),
+      ),
+      child: ExpansionTile(
+        key: const ValueKey('handoverChecklist'),
+        leading: const Icon(Icons.checklist, color: TpColors.gold),
+        title: Text(l10n('handoverChecklist'),
+            style: const TextStyle(
+                fontSize: 14,
+                fontWeight: FontWeight.w700,
+                height: kMyLineHeight)),
+        childrenPadding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
+        children: [
+          ConstrainedBox(
+            constraints: const BoxConstraints(maxHeight: 180),
+            child: SingleChildScrollView(
+              child: Align(
+                alignment: Alignment.centerLeft,
+                child: Text(l10n('accountSecureNote'),
+                    style: const TextStyle(
+                        fontSize: 13, height: kMyLineHeight)),
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
   Widget _emptyState() {
-    final l10n = widget.l10n;
+    final l10n = _l10n;
     return Center(
       child: Padding(
         padding: const EdgeInsets.all(24),
@@ -1055,6 +1235,27 @@ class _EscrowScreenState extends State<EscrowScreen>
               '${formatMmk(total)} MMK',
               bold: true,
             ),
+            ],
+            if (_status == 'pending_agent') ...[
+              const SizedBox(height: 10),
+              Row(
+                key: const ValueKey('confirmCountdown'),
+                children: [
+                  const Icon(Icons.timer_outlined,
+                      size: 16, color: TpColors.red),
+                  const SizedBox(width: 6),
+                  Expanded(
+                    child: Text(
+                      '${l10n('agentConfirmCountdown')} $_countdownText',
+                      style: const TextStyle(
+                          fontSize: 13,
+                          fontWeight: FontWeight.w700,
+                          color: TpColors.red,
+                          height: kMyLineHeight),
+                    ),
+                  ),
+                ],
+              ),
             ],
             if (_canConfirmReject) ...[
               const SizedBox(height: 10),

@@ -17,7 +17,7 @@ import '../widgets.dart';
 /// The list is in-memory only: it holds what [FcmService]
 /// recorded since the app started. Empty state until the first
 /// message arrives.
-class NotificationsScreen extends StatelessWidget {
+class NotificationsScreen extends StatefulWidget {
   final L10n l10n;
   final FcmService fcm;
 
@@ -35,6 +35,22 @@ class NotificationsScreen extends StatelessWidget {
   });
 
   @override
+  State<NotificationsScreen> createState() => _NotificationsScreenState();
+}
+
+class _NotificationsScreenState extends State<NotificationsScreen> {
+  @override
+  void initState() {
+    super.initState();
+    // Opening the list reads everything: bell badge clears.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) widget.fcm.markAllRead();
+    });
+  }
+
+  L10n get l10n => widget.l10n;
+
+  @override
   Widget build(BuildContext context) {
     return Scaffold(
       // The shared top bar stays visible (TrustPay + language,
@@ -44,8 +60,8 @@ class NotificationsScreen extends StatelessWidget {
       // The screen's own title is the header below.
       appBar: TpAppBar(
         l10n: l10n,
-        myanmar: myanmar,
-        onLanguageChanged: onLanguageChanged,
+        myanmar: widget.myanmar,
+        onLanguageChanged: widget.onLanguageChanged,
         showBell: false,
       ),
       body: Center(
@@ -58,7 +74,7 @@ class NotificationsScreen extends StatelessWidget {
                   title: l10n('notifications')),
               Expanded(
                 child: ValueListenableBuilder<List<RemoteMessage>>(
-                  valueListenable: fcm.messageHistory,
+                  valueListenable: widget.fcm.messageHistory,
                   builder: (context, messages, _) {
                     if (messages.isEmpty) {
                       return _EmptyState(l10n: l10n);

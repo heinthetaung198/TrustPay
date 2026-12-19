@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
 import '../l10n.dart';
+import '../language_scope.dart';
 import '../services/auth_service.dart';
 import '../services/fcm_service.dart';
 import '../tp_app_bar.dart';
@@ -11,10 +12,9 @@ import '../widgets.dart';
 ///
 /// The language choice is the app-wide one — main.dart owns it
 /// and saves it (same storage as the header toggle); this screen
-/// just offers the same switch. A pushed route keeps the L10n
-/// instance it was built with, so after switching language this
-/// screen pops back to Profile, which rebuilds in the new
-/// language immediately.
+/// just offers the same switch. Language is live via
+/// LanguageScope, so switching rebuilds this screen in place
+/// — no pop (Gary 2026-12-19).
 class SettingsScreen extends StatelessWidget {
   final L10n l10n;
 
@@ -34,6 +34,9 @@ class SettingsScreen extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final scope = LanguageScope.maybeOf(context);
+    final l10n = scope?.l10n ?? this.l10n;
+    final myanmar = scope?.myanmar ?? this.myanmar;
     final auth = context.watch<AuthService?>();
     final fcm = context.watch<FcmService?>();
     final signedIn = auth != null && auth.isSignedIn;
@@ -143,7 +146,9 @@ class SettingsScreen extends StatelessWidget {
   }
 
   Widget _languageTile(BuildContext context, bool value, String label) {
-    final selected = value == myanmar;
+    final liveMyanmar =
+        LanguageScope.maybeOf(context)?.myanmar ?? myanmar;
+    final selected = value == liveMyanmar;
     return ListTile(
       key: ValueKey(value ? 'languageMyanmarOption' : 'languageEnglishOption'),
       dense: true,
@@ -153,12 +158,7 @@ class SettingsScreen extends StatelessWidget {
       trailing: selected
           ? const Icon(Icons.check, size: 20, color: TpColors.blue)
           : null,
-      onTap: () {
-        onLanguageChanged(value);
-        // Pop so Profile (rebuilt in the new language) shows at
-        // once — this route keeps the old L10n instance.
-        Navigator.of(context).pop();
-      },
+      onTap: () => onLanguageChanged(value),
     );
   }
 }

@@ -97,6 +97,17 @@ class FcmService extends ChangeNotifier {
   /// Maximum messages kept in [messageHistory].
   static const int kMaxMessageHistory = 50;
 
+  /// Foreground notifications received this session that the
+  /// user has not seen yet — drives the red badge on the
+  /// AppBar bell. Incremented by [recordMessage], cleared by
+  /// [markAllRead] when the notifications screen opens.
+  final ValueNotifier<int> unreadCount = ValueNotifier<int>(0);
+
+  /// Marks every session notification read (bell badge → 0).
+  void markAllRead() {
+    if (unreadCount.value != 0) unreadCount.value = 0;
+  }
+
   FcmService({
     FirebaseMessaging? messaging,
     FirebaseFirestore? firestore,
@@ -140,6 +151,7 @@ class FcmService extends ChangeNotifier {
       updated.removeRange(kMaxMessageHistory, updated.length);
     }
     messageHistory.value = updated;
+    unreadCount.value = unreadCount.value + 1;
     _messageController.add(msg);
     notifyListeners();
   }
@@ -309,6 +321,7 @@ class FcmService extends ChangeNotifier {
     _messageController.close();
     lastMessage.dispose();
     messageHistory.dispose();
+    unreadCount.dispose();
     super.dispose();
   }
 }

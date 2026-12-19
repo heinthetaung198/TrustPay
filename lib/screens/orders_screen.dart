@@ -199,6 +199,32 @@ class _OrdersListView extends StatefulWidget {
 
 class _OrdersListViewState extends State<_OrdersListView> {
   late final Stream<List<Order>> _stream = widget.streamFactory();
+  // Orders already expiry-checked this session (30-min agent
+  // confirm window, Gary 2026-12-19) so the list load does
+  // not retry the same cancel on every rebuild.
+  final Set<String> _expiryChecked = {};
+
+  void _expireStale(List<Order> orders) {
+    OrdersService? service;
+    try {
+      service = context.read<OrdersService?>();
+    } catch (_) {
+      service = null;
+    }
+    if (service == null) return;
+    for (final order in orders) {
+      if (order.status != 'pending_agent' ||
+          order.id.isEmpty ||
+          _expiryChecked.contains(order.id) ||
+          !OrdersService.isConfirmWindowExpired(order.createdAt)) {
+        continue;
+      }
+      _expiryChecked.add(order.id);
+      // Fire and forget: the stream re-emits with the order
+      // cancelled (it then leaves the open list for History).
+      service.expireOrderIfNeeded(order);
+    }
+  }
 
   L10n get l10n => widget.l10n;
 
@@ -222,6 +248,7 @@ class _OrdersListViewState extends State<_OrdersListView> {
           return const Center(child: CircularProgressIndicator());
         }
         final all = snapshot.data ?? const <Order>[];
+        if (!widget.history) _expireStale(all);
         final orders =
             widget.history ? historyOrders(all) : openOrders(all);
         return ListView(

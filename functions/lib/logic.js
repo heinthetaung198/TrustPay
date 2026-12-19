@@ -51,7 +51,7 @@ function messageRecipients(order, adminUids, senderId) {
 /// from the transition (the actor is the one who does not need
 /// telling). Admin Close lands on 'completed' from any open
 /// status, and buyer + agent must both hear about it.
-function statusRecipients(order, adminUids, from, to) {
+function statusRecipients(order, adminUids, from, to, cancelReason) {
   if (!order || !to || from === to) return [];
   const buyer = order.buyerId;
   const agent = order.agentId;
@@ -69,6 +69,10 @@ function statusRecipients(order, adminUids, from, to) {
     case "refunded":
       return uniqUids([buyer, agent]);
     case "cancelled":
+      // 30-min expiry: nobody acted, tell everyone.
+      if (cancelReason === "expired") {
+        return participants(order, admins);
+      }
       // Agent/seller reject at pending_agent -> buyer + admin;
       // other cancels -> buyer + agent.
       return from === "pending_agent"
@@ -139,10 +143,20 @@ function notificationFor(type, order, extra) {
         body: snippet ? `${sender}: ${snippet}` : `${sender} — chat မှာ စာအသစ် ရှိပါတယ်။ / New chat message.`,
       };
     }
+    case "ping":
+      return {
+        title: "TrustPay — chat ကြည့်ပေးပါ / Please check the order chat",
+        body: `အော်ဒါ chat ကို ကြည့်ပေးပါ${suffix}။ / Please check the order chat${suffix}.`,
+      };
     case "status": {
       const pair =
-        extra && extra.to === "cancelled" && extra.from === "pending_agent"
-          ? ["အော်ဒါ ပယ်ချလိုက်ပါပြီ", "Order rejected"]
+        extra && extra.to === "cancelled" &&
+          extra.cancelReason === "expired"
+          ? ["အော်ဒါ ပယ်ဖျက်လိုက်ပါပြီ — Agent က မိနစ် ၃၀ အတွင်း အတည်မပြုခဲ့ပါ",
+            "Order cancelled — agent did not confirm within 30 minutes"]
+          : extra && extra.to === "cancelled" &&
+              extra.from === "pending_agent"
+            ? ["အော်ဒါ ပယ်ချလိုက်ပါပြီ", "Order rejected"]
           : STATUS_TEXT[extra && extra.to] || [
         "အော်ဒါ အခြေအနေ ပြောင်းသွားပါပြီ",
         "Order status changed",
@@ -337,6 +351,24 @@ function shouldRemoveTelegramLink(status, description) {
   );
 }
 
+
+/// Chat ping -> the OTHER participants, never the sender.
+function pingRecipients(order, adminUids, senderId) {
+  return without(participants(order, adminUids), [senderId]);
+}
+
+const PING_COOLDOWN_MS = 5 * 60 * 1000;
+
+/// True when a ping from the same sender on the same order
+/// already went out inside the cooldown window. `previousMs`
+/// are createdAt millis of earlier pings (excluding this one).
+function pingOnCooldown(previousMs, nowMs) {
+  return (previousMs || []).some(
+    (ms) => Number.isFinite(ms) && nowMs - ms < PING_COOLDOWN_MS &&
+      nowMs - ms >= 0
+  );
+}
+
 module.exports = {
   uniqUids,
   participants,
@@ -357,4 +389,7 @@ module.exports = {
   telegramMessageFor,
   telegramTargets,
   shouldRemoveTelegramLink,
+  pingRecipients,
+  pingOnCooldown,
+  PING_COOLDOWN_MS,
 };

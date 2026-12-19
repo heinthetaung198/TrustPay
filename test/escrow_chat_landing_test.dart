@@ -78,11 +78,17 @@ class _FakeOrdersService implements OrdersService {
 
   @override
   Stream<List<Order>> watchAllOrders() => Stream.value(const []);
+  @override
+  Stream<Order?> watchOrder(String orderId) => Stream.value(null);
 
   @override
-  Future<void> updateOrderStatus(String orderId, String status) async {
+  Future<void> updateOrderStatus(String orderId, String status, {String? cancelReason}) async {
     if (status == 'paid') paidIds.add(orderId);
   }
+  @override
+  Future<bool> expireOrderIfNeeded(Order order) async => false;
+  @override
+  Future<String> sendPing(String orderId) async => 'sent';
 }
 
 /// Signed-in fake auth: the Marketplace order gate requires

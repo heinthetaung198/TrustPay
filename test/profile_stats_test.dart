@@ -69,7 +69,13 @@ class _FakeOrders implements OrdersService {
   @override
   Stream<List<Order>> watchAllOrders() => Stream.value(orders);
   @override
-  Future<void> updateOrderStatus(String orderId, String status) async {}
+  Stream<Order?> watchOrder(String orderId) => Stream.value(null);
+  @override
+  Future<void> updateOrderStatus(String orderId, String status, {String? cancelReason}) async {}
+  @override
+  Future<bool> expireOrderIfNeeded(Order order) async => false;
+  @override
+  Future<String> sendPing(String orderId) async => 'sent';
 }
 
 class _StreamOrders implements OrdersService {
@@ -84,7 +90,13 @@ class _StreamOrders implements OrdersService {
   @override
   Stream<List<Order>> watchAllOrders() => controller.stream;
   @override
-  Future<void> updateOrderStatus(String orderId, String status) async {}
+  Stream<Order?> watchOrder(String orderId) => Stream.value(null);
+  @override
+  Future<void> updateOrderStatus(String orderId, String status, {String? cancelReason}) async {}
+  @override
+  Future<bool> expireOrderIfNeeded(Order order) async => false;
+  @override
+  Future<String> sendPing(String orderId) async => 'sent';
 }
 
 class _FakeTelegram extends TelegramService {
@@ -414,5 +426,11 @@ class _ThrowingOrders implements OrdersService {
   @override
   Stream<List<Order>> watchAllOrders() => throw StateError('boom');
   @override
-  Future<void> updateOrderStatus(String orderId, String status) async {}
+  Stream<Order?> watchOrder(String orderId) => Stream.value(null);
+  @override
+  Future<void> updateOrderStatus(String orderId, String status, {String? cancelReason}) async {}
+  @override
+  Future<bool> expireOrderIfNeeded(Order order) async => false;
+  @override
+  Future<String> sendPing(String orderId) async => 'sent';
 }

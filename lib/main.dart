@@ -5,9 +5,11 @@ import 'package:firebase_messaging/firebase_messaging.dart';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
+import 'app_badge.dart';
 import 'data.dart';
 import 'firebase_options.dart';
 import 'l10n.dart';
+import 'language_scope.dart';
 import 'language_storage.dart';
 import 'notification_banner.dart';
 import 'notification_sound.dart';
@@ -94,6 +96,10 @@ class TrustPayApp extends StatefulWidget {
   /// inject a counter so no audio is attempted.
   final void Function()? notificationSoundPlayer;
 
+  /// Test seam: app-icon badge setter. Null in production
+  /// (Badging API via setAppBadgeCount); tests record counts.
+  final void Function(int count)? appBadgeSetter;
+
   const TrustPayApp({
     super.key,
     this.initialMyanmar = false,
@@ -103,6 +109,7 @@ class TrustPayApp extends StatefulWidget {
     this.chatService,
     this.accountListingsService,
     this.notificationSoundPlayer,
+    this.appBadgeSetter,
   });
 
   @override
@@ -150,6 +157,13 @@ class _TrustPayAppState extends State<TrustPayApp> {
   int _escrowNonce = 0;
   // Foreground-notification banner (see _onForegroundMessage):
   // the message being shown, with its resolved title/body.
+  // Red badge on the Orders tab + installed-PWA app icon:
+  // role-scoped OPEN order count (pending_agent included).
+  final _openOrderCount = ValueNotifier<int>(0);
+  StreamSubscription<String>? _badgeRoleSub;
+  StreamSubscription<List<Order>>? _badgeOrdersSub;
+  String _badgeScope = '';
+  bool _appBadgeSent = false;
   RemoteMessage? _bannerMessage;
   String _bannerTitle = '';
   String _bannerBody = '';
@@ -173,6 +187,13 @@ class _TrustPayAppState extends State<TrustPayApp> {
     // and would otherwise be silently swallowed — nothing on
     // screen listened to it before the banner. Show it on any tab.
     _fcmService.lastMessage.addListener(_onForegroundMessage);
+    // Badge count follows sign-in + role resolution (agent
+    // role arrives async; the scope key resubscribes then,
+    // same lesson as the Orders tab stream).
+    _authService.addListener(_refreshBadgeSubscription);
+    _badgeRoleSub =
+        _authService.roleStream.listen((_) => _refreshBadgeSubscription());
+    _refreshBadgeSubscription();
     // Unlock WebAudio on the first tap so the foreground
     // notification chime is allowed by autoplay policy.
     primeNotificationSound();
@@ -181,6 +202,10 @@ class _TrustPayAppState extends State<TrustPayApp> {
   @override
   void dispose() {
     _fcmService.lastMessage.removeListener(_onForegroundMessage);
+    _authService.removeListener(_refreshBadgeSubscription);
+    _badgeRoleSub?.cancel();
+    _badgeOrdersSub?.cancel();
+    _openOrderCount.dispose();
     _bannerTimer?.cancel();
     _activeEscrow.dispose();
     _authService.dispose();
@@ -215,6 +240,56 @@ class _TrustPayAppState extends State<TrustPayApp> {
     // Ring + buzz with the banner (app open = no system
     // notification sound). Guarded inside; never throws.
     (widget.notificationSoundPlayer ?? playNotificationSound)();
+  }
+
+  /// (Re)subscribes the badge count to the role-scoped orders
+  /// stream: admin all, agent incoming + own-as-buyer merged,
+  /// user own; signed out clears tab + app-icon badges. The
+  /// scope key avoids resubscribing on every auth notify.
+  void _refreshBadgeSubscription() {
+    final uid = _authService.uid;
+    final role = _authService.currentRole;
+    final scope = uid == null
+        ? 'out'
+        : '$uid-$role-${_authService.isAdmin}';
+    if (scope == _badgeScope) return;
+    _badgeScope = scope;
+    _badgeOrdersSub?.cancel();
+    _badgeOrdersSub = null;
+    if (uid == null) {
+      _setOpenOrderCount(0);
+      return;
+    }
+    final Stream<List<Order>> stream;
+    if (_authService.isAdmin || role == 'admin') {
+      stream = _ordersService.watchAllOrders();
+    } else if (role == 'agent') {
+      stream = mergeOrderStreams(
+        _ordersService.watchOrdersForAgent(uid),
+        _ordersService.watchOrdersForBuyer(uid),
+      );
+    } else {
+      stream = _ordersService.watchOrdersForBuyer(uid);
+    }
+    _badgeOrdersSub = stream.listen(
+      (orders) => _setOpenOrderCount(openOrders(orders).length),
+      // A denied/failed stream keeps the last count rather
+      // than crashing or falsely clearing; the Orders tab
+      // itself surfaces the error visibly.
+      onError: (Object e) =>
+          debugPrint('TrustPay: badge orders stream error: $e'),
+    );
+  }
+
+  void _setOpenOrderCount(int count) {
+    // Always send the first value: a stale icon badge from a
+    // previous session must clear even when the count is 0.
+    if (_appBadgeSent && _openOrderCount.value == count) return;
+    _appBadgeSent = true;
+    _openOrderCount.value = count;
+    // Installed-PWA home-screen icon badge (best-effort,
+    // guarded inside; unsupported browsers no-op).
+    (widget.appBadgeSetter ?? setAppBadgeCount)(count);
   }
 
   void _dismissBanner() {
@@ -362,6 +437,12 @@ class _TrustPayAppState extends State<TrustPayApp> {
         ChangeNotifierProvider(create: (_) => RatesStore()),
       ],
       child: MaterialApp(
+        // Live language above the Navigator: pushed routes
+        // (escrow chat) rebuild in place on toggle, never pop.
+        builder: (context, child) => LanguageScope(
+          myanmar: _myanmar,
+          child: child ?? const SizedBox.shrink(),
+        ),
         navigatorKey: _navigatorKey,
         scaffoldMessengerKey: _messengerKey,
         title: 'TrustPay',
@@ -427,8 +508,22 @@ class _TrustPayAppState extends State<TrustPayApp> {
                 activeIcon: const Icon(Icons.storefront),
                 label: l10n('marketplace')),
             BottomNavigationBarItem(
-                icon: const Icon(Icons.receipt_long_outlined),
-                activeIcon: const Icon(Icons.receipt_long),
+                icon: ValueListenableBuilder<int>(
+                  valueListenable: _openOrderCount,
+                  builder: (_, count, __) => TpBadgedIcon(
+                    icon: Icons.receipt_long_outlined,
+                    count: count,
+                    badgeKey: const ValueKey('ordersTabBadge'),
+                  ),
+                ),
+                activeIcon: ValueListenableBuilder<int>(
+                  valueListenable: _openOrderCount,
+                  builder: (_, count, __) => TpBadgedIcon(
+                    icon: Icons.receipt_long,
+                    count: count,
+                    badgeKey: const ValueKey('ordersTabBadge'),
+                  ),
+                ),
                 label: l10n('orders')),
             BottomNavigationBarItem(
                 icon: const Icon(Icons.person_outline),

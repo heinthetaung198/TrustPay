@@ -237,7 +237,7 @@ service cloud.firestore {
     // `uid` is the caller; `buyerId` / `agentId` are the trade's
     // participants. Terminal states (completed, cancelled,
     // refunded) have no outgoing transition.
-    function canTransition(from, to, uid, buyerId, agentId) {
+    function canTransition(from, to, uid, buyerId, agentId, createdAt) {
       return
         // agent/seller ONLY confirms the price (Gary 2026-12-18:
         // not admin, not buyer); only then may the buyer pay.
@@ -246,6 +246,14 @@ service cloud.firestore {
             && uid == agentId)
         || (from == 'pending_agent' && to == 'cancelled'
             && uid == agentId)
+        // 30-minute confirm window expired (Gary 2026-12-19):
+        // any participant or admin may cancel an order the
+        // agent never confirmed. Server time vs createdAt —
+        // cannot be triggered early by a lying client clock.
+        || (from == 'pending_agent' && to == 'cancelled'
+            && (uid == buyerId || uid == agentId || isAdmin())
+            && createdAt is timestamp
+            && request.time > createdAt + duration.value(30, 'm'))
         // buyer marks "I paid" (buyer sent MMK to Gary's KPay)
         || (from == 'pending_payment' && to == 'paid' && uid == buyerId)
         // buyer or admin calls the trade off before payment
@@ -339,13 +347,16 @@ service cloud.firestore {
           || request.auth.uid == resource.data.agentId
           || isAdmin())
         && request.resource.data.diff(resource.data).affectedKeys()
-             .hasOnly(['status', 'updatedAt'])
+             .hasOnly(['status', 'updatedAt', 'cancelReason'])
+        && request.resource.data.get('cancelReason', '') in
+             ['', 'rejected', 'expired']
         && isValidOrderStatus(request.resource.data.status)
         && canTransition(resource.data.status,
                          request.resource.data.status,
                          request.auth.uid,
                          resource.data.buyerId,
-                         resource.data.agentId);
+                         resource.data.agentId,
+                         resource.data.get('createdAt', null));
       allow delete: if false; // orders are never deleted; cancel instead.
     }
 
@@ -462,6 +473,7 @@ service cloud.firestore {
       }
       allow read: if isParticipant();
       allow create: if isParticipant()
+        && !(order().data.status in ['completed', 'cancelled', 'refunded'])
         && request.resource.data.senderId == request.auth.uid
         && request.resource.data.senderRole == myTradeRole()
         && request.resource.data.senderRole in ['buyer', 'agent', 'admin']
@@ -470,6 +482,40 @@ service cloud.firestore {
         && request.resource.data.text.size() <= 2000
         && request.resource.data.createdAt is timestamp;
       allow update, delete: if isAdmin();
+    }
+
+
+    // ---------- chat pings ----------
+
+    // Real bell ping (Gary 2026-12-19): a participant writes
+    // pings/{id} {orderId, senderId, createdAt}; the notifyPing
+    // Cloud Function (Admin SDK) sends FCM + Telegram to the
+    // other participants with a 5-minute cooldown. Only the
+    // order's participants (buyer/agent/admin) may create or
+    // read; senderId must be the caller. Immutable.
+    match /pings/{pingId} {
+      function pingOrder() {
+        return get(/databases/$(database)/documents/orders/$(request.resource.data.orderId));
+      }
+      function pingOrderRead() {
+        return get(/databases/$(database)/documents/orders/$(resource.data.orderId));
+      }
+      allow read: if isSignedIn()
+        && exists(/databases/$(database)/documents/orders/$(resource.data.orderId))
+        && (request.auth.uid == pingOrderRead().data.buyerId
+          || request.auth.uid == pingOrderRead().data.agentId
+          || isAdmin());
+      allow create: if isSignedIn()
+        && request.resource.data.senderId == request.auth.uid
+        && request.resource.data.orderId is string
+        && exists(/databases/$(database)/documents/orders/$(request.resource.data.orderId))
+        && (request.auth.uid == pingOrder().data.buyerId
+          || request.auth.uid == pingOrder().data.agentId
+          || isAdmin())
+        && request.resource.data.createdAt is timestamp
+        && request.resource.data.keys()
+             .hasOnly(['orderId', 'senderId', 'createdAt']);
+      allow update, delete: if false;
     }
 
     // ---------- FCM tokens ----------

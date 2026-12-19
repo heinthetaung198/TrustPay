@@ -14,7 +14,10 @@
 //                                     confirms the price —
 //                                     Gary 2026-12-18)
 //   pending_agent -> cancelled    (agent/seller ONLY rejects;
-//                                  admin uses Close instead)
+//                                  admin uses Close instead;
+//                                  OR any participant/admin after
+//                                  the 30-minute confirm window
+//                                  expires — Gary 2026-12-19)
 //   pending_payment -> paid        (buyer)
 //   pending_payment -> cancelled  (buyer or admin)
 //   paid -> confirmed             (admin)
@@ -141,13 +144,34 @@ class OrdersService {
   Stream<List<Order>> watchAllOrders() =>
       _watchQuery(_collection?.orderBy('createdAt', descending: true));
 
+  /// Live single-order stream for the escrow screen: status
+  /// changes made by ANOTHER participant (admin close, agent
+  /// confirm/reject, expiry cancel) must reach everyone already
+  /// in the chat immediately — Gary 2026-12-19 (admin close
+  /// locked only admin's chat; buyer/agent stayed typeable).
+  /// Null when the doc is gone / Firestore unavailable.
+  Stream<Order?> watchOrder(String orderId) {
+    final collection = _collection;
+    if (collection == null) return Stream.value(null);
+    return collection.doc(orderId).snapshots().map((snap) {
+      final data = snap.data();
+      if (data == null) return null;
+      try {
+        return Order.fromMap(data, docId: snap.id);
+      } catch (_) {
+        return null;
+      }
+    });
+  }
+
   /// Moves an order to [status]. Only the transitions in the file
   /// doc comment are allowed, and only by the party listed there
   /// (the rules enforce the same). The current status is read
   /// first so an illegal move fails here with a clear error
   /// instead of a rules rejection. Throws when Firestore is
   /// unusable or the transition is not allowed.
-  Future<void> updateOrderStatus(String orderId, String status) async {
+  Future<void> updateOrderStatus(String orderId, String status,
+      {String? cancelReason}) async {
     final collection = _collection;
     if (collection == null) {
       throw StateError('Firestore is not available.');
@@ -166,6 +190,9 @@ class OrdersService {
           buyerId: data['buyerId'] as String? ?? '',
           agentId: data['agentId'] as String? ?? '',
           isAdmin: isAdmin,
+          confirmWindowExpired: cancelReason == 'expired' &&
+              isConfirmWindowExpired(
+                  (data['createdAt'] as Timestamp?)?.toDate()),
         )) {
           throw StateError('Cannot move order from $from to $status.');
         }
@@ -198,6 +225,7 @@ class OrdersService {
       batch.update(collection.doc(orderId), {
         'status': status,
         'updatedAt': FieldValue.serverTimestamp(),
+        if (cancelReason != null) 'cancelReason': cancelReason,
       });
       batch.update(
         _db!
@@ -214,7 +242,95 @@ class OrdersService {
     await collection.doc(orderId).update({
       'status': status,
       'updatedAt': FieldValue.serverTimestamp(),
+      if (cancelReason != null) 'cancelReason': cancelReason,
     });
+  }
+
+
+  /// How long the agent/seller has to confirm the price before
+  /// the order auto-cancels (Gary 2026-12-19).
+  static const confirmWindow = Duration(minutes: 30);
+
+  /// Ping cooldown per order + sender (Gary 2026-12-19).
+  static const pingCooldown = Duration(minutes: 5);
+
+  /// When a pending_agent order created at [createdAt] expires.
+  static DateTime? confirmDeadline(DateTime? createdAt) =>
+      createdAt?.add(confirmWindow);
+
+  static bool isConfirmWindowExpired(DateTime? createdAt,
+      {DateTime? now}) {
+    final deadline = confirmDeadline(createdAt);
+    if (deadline == null) return false;
+    return !(now ?? DateTime.now()).isBefore(deadline);
+  }
+
+  /// Remaining confirm time, clamped at zero; null when the
+  /// creation time is not known yet (optimistic landing).
+  static Duration? confirmRemaining(DateTime? createdAt,
+      {DateTime? now}) {
+    final deadline = confirmDeadline(createdAt);
+    if (deadline == null) return null;
+    final left = deadline.difference(now ?? DateTime.now());
+    return left.isNegative ? Duration.zero : left;
+  }
+
+  /// Auto-cancel [order] if it is still waiting for the agent
+  /// past the 30-minute window. Called by any participant
+  /// viewing the escrow chat and when the Orders list loads —
+  /// whoever sees it first cancels it (the rules verify the
+  /// elapsed time, and the status function notifies everyone
+  /// and returns an account listing to active). Returns true
+  /// when this call cancelled it. Never throws: a race (agent
+  /// confirmed first, someone else cancelled) is a no-op.
+  Future<bool> expireOrderIfNeeded(Order order) async {
+    if (order.status != 'pending_agent' || order.id.isEmpty) {
+      return false;
+    }
+    if (!isConfirmWindowExpired(order.createdAt)) return false;
+    try {
+      await updateOrderStatus(order.id, 'cancelled',
+          cancelReason: 'expired');
+      return true;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  /// Real chat ping (Gary 2026-12-19: the bell was local-only,
+  /// nothing arrived). Writes pings/{id}; the notifyPing Cloud
+  /// Function sends FCM + Telegram to the OTHER participants.
+  /// 5-minute cooldown per order + sender, checked here for a
+  /// clear UI answer and again in the function. Returns
+  /// 'sent' or 'cooldown'; throws on real failure so the UI
+  /// can say so — never a fake success.
+  Future<String> sendPing(String orderId) async {
+    final db = _db;
+    final uid = _auth?.uid;
+    if (db == null || uid == null || orderId.isEmpty) {
+      throw StateError('Ping is not available.');
+    }
+    // Single-filter query (no composite index needed); the
+    // sender + recency filter happens here.
+    final recent = await db
+        .collection('pings')
+        .where('orderId', isEqualTo: orderId)
+        .get();
+    for (final doc in recent.docs) {
+      if (doc.data()['senderId'] != uid) continue;
+      final at =
+          (doc.data()['createdAt'] as Timestamp?)?.toDate();
+      if (at != null &&
+          DateTime.now().difference(at) < pingCooldown) {
+        return 'cooldown';
+      }
+    }
+    await db.collection('pings').add({
+      'orderId': orderId,
+      'senderId': uid,
+      'createdAt': FieldValue.serverTimestamp(),
+    });
+    return 'sent';
   }
 
   /// Client-side mirror of the firestore.rules canTransition()
@@ -228,6 +344,7 @@ class OrdersService {
     required String buyerId,
     required String agentId,
     required bool isAdmin,
+    bool confirmWindowExpired = false,
   }) {
     // Terminal states have no outgoing transition.
     if (from == 'completed' || from == 'cancelled' || from == 'refunded') {
@@ -245,6 +362,17 @@ class OrdersService {
     if (from == 'pending_agent' &&
         to == 'cancelled' &&
         uid == agentId) {
+      return true;
+    }
+    // 30-minute confirm window expired (Gary 2026-12-19): any
+    // participant or admin may cancel a still-unconfirmed order.
+    // The rules enforce the actual elapsed time server-side
+    // (request.time vs createdAt), so this flag alone cannot
+    // cancel early.
+    if (from == 'pending_agent' &&
+        to == 'cancelled' &&
+        confirmWindowExpired &&
+        (uid == buyerId || uid == agentId || isAdmin)) {
       return true;
     }
     // Buyer marks "I paid" (buyer sent MMK to Gary's KPay).

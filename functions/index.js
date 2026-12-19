@@ -10,7 +10,11 @@
 //   orders/{orderId} created          -> agent + admin
 //   chats/{orderId}/messages created  -> other participants
 //   orders/{orderId} status changed   -> per-transition set
-//                                        (incl. admin Close)
+//                                        (incl. admin Close,
+//                                        30-min expiry cancel)
+//   pings/{pingId} created            -> other participants
+//                                        (chat bell, 5-min
+//                                        cooldown)
 // Tokens: fcmTokens/{uid}.token (one per user, stored by the
 // client). Dead tokens FCM rejects are pruned. Event-id guard
 // docs stop at-least-once trigger redelivery double-sending.
@@ -318,16 +322,101 @@ exports.notifyOrderStatus = onDocumentUpdated(
     const after = event.data && event.data.after.data();
     if (!before || !after || before.status === after.status) return;
     if (!(await claimEvent(event.id))) return;
+    // Account order cancelled/refunded (incl. 30-min expiry by
+    // the buyer, who cannot write the seller's listing): put
+    // the listing back to active server-side. Only from
+    // 'reserved' — never resurrect a sold listing.
+    if (
+      (after.status === "cancelled" || after.status === "refunded") &&
+      after.type === "account" &&
+      typeof after.listingId === "string" &&
+      after.listingId
+    ) {
+      try {
+        const listingRef = db
+          .collection("accountListings")
+          .doc(after.listingId);
+        const listingSnap = await listingRef.get();
+        if (listingSnap.exists &&
+            listingSnap.get("status") === "reserved") {
+          await listingRef.update({
+            status: "active",
+            updatedAt: admin.firestore.FieldValue.serverTimestamp(),
+          });
+        }
+      } catch (err) {
+        logger.warn("account listing re-activate failed", {
+          code: err && err.code,
+        });
+      }
+    }
     const recipients = logic.statusRecipients(
       after,
       await adminUids(),
       before.status,
-      after.status
+      after.status,
+      after.cancelReason
     );
     await notify(recipients, "status", event.params.orderId, after, {
       to: after.status,
       from: before.status,
+      cancelReason: after.cancelReason,
       eventId: event.id,
+    });
+  }
+);
+
+
+/// Chat bell ping (Gary 2026-12-19): pings/{id} created by a
+/// participant -> FCM + Telegram to the other participants.
+/// 5-minute cooldown per order + sender enforced here too
+/// (client checks first for a clear UI answer).
+exports.notifyPing = onDocumentCreated(
+  {document: "pings/{pingId}", secrets: [telegramBotToken]},
+  async (event) => {
+    const ping = event.data && event.data.data();
+    if (!ping || !ping.orderId || !ping.senderId) return;
+    if (!(await claimEvent(event.id))) return;
+    const orderSnap = await db.collection("orders").doc(ping.orderId).get();
+    if (!orderSnap.exists) return;
+    const order = orderSnap.data();
+    const recipients = logic.pingRecipients(
+      order,
+      await adminUids(),
+      ping.senderId
+    );
+    if (recipients.length === 0) return;
+    // Cooldown: earlier pings from same sender on same order.
+    const nowMs = ping.createdAt && ping.createdAt.toMillis
+      ? ping.createdAt.toMillis()
+      : Date.now();
+    try {
+      const earlier = await db
+        .collection("pings")
+        .where("orderId", "==", ping.orderId)
+        .get();
+      const previousMs = [];
+      earlier.forEach((doc) => {
+        if (doc.id === event.params.pingId) return;
+        const d = doc.data();
+        if (d.senderId !== ping.senderId) return;
+        if (d.createdAt && d.createdAt.toMillis) {
+          previousMs.push(d.createdAt.toMillis());
+        }
+      });
+      if (logic.pingOnCooldown(previousMs, nowMs)) {
+        logger.info("ping suppressed by cooldown", {
+          orderId: ping.orderId,
+        });
+        return;
+      }
+    } catch (err) {
+      logger.warn("ping cooldown check failed, sending anyway", {
+        code: err && err.code,
+      });
+    }
+    await notify(recipients, "ping", ping.orderId, order, {
+      eventId: event.params.pingId,
     });
   }
 );

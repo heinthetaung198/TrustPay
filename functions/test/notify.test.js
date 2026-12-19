@@ -293,3 +293,49 @@ test("account order summary shows title + MMK total", () => {
     ["seller1", "admin1"]
   );
 });
+
+test("ping notifies other participants, never sender", () => {
+  assert.deepEqual(logic.pingRecipients(order, admins, "buyer1"), [
+    "agent1",
+    "admin1",
+  ]);
+  assert.deepEqual(logic.pingRecipients(order, admins, "agent1"), [
+    "buyer1",
+    "admin1",
+  ]);
+  const note = logic.notificationFor("ping", order);
+  assert.match(note.title, /Please check the order chat/);
+  const tg = logic.telegramMessageFor("ping", "ord1", order);
+  assert.match(tg.text, /Please check the order chat/);
+});
+
+test("ping cooldown is 5 minutes per sender", () => {
+  const now = 1_000_000_000;
+  assert.equal(logic.pingOnCooldown([now - 60_000], now), true);
+  assert.equal(
+    logic.pingOnCooldown([now - logic.PING_COOLDOWN_MS], now),
+    false
+  );
+  assert.equal(logic.pingOnCooldown([], now), false);
+  assert.equal(logic.pingOnCooldown([NaN, null], now), false);
+});
+
+test("30-min expiry cancel notifies everyone with expiry text", () => {
+  assert.deepEqual(
+    logic.statusRecipients(
+      order, admins, "pending_agent", "cancelled", "expired"),
+    ["buyer1", "agent1", "admin1"]
+  );
+  const note = logic.notificationFor("status", order, {
+    from: "pending_agent",
+    to: "cancelled",
+    cancelReason: "expired",
+  });
+  assert.match(note.title, /did not confirm within 30 minutes/);
+  // Plain reject text unchanged.
+  const rejected = logic.notificationFor("status", order, {
+    from: "pending_agent",
+    to: "cancelled",
+  });
+  assert.match(rejected.title, /Order rejected/);
+});

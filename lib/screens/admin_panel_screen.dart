@@ -94,36 +94,48 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
                     color: TpColors.green,
                     height: kMyLineHeight)),
           ),
-        SectionTitle(l10n('openOrders')),
         _allOrders(),
-        SectionTitle(l10n('pendingApplications')),
         StreamBuilder<List<AgentApplication>>(
           stream: service.watchPendingApplications(),
           builder: (context, snapshot) {
+            final apps = snapshot.data ?? const <AgentApplication>[];
+            final title = SectionTitle(l10n('pendingApplications'),
+                badgeCount: apps.length);
             if (snapshot.hasError) {
-              return _centered(Text(l10n('somethingWentWrong'),
-                  style: const TextStyle(
-                      fontSize: 13,
-                      color: TpColors.muted,
-                      height: kMyLineHeight)));
+              return Column(children: [
+                title,
+                _centered(Text(l10n('somethingWentWrong'),
+                    style: const TextStyle(
+                        fontSize: 13,
+                        color: TpColors.muted,
+                        height: kMyLineHeight))),
+              ]);
             }
             if (snapshot.connectionState == ConnectionState.waiting &&
                 !snapshot.hasData) {
-              return const Center(
-                  child: Padding(
-                      padding: EdgeInsets.all(16),
-                      child: CircularProgressIndicator()));
+              return Column(children: [
+                title,
+                const Center(
+                    child: Padding(
+                        padding: EdgeInsets.all(16),
+                        child: CircularProgressIndicator())),
+              ]);
             }
-            final apps = snapshot.data ?? const <AgentApplication>[];
             if (apps.isEmpty) {
-              return _centered(Text(l10n('noPendingApplications'),
-                  style: const TextStyle(
-                      fontSize: 13,
-                      color: TpColors.muted,
-                      height: kMyLineHeight)));
+              return Column(children: [
+                title,
+                _centered(Text(l10n('noPendingApplications'),
+                    style: const TextStyle(
+                        fontSize: 13,
+                        color: TpColors.muted,
+                        height: kMyLineHeight))),
+              ]);
             }
             return Column(
-              children: apps.map((a) => _applicationCard(a, service)).toList(),
+              children: [
+                title,
+                ...apps.map((a) => _applicationCard(a, service)),
+              ],
             );
           },
         ),
@@ -145,32 +157,46 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
     return StreamBuilder<List<Order>>(
       stream: service.watchAllOrders(),
       builder: (context, snapshot) {
-        if (snapshot.hasError) {
-          return _centered(Text(l10n('somethingWentWrong'),
-              style: const TextStyle(
-                  fontSize: 13,
-                  color: TpColors.muted,
-                  height: kMyLineHeight)));
-        }
-        if (snapshot.connectionState == ConnectionState.waiting &&
-            !snapshot.hasData) {
-          return const Center(
-              child: Padding(
-                  padding: EdgeInsets.all(16),
-                  child: CircularProgressIndicator()));
-        }
         // Closed orders live in Orders tab > History (admin
         // sees every order there), not in this working list.
         final orders = openOrders(snapshot.data ?? const <Order>[]);
+        // Title inside the stream: red badge = open orders.
+        final title =
+            SectionTitle(l10n('openOrders'), badgeCount: orders.length);
+        if (snapshot.hasError) {
+          return Column(children: [
+            title,
+            _centered(Text(l10n('somethingWentWrong'),
+                style: const TextStyle(
+                    fontSize: 13,
+                    color: TpColors.muted,
+                    height: kMyLineHeight))),
+          ]);
+        }
+        if (snapshot.connectionState == ConnectionState.waiting &&
+            !snapshot.hasData) {
+          return Column(children: [
+            title,
+            const Center(
+                child: Padding(
+                    padding: EdgeInsets.all(16),
+                    child: CircularProgressIndicator())),
+          ]);
+        }
         if (orders.isEmpty) {
-          return _centered(Text(l10n('noOpenOrders'),
-              style: const TextStyle(
-                  fontSize: 13,
-                  color: TpColors.muted,
-                  height: kMyLineHeight)));
+          return Column(children: [
+            title,
+            _centered(Text(l10n('noOpenOrders'),
+                style: const TextStyle(
+                    fontSize: 13,
+                    color: TpColors.muted,
+                    height: kMyLineHeight))),
+          ]);
         }
         return Column(
-          children: orders
+          children: [
+            title,
+            ...orders
               .map((order) => OrderRow(
                     key: ValueKey('adminOrder_${order.id}'),
                     l10n: l10n,
@@ -189,8 +215,8 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
                         ),
                       ),
                     ),
-                  ))
-              .toList(),
+                  )),
+          ],
         );
       },
     );

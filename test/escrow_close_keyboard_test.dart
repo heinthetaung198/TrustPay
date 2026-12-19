@@ -56,10 +56,16 @@ class _FakeOrders implements OrdersService {
   @override
   Stream<List<Order>> watchAllOrders() => Stream.value(const []);
   @override
-  Future<void> updateOrderStatus(String orderId, String status) async {
+  Stream<Order?> watchOrder(String orderId) => Stream.value(null);
+  @override
+  Future<void> updateOrderStatus(String orderId, String status, {String? cancelReason}) async {
     if (error != null) throw error!;
     updates.add((orderId, status));
   }
+  @override
+  Future<bool> expireOrderIfNeeded(Order order) async => false;
+  @override
+  Future<String> sendPing(String orderId) async => 'sent';
 }
 
 class _FixedChat extends ChatService {

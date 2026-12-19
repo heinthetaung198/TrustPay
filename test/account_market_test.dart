@@ -94,7 +94,13 @@ class _FakeOrders implements OrdersService {
   @override
   Stream<List<Order>> watchAllOrders() => Stream.value(const []);
   @override
-  Future<void> updateOrderStatus(String orderId, String status) async {}
+  Stream<Order?> watchOrder(String orderId) => Stream.value(null);
+  @override
+  Future<void> updateOrderStatus(String orderId, String status, {String? cancelReason}) async {}
+  @override
+  Future<bool> expireOrderIfNeeded(Order order) async => false;
+  @override
+  Future<String> sendPing(String orderId) async => 'sent';
 }
 
 AccountListing _listing({
@@ -341,7 +347,7 @@ void main() {
       (tester) async {
     final order = _listing()
         .toOrder(buyerId: 'buyer-1')
-        .copyWith(id: 'o1', status: 'pending_payment');
+        .copyWith(id: 'o1', status: 'pending_agent');
     await _pump(
         tester,
         _wrap(PushedEscrowScreen(
@@ -355,6 +361,12 @@ void main() {
     expect(find.text('150,000 MMK'), findsOneWidget);
     expect(find.text('1,500 MMK'), findsOneWidget);
     expect(find.text('151,500 MMK'), findsWidgets);
+    // Checklist pinned above chat, visible before expanding.
+    expect(find.byKey(const ValueKey('handoverChecklist')),
+        findsOneWidget);
+    expect(find.text('Handover checklist'), findsOneWidget);
+    await tester.tap(find.text('Handover checklist'));
+    await tester.pumpAndSettle();
     expect(find.textContaining('Buyer checklist'), findsOneWidget);
     expect(find.textContaining('recovery phone'), findsOneWidget);
     expect(find.textContaining('Log out all other devices'),

@@ -202,7 +202,7 @@ pricing — the math above is exactly `Order` in `lib/data.dart`
 | `agent_sent` | Agent sent the foreign currency / delivered the account. | agent, from `confirmed` |
 | `completed` | Buyer confirmed receipt, escrow released. | buyer, from `agent_sent`; or admin resolving a dispute |
 | `disputed` | A participant opened a dispute. | buyer, agent, or admin, from any open status |
-| `cancelled` | Trade called off / agent rejected before completion. | agent/seller reject ONLY (from `pending_agent`; admin uses Close), buyer (from `pending_payment`), admin (from `paid`/`confirmed`/dispute) |
+| `cancelled` | Trade called off / agent rejected / 30-min confirm window expired. | agent/seller reject ONLY (from `pending_agent`; admin uses Close); ANY participant/admin from `pending_agent` once `createdAt` + 30 min has passed (Gary 2026-12-19, `cancelReason: 'expired'`); buyer (from `pending_payment`), admin (from `paid`/`confirmed`/dispute) |
 | `refunded` | Admin returned the buyer's money. | admin, from `disputed` |
 
 `completed`, `cancelled`, `refunded` are **terminal** — no further
@@ -212,7 +212,8 @@ anything not listed is rejected by the rules.
 Rules: readable by the buyer, the agent, and the admin only.
 Creatable by a signed-in buyer (`buyerId == uid`) with a complete
 valid money snapshot. **Updates are status-only**: the rules allow
-changing `status` + `updatedAt` and nothing else — no participant
+changing `status` + `updatedAt` (+ `cancelReason`:
+`'rejected'`/`'expired'`) and nothing else — no participant
 may rewrite `buyerId`, `agentId`, amounts, or prices after the
 order exists. Orders are **never deleted** (cancel instead).
 
@@ -240,7 +241,17 @@ validated against the parent order's `buyerId`/`agentId`
 **immutable**: no update, no delete, except admin delete for
 moderation.
 
-### 2.6 `fcmTokens/{uid}`
+### 2.6 `pings/{pingId}`
+
+Chat bell ping (Gary 2026-12-19): a participant taps the bell in
+the escrow chat; the client writes `{orderId, senderId,
+createdAt}` and the `notifyPing` Cloud Function sends FCM +
+Telegram to the OTHER participants ("Please check the order
+chat"), 5-minute cooldown per order + sender (client + function).
+Rules: create/read only by the order's participants/admin,
+`senderId == uid`, immutable.
+
+### 2.7 `fcmTokens/{uid}`
 
 Push tokens for Firebase Cloud Messaging (web push first — see
 `notifications-plan.md`). One doc per user; doc id == uid.

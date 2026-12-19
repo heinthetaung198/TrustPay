@@ -93,7 +93,13 @@ class _FakeOrdersService implements OrdersService {
   @override
   Stream<List<Order>> watchAllOrders() => Stream.value(const []);
   @override
-  Future<void> updateOrderStatus(String orderId, String status) async {}
+  Stream<Order?> watchOrder(String orderId) => Stream.value(null);
+  @override
+  Future<void> updateOrderStatus(String orderId, String status, {String? cancelReason}) async {}
+  @override
+  Future<bool> expireOrderIfNeeded(Order order) async => false;
+  @override
+  Future<String> sendPing(String orderId) async => 'sent';
 }
 
 /// Stateful chat fake: sent messages appear in the stream, like

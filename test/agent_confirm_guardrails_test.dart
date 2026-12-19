@@ -53,7 +53,7 @@ Listing _listing({double? floor, double? ceiling, String mode = 'floating'}) =>
 class _RecordingOrders extends FakeOrdersService {
   final List<(String, String)> updates = [];
   @override
-  Future<void> updateOrderStatus(String orderId, String status) async {
+  Future<void> updateOrderStatus(String orderId, String status, {String? cancelReason}) async {
     updates.add((orderId, status));
   }
 }

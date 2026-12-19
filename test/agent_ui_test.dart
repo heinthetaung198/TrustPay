@@ -147,9 +147,15 @@ class FakeOrdersService implements OrdersService {
 
   @override
   Stream<List<Order>> watchAllOrders() => Stream.value(allOrders);
+  @override
+  Stream<Order?> watchOrder(String orderId) => Stream.value(null);
 
   @override
-  Future<void> updateOrderStatus(String orderId, String status) async {}
+  Future<void> updateOrderStatus(String orderId, String status, {String? cancelReason}) async {}
+  @override
+  Future<bool> expireOrderIfNeeded(Order order) async => false;
+  @override
+  Future<String> sendPing(String orderId) async => 'sent';
 }
 
 

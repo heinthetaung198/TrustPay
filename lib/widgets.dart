@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import 'app_badge.dart';
 import 'l10n.dart';
 
 /// Design tokens — approved palette:
@@ -109,12 +110,80 @@ class TpTheme {
   }
 }
 
-/// Small section header, compact.
+/// Red count pill (Gary 2026-12-19: red 1, 2 badges like
+/// Messenger). Hidden at 0, capped at 99+. White bold digits
+/// on TpColors.red; sized for a tab/bell icon corner and for
+/// section titles.
+class TpCountBadge extends StatelessWidget {
+  final int count;
+  const TpCountBadge({required this.count, super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    if (count <= 0) return const SizedBox.shrink();
+    return Container(
+      constraints: const BoxConstraints(minWidth: 18, minHeight: 18),
+      padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
+      decoration: BoxDecoration(
+        color: TpColors.red,
+        borderRadius: BorderRadius.circular(9),
+        border: Border.all(color: Colors.white, width: 1.5),
+      ),
+      child: Text(
+        formatBadgeCount(count),
+        textAlign: TextAlign.center,
+        style: const TextStyle(
+          fontSize: 10,
+          fontWeight: FontWeight.w800,
+          color: Colors.white,
+          height: 1.2,
+        ),
+      ),
+    );
+  }
+}
+
+/// An icon with a red count badge on its top-right corner
+/// (Orders tab, AppBar bell). Badge hidden at 0.
+class TpBadgedIcon extends StatelessWidget {
+  final IconData icon;
+  final int count;
+  final double size;
+  final Key? badgeKey;
+  const TpBadgedIcon({
+    required this.icon,
+    required this.count,
+    this.size = 24,
+    this.badgeKey,
+    super.key,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return Stack(
+      clipBehavior: Clip.none,
+      children: [
+        Icon(icon, size: size),
+        if (count > 0)
+          Positioned(
+            top: -7,
+            right: -10,
+            child: TpCountBadge(key: badgeKey, count: count),
+          ),
+      ],
+    );
+  }
+}
+
+/// Small section header, compact. [badgeCount] adds the red
+/// count pill after the title (pending orders/applications).
 class SectionTitle extends StatelessWidget {
   final String title;
   final String? action;
   final VoidCallback? onAction;
-  const SectionTitle(this.title, {super.key, this.action, this.onAction});
+  final int badgeCount;
+  const SectionTitle(this.title,
+      {super.key, this.action, this.onAction, this.badgeCount = 0});
 
   @override
   Widget build(BuildContext context) {
@@ -123,10 +192,20 @@ class SectionTitle extends StatelessWidget {
       child: Row(
         children: [
           Expanded(
-            child: Text(title,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: Theme.of(context).textTheme.titleMedium),
+            child: Row(
+              children: [
+                Flexible(
+                  child: Text(title,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: Theme.of(context).textTheme.titleMedium),
+                ),
+                if (badgeCount > 0) ...[
+                  const SizedBox(width: 6),
+                  TpCountBadge(count: badgeCount),
+                ],
+              ],
+            ),
           ),
           if (action != null)
             TextButton(

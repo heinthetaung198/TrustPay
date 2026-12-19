@@ -189,6 +189,18 @@ const Map<String, (String, String)> _strings = {
       'Price confirmed. Buyer may now pay Admin Gary — Admin Gary will send the KPay number in this chat.',
       'ဈေး အတည်ပြုပြီးပါပြီ။ ဝယ်သူက Admin Gary ထံ ငွေ ပေးချေနိုင်ပါပြီ — KPay နံပါတ်ကို Admin Gary က ဒီ chat မှာ ပို့ပေးပါမယ်။'),
   'orderRejected': ('Order rejected', 'အော်ဒါ ပယ်ချလိုက်ပါပြီ'),
+  // 30-minute agent-confirm countdown (Gary 2026-12-19).
+  'agentConfirmCountdown': (
+      'Agent must confirm within', 'Agent က အတည်ပြုရန် ကျန်ချိန်'),
+  'orderExpiredNoAgent': (
+      'Order cancelled — the agent did not confirm within 30 minutes.',
+      'အော်ဒါ ပယ်ဖျက်လိုက်ပါပြီ — Agent က မိနစ် ၃၀ အတွင်း အတည်မပြုခဲ့ပါ။'),
+  'pingCooldown': (
+      'Already notified — please wait 5 minutes before pinging again.',
+      'အကြောင်းကြားပြီးပါပြီ — ထပ်ပို့ရန် ၅ မိနစ် စောင့်ပါ။'),
+  'pingFailed': (
+      'Notification could not be sent. Try again.',
+      'အကြောင်းကြားချက် ပို့မရပါ။ ထပ်စမ်းကြည့်ပါ။'),
   'priceConfirmed': ('Price confirmed', 'ဈေး အတည်ပြုပြီးပါပြီ'),
   'priceFloor': ('Min price (optional)', 'အနိမ့်ဆုံး ဈေး (မထည့်လည်း ရ)'),
   'priceCeiling': ('Max price (optional)', 'အမြင့်ဆုံး ဈေး (မထည့်လည်း ရ)'),
@@ -510,6 +522,7 @@ const Map<String, (String, String)> _strings = {
   // Full handover checklist (Gary 2026-12-17): shown as a
   // system line in every account escrow chat. Buyer confirms
   // only after every step — then Admin releases the money.
+  'handoverChecklist': ('Handover checklist', 'အကောင့် လွှဲပြောင်း စစ်ရန်'),
   'accountSecureNote': (
       'Buyer checklist — confirm only after ALL steps:\n'
       '1. Change the email; change recovery email + recovery phone to yours.\n'
