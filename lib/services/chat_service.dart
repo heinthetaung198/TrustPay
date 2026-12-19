@@ -68,6 +68,35 @@ class ChatService {
             .toList());
   }
 
+  /// Cap for unread-badge listeners: only the latest messages
+  /// per open order are streamed (badge shows 99+ past that).
+  static const int kUnreadMessageCap = 100;
+
+  /// Latest [kUnreadMessageCap] messages, oldest first — the
+  /// unread-badge feed. Default derives from [watchMessages]
+  /// (test fakes overriding that get this free); the real
+  /// Firestore query below caps reads server-side.
+  Stream<List<ChatMessage>> watchRecentMessages(String orderId) {
+    final messages = _messages(orderId);
+    if (messages == null) return watchMessages(orderId);
+    return messages
+        .orderBy('createdAt', descending: true)
+        .limit(kUnreadMessageCap)
+        .snapshots()
+        .map((snap) => snap.docs
+            .map((d) {
+              try {
+                return ChatMessage.fromMap(d.data(), docId: d.id);
+              } catch (_) {
+                return null;
+              }
+            })
+            .whereType<ChatMessage>()
+            .toList()
+            .reversed
+            .toList());
+  }
+
   /// Sends one message. [senderRole] must be the sender's role in
   /// this trade ('buyer' | 'agent' | 'admin') — the rules reject
   /// anything else. Text is 1–2000 characters (rules-enforced).

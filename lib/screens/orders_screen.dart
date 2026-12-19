@@ -8,6 +8,7 @@ import '../l10n.dart';
 import '../language_scope.dart';
 import '../services/auth_service.dart';
 import '../services/orders_service.dart';
+import '../services/unread_badges.dart';
 import '../tp_app_bar.dart';
 import '../widgets.dart';
 import 'escrow_screen.dart';
@@ -468,6 +469,35 @@ class OrderRow extends StatelessWidget {
     super.key,
   });
 
+  /// Red unread-message badge for this order (Gary
+  /// 2026-12-19), live from UnreadBadges; hidden at 0 and
+  /// when the provider is absent (isolated tests).
+  Widget _unreadBadge(BuildContext context) {
+    UnreadBadges? unread;
+    try {
+      unread = context.read<UnreadBadges?>();
+    } catch (_) {
+      unread = null;
+    }
+    if (unread == null || order.id.isEmpty) {
+      return const SizedBox.shrink();
+    }
+    return ValueListenableBuilder<Map<String, int>>(
+      valueListenable: unread.counts,
+      builder: (_, counts, __) {
+        final count = counts[order.id] ?? 0;
+        if (count == 0) return const SizedBox.shrink();
+        return Padding(
+          padding: const EdgeInsets.only(left: 6),
+          child: TpCountBadge(
+            key: ValueKey('orderUnreadBadge_${order.id}'),
+            count: count,
+          ),
+        );
+      },
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final l10n = LanguageScope.l10nOf(context, this.l10n);
@@ -537,6 +567,7 @@ class OrderRow extends StatelessWidget {
                           height: kMyLineHeight),
                     ),
                   ),
+                  _unreadBadge(context),
                   const Icon(Icons.chevron_right,
                       size: 18, color: TpColors.muted),
                 ],

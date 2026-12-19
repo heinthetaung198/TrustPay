@@ -12,7 +12,9 @@ import '../rates.dart';
 import '../rates_store.dart';
 import '../services/auth_service.dart';
 import '../services/chat_service.dart';
+import '../services/fcm_service.dart';
 import '../services/orders_service.dart';
+import '../services/unread_badges.dart';
 import '../tp_app_bar.dart';
 import '../widgets.dart';
 
@@ -180,6 +182,37 @@ class _EscrowScreenState extends State<EscrowScreen>
   void didChangeDependencies() {
     super.didChangeDependencies();
     _watchLiveOrder();
+    _markChatActive();
+  }
+
+  /// Entering this chat reads it: card/tab/app-icon unread
+  /// badges and this order's bell notifications clear, and
+  /// messages/notifications arriving while open stay read
+  /// (Gary 2026-12-19). Guarded provider lookups — isolated
+  /// tests may not register them.
+  void _markChatActive() {
+    final orderId = widget.orderId;
+    try {
+      context.read<UnreadBadges?>()?.setActiveOrder(orderId);
+    } catch (_) {}
+    try {
+      final fcm = context.read<FcmService?>();
+      fcm?.activeOrderId = orderId;
+      if (orderId != null) fcm?.markOrderRead(orderId);
+    } catch (_) {}
+  }
+
+  void _clearChatActive() {
+    try {
+      final unread = context.read<UnreadBadges?>();
+      if (unread?.activeOrderId == widget.orderId) {
+        unread?.setActiveOrder(null);
+      }
+    } catch (_) {}
+    try {
+      final fcm = context.read<FcmService?>();
+      if (fcm?.activeOrderId == widget.orderId) fcm?.activeOrderId = null;
+    } catch (_) {}
   }
 
   void _watchLiveOrder() {
@@ -209,6 +242,7 @@ class _EscrowScreenState extends State<EscrowScreen>
     super.didUpdateWidget(oldWidget);
     // Order id may arrive after optimistic landing.
     _watchLiveOrder();
+    if (oldWidget.orderId != widget.orderId) _markChatActive();
     // A new order (different listing / direction / amount) resets
     // the chat. The order id arriving later — the background
     // persist finishing after the optimistic landing — does NOT
@@ -256,6 +290,7 @@ class _EscrowScreenState extends State<EscrowScreen>
 
   @override
   void dispose() {
+    _clearChatActive();
     WidgetsBinding.instance.removeObserver(this);
     _chatFocusNode.removeListener(_onChatFocusChanged);
     _chatFocusNode.dispose();

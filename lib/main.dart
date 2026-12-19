@@ -28,6 +28,8 @@ import 'services/chat_service.dart';
 import 'services/fcm_service.dart';
 import 'services/listings_store.dart';
 import 'services/orders_service.dart';
+import 'services/unread_badges.dart';
+import 'unread_storage.dart';
 import 'tp_app_bar.dart';
 import 'widgets.dart';
 
@@ -100,6 +102,10 @@ class TrustPayApp extends StatefulWidget {
   /// (Badging API via setAppBadgeCount); tests record counts.
   final void Function(int count)? appBadgeSetter;
 
+  /// Test seam: unread last-read storage. Null = platform
+  /// localStorage; tests inject memory storage.
+  final UnreadStorage? unreadStorage;
+
   const TrustPayApp({
     super.key,
     this.initialMyanmar = false,
@@ -110,6 +116,7 @@ class TrustPayApp extends StatefulWidget {
     this.accountListingsService,
     this.notificationSoundPlayer,
     this.appBadgeSetter,
+    this.unreadStorage,
   });
 
   @override
@@ -125,6 +132,10 @@ class _TrustPayAppState extends State<TrustPayApp> {
       widget.ordersService ?? OrdersService(authService: _authService);
   late final ChatService _chatService =
       widget.chatService ?? ChatService();
+  late final UnreadBadges _unreadBadges = UnreadBadges(
+    chat: _chatService,
+    storage: widget.unreadStorage,
+  );
 
   // This State sits ABOVE MaterialApp, so Navigator.of /
   // ScaffoldMessenger.of cannot reach the app's navigator or
@@ -158,12 +169,14 @@ class _TrustPayAppState extends State<TrustPayApp> {
   // Foreground-notification banner (see _onForegroundMessage):
   // the message being shown, with its resolved title/body.
   // Red badge on the Orders tab + installed-PWA app icon:
-  // role-scoped OPEN order count (pending_agent included).
-  final _openOrderCount = ValueNotifier<int>(0);
+  // total UNREAD chat messages across role-scoped open orders
+  // (Gary 2026-12-19 — not the open-order count; entering a
+  // chat clears its share). Fed by UnreadBadges.total.
   StreamSubscription<String>? _badgeRoleSub;
   StreamSubscription<List<Order>>? _badgeOrdersSub;
   String _badgeScope = '';
   bool _appBadgeSent = false;
+  int _lastBadgeCount = 0;
   RemoteMessage? _bannerMessage;
   String _bannerTitle = '';
   String _bannerBody = '';
@@ -193,6 +206,7 @@ class _TrustPayAppState extends State<TrustPayApp> {
     _authService.addListener(_refreshBadgeSubscription);
     _badgeRoleSub =
         _authService.roleStream.listen((_) => _refreshBadgeSubscription());
+    _unreadBadges.total.addListener(_onUnreadTotalChanged);
     _refreshBadgeSubscription();
     // Unlock WebAudio on the first tap so the foreground
     // notification chime is allowed by autoplay policy.
@@ -205,7 +219,8 @@ class _TrustPayAppState extends State<TrustPayApp> {
     _authService.removeListener(_refreshBadgeSubscription);
     _badgeRoleSub?.cancel();
     _badgeOrdersSub?.cancel();
-    _openOrderCount.dispose();
+    _unreadBadges.total.removeListener(_onUnreadTotalChanged);
+    _unreadBadges.dispose();
     _bannerTimer?.cancel();
     _activeEscrow.dispose();
     _authService.dispose();
@@ -228,6 +243,12 @@ class _TrustPayAppState extends State<TrustPayApp> {
     final body =
         msg.notification?.body ?? (msg.data['body'] as String?) ?? '';
     if (title == 'TrustPay' && body.isEmpty) return;
+    // Already viewing this order's chat: no banner/chime and
+    // no bell increment (FcmService marks it read on arrival).
+    if (_fcmService.activeOrderId != null &&
+        msg.data['orderId'] == _fcmService.activeOrderId) {
+      return;
+    }
     _bannerTimer?.cancel();
     setState(() {
       _bannerMessage = msg;
@@ -257,7 +278,8 @@ class _TrustPayAppState extends State<TrustPayApp> {
     _badgeOrdersSub?.cancel();
     _badgeOrdersSub = null;
     if (uid == null) {
-      _setOpenOrderCount(0);
+      _unreadBadges.setOrders(null, const []);
+      _setBadgeCount(0);
       return;
     }
     final Stream<List<Order>> stream;
@@ -272,7 +294,7 @@ class _TrustPayAppState extends State<TrustPayApp> {
       stream = _ordersService.watchOrdersForBuyer(uid);
     }
     _badgeOrdersSub = stream.listen(
-      (orders) => _setOpenOrderCount(openOrders(orders).length),
+      (orders) => _unreadBadges.setOrders(uid, openOrders(orders)),
       // A denied/failed stream keeps the last count rather
       // than crashing or falsely clearing; the Orders tab
       // itself surfaces the error visibly.
@@ -281,12 +303,14 @@ class _TrustPayAppState extends State<TrustPayApp> {
     );
   }
 
-  void _setOpenOrderCount(int count) {
+  void _onUnreadTotalChanged() => _setBadgeCount(_unreadBadges.total.value);
+
+  void _setBadgeCount(int count) {
     // Always send the first value: a stale icon badge from a
     // previous session must clear even when the count is 0.
-    if (_appBadgeSent && _openOrderCount.value == count) return;
+    if (_appBadgeSent && _lastBadgeCount == count) return;
     _appBadgeSent = true;
-    _openOrderCount.value = count;
+    _lastBadgeCount = count;
     // Installed-PWA home-screen icon badge (best-effort,
     // guarded inside; unsupported browsers no-op).
     (widget.appBadgeSetter ?? setAppBadgeCount)(count);
@@ -430,6 +454,7 @@ class _TrustPayAppState extends State<TrustPayApp> {
         ChangeNotifierProvider<FcmService>.value(value: _fcmService),
         Provider<OrdersService>.value(value: _ordersService),
         Provider<ChatService>.value(value: _chatService),
+        ChangeNotifierProvider<UnreadBadges>.value(value: _unreadBadges),
         Provider<ApplicationsService>.value(value: _applicationsService),
         Provider<TelegramService>.value(value: _telegramService),
         Provider<AccountListingsService>.value(
@@ -509,7 +534,7 @@ class _TrustPayAppState extends State<TrustPayApp> {
                 label: l10n('marketplace')),
             BottomNavigationBarItem(
                 icon: ValueListenableBuilder<int>(
-                  valueListenable: _openOrderCount,
+                  valueListenable: _unreadBadges.total,
                   builder: (_, count, __) => TpBadgedIcon(
                     icon: Icons.receipt_long_outlined,
                     count: count,
@@ -517,7 +542,7 @@ class _TrustPayAppState extends State<TrustPayApp> {
                   ),
                 ),
                 activeIcon: ValueListenableBuilder<int>(
-                  valueListenable: _openOrderCount,
+                  valueListenable: _unreadBadges.total,
                   builder: (_, count, __) => TpBadgedIcon(
                     icon: Icons.receipt_long,
                     count: count,

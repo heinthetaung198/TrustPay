@@ -16,10 +16,11 @@ import 'package:trustpay/services/fcm_service.dart';
 import 'package:trustpay/services/orders_service.dart';
 import 'package:trustpay/widgets.dart';
 
-/// Red badge counts (Gary 2026-12-19): Orders tab shows the
-/// role-scoped open-order count, the bell shows unread
-/// foreground notifications (cleared on open), and the same
-/// open count drives the installed-PWA app-icon badge.
+/// Red badge counts (Gary 2026-12-19): Orders tab + order
+/// cards + app icon show UNREAD chat messages (entering a
+/// chat clears its share); the bell shows unread foreground
+/// notifications (cleared on list open or entering the
+/// relevant order chat).
 class _FakeAuth extends ChangeNotifier implements AuthService {
   @override
   User? get currentUser => null;
@@ -65,10 +66,20 @@ class _FakeOrders implements OrdersService {
 }
 
 class _FakeChat extends ChatService {
+  final Map<String, List<ChatMessage>> messages = {};
   @override
   Stream<List<ChatMessage>> watchMessages(String orderId) =>
-      Stream.value(const []);
+      Stream.value(messages[orderId] ?? const []);
 }
+
+ChatMessage _msg(String sender, int minute) => ChatMessage(
+      'hi',
+      false,
+      '',
+      senderId: sender,
+      senderRole: 'buyer',
+      createdAt: DateTime.utc(2026, 12, 19, 10, minute),
+    );
 
 Order _order(String id, String status) => Order(
   listing: Listing(
@@ -156,13 +167,23 @@ void main() {
     final orders = _FakeOrders()
       ..agent = [_order('a', 'pending_agent'), _order('b', 'pending_payment')]
       ..buyer = [_order('c', 'completed')];
+    // 2 unread from the buyer on order a; own + system
+    // messages and the completed order never count.
+    final chat = _FakeChat()
+      ..messages['a'] = [
+        _msg('buyer-1', 1),
+        _msg('buyer-1', 2),
+        _msg('agent-1', 3),
+        const ChatMessage('sys', false, '', isSystem: true),
+      ]
+      ..messages['c'] = [_msg('buyer-1', 4)];
     final iconBadges = <int>[];
     await tester.pumpWidget(
       TrustPayApp(
         initialMyanmar: myanmar,
         authService: _FakeAuth(),
         ordersService: orders,
-        chatService: _FakeChat(),
+        chatService: chat,
         notificationSoundPlayer: () {},
         appBadgeSetter: iconBadges.add,
       ),
@@ -175,12 +196,11 @@ void main() {
     return (fcm: fcm, iconBadges: iconBadges);
   }
 
-  testWidgets('Orders tab badge = role-scoped open count, app icon set', (
+  testWidgets('tab + card badge = unread messages, chat clears', (
     tester,
   ) async {
     final (:fcm, :iconBadges) = await pumpApp(tester);
-    // 2 open incoming (pending_agent + pending_payment); the
-    // completed buyer order does not count.
+    // 2 unread messages on order a (not 2 open orders).
     expect(find.byKey(const ValueKey('ordersTabBadge')), findsOneWidget);
     expect(
       find.descendant(
@@ -191,6 +211,32 @@ void main() {
     );
     expect(iconBadges.last, 2);
     expect(fcm.unreadCount.value, 0);
+    expect(find.byKey(const ValueKey('bellBadge')), findsNothing);
+    // Order card shows its own 2; bell noti for order a = 1.
+    fcm.recordMessage(const RemoteMessage(
+      notification: RemoteNotification(title: 'Chat', body: 'hi'),
+      data: {'url': '/#/escrow', 'orderId': 'a'},
+    ));
+    await tester.pump();
+    expect(fcm.unreadCount.value, 1);
+    await tester.tap(find.byIcon(Icons.receipt_long_outlined));
+    await tester.pumpAndSettle();
+    expect(
+      find.descendant(
+        of: find.byKey(const ValueKey('orderUnreadBadge_a')),
+        matching: find.text('2'),
+      ),
+      findsOneWidget,
+    );
+    // Enter the chat: card, tab, app icon and bell all clear.
+    await tester.tap(find.byKey(const ValueKey('orderRow_a')));
+    await tester.pumpAndSettle();
+    expect(fcm.unreadCount.value, 0);
+    expect(iconBadges.last, 0);
+    await tester.pageBack();
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('orderUnreadBadge_a')), findsNothing);
+    expect(find.byKey(const ValueKey('ordersTabBadge')), findsNothing);
     expect(find.byKey(const ValueKey('bellBadge')), findsNothing);
   });
 
@@ -224,7 +270,7 @@ void main() {
     expect(find.byKey(const ValueKey('bellBadge')), findsNothing);
   });
 
-  testWidgets('Myanmar home 390: tab + bell badges (golden)', (tester) async {
+  testWidgets('Myanmar orders list 390: card badges (golden)', (tester) async {
     final (:fcm, iconBadges: _) = await pumpApp(tester, myanmar: true);
     const msg = RemoteMessage(
       notification: RemoteNotification(
@@ -240,12 +286,14 @@ void main() {
     // Let the banner auto-dismiss so the golden shows the
     // badges on the plain home screen.
     await tester.pump(const Duration(seconds: 7));
+    await tester.tap(find.byIcon(Icons.receipt_long_outlined));
     await tester.pumpAndSettle();
     expect(find.byKey(const ValueKey('ordersTabBadge')), findsOneWidget);
     expect(find.byKey(const ValueKey('bellBadge')), findsOneWidget);
+    expect(find.byKey(const ValueKey('orderUnreadBadge_a')), findsOneWidget);
     await expectLater(
       find.byType(TrustPayApp),
-      matchesGoldenFile('goldens/badges_home_my_390.png'),
+      matchesGoldenFile('goldens/badges_orders_my_390.png'),
     );
   });
 }

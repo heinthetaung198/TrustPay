@@ -52,6 +52,7 @@ import 'dart:async';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_messaging/firebase_messaging.dart';
 import 'package:flutter/foundation.dart';
+import 'package:flutter/scheduler.dart';
 
 import '../device_info.dart';
 import 'auth_service.dart';
@@ -103,9 +104,47 @@ class FcmService extends ChangeNotifier {
   /// [markAllRead] when the notifications screen opens.
   final ValueNotifier<int> unreadCount = ValueNotifier<int>(0);
 
+  /// Session notifications already seen (identity set):
+  /// unreadCount is derived from history minus these, so
+  /// opening one order's chat clears only its notifications
+  /// (Gary 2026-12-19: bell badge stayed after entering chat).
+  final Set<RemoteMessage> _readMessages = {};
+
+  /// Order whose escrow chat is on screen: its foreground
+  /// notifications are read on arrival (no bell increment).
+  String? activeOrderId;
+
+  void _refreshUnread() {
+    void apply() {
+      final n = messageHistory.value
+          .where((m) => !_readMessages.contains(m))
+          .length;
+      if (unreadCount.value != n) unreadCount.value = n;
+    }
+
+    // markOrderRead runs while the escrow route builds;
+    // defer the bell notification past the build phase.
+    if (SchedulerBinding.instance.schedulerPhase ==
+        SchedulerPhase.persistentCallbacks) {
+      SchedulerBinding.instance.addPostFrameCallback((_) => apply());
+    } else {
+      apply();
+    }
+  }
+
   /// Marks every session notification read (bell badge → 0).
   void markAllRead() {
-    if (unreadCount.value != 0) unreadCount.value = 0;
+    _readMessages.addAll(messageHistory.value);
+    _refreshUnread();
+  }
+
+  /// Marks notifications for one order read (entering its
+  /// escrow chat); other orders' notifications stay unread.
+  void markOrderRead(String orderId) {
+    for (final m in messageHistory.value) {
+      if (m.data['orderId'] == orderId) _readMessages.add(m);
+    }
+    _refreshUnread();
   }
 
   FcmService({
@@ -151,7 +190,11 @@ class FcmService extends ChangeNotifier {
       updated.removeRange(kMaxMessageHistory, updated.length);
     }
     messageHistory.value = updated;
-    unreadCount.value = unreadCount.value + 1;
+    // Viewing this order's chat already: read on arrival.
+    if (activeOrderId != null && msg.data['orderId'] == activeOrderId) {
+      _readMessages.add(msg);
+    }
+    _refreshUnread();
     _messageController.add(msg);
     notifyListeners();
   }
