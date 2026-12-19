@@ -4,6 +4,7 @@ import 'package:provider/provider.dart';
 
 import '../data.dart';
 import '../l10n.dart';
+import '../language_scope.dart';
 import '../services/applications_service.dart';
 import '../services/auth_service.dart';
 import '../services/orders_service.dart';
@@ -42,7 +43,7 @@ class AdminPanelScreen extends StatefulWidget {
 class _AdminPanelScreenState extends State<AdminPanelScreen> {
   String? _lastDecision;
 
-  L10n get l10n => widget.l10n;
+  L10n get l10n => LanguageScope.l10nOf(context, widget.l10n);
 
   /// Direct Firestore query for approved agents — no service
   /// stream exists for this. Returns null when Firestore is not
@@ -209,7 +210,7 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
                           l10n: l10n,
                           order: order,
                           orderId: order.id.isEmpty ? null : order.id,
-                          myanmar: widget.myanmar ?? l10n.my,
+                          myanmar: l10n.my,
                           onLanguageChanged:
                               widget.onLanguageChanged ?? (_) {},
                         ),

@@ -3,6 +3,7 @@ import 'package:provider/provider.dart';
 
 import '../data.dart';
 import '../l10n.dart';
+import '../language_scope.dart';
 import '../listings_store.dart';
 import '../services/listings_service.dart';
 import '../rates.dart';
@@ -39,7 +40,7 @@ class _PostListingScreenState extends State<PostListingScreen> {
   String? _buyPriceError;
   String? _amountsError;
 
-  L10n get l10n => widget.l10n;
+  L10n get l10n => LanguageScope.l10nOf(context, widget.l10n);
 
   @override
   void dispose() {

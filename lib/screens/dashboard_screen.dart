@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
 import '../l10n.dart';
+import '../language_scope.dart';
 import '../services/auth_service.dart';
 import '../tp_app_bar.dart';
 import '../widgets.dart';
@@ -48,12 +49,14 @@ class DashboardScreen extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final l10n = LanguageScope.l10nOf(context, this.l10n);
+    final myanmar = l10n.my;
     final auth = context.watch<AuthService?>();
     if (auth == null) {
-      return _scaffold(_errorState(l10n('servicesUnavailable')));
+      return _scaffold(context, _errorState(l10n('servicesUnavailable')));
     }
-    if (!auth.isSignedIn) return _scaffold(_signInPrompt(context, auth));
-    return _scaffold(StreamBuilder<String>(
+    if (!auth.isSignedIn) return _scaffold(context, _signInPrompt(context, auth));
+    return _scaffold(context, StreamBuilder<String>(
       stream: auth.roleStream,
       initialData: auth.currentRole,
       builder: (context, snapshot) {
@@ -85,11 +88,12 @@ class DashboardScreen extends StatelessWidget {
   }
 
   /// The shared top bar around the role content.
-  Widget _scaffold(Widget child) {
+  Widget _scaffold(BuildContext context, Widget child) {
+    final l10n = LanguageScope.l10nOf(context, this.l10n);
     return Scaffold(
       appBar: TpAppBar(
         l10n: l10n,
-        myanmar: myanmar,
+        myanmar: l10n.my,
         onLanguageChanged: onLanguageChanged,
       ),
       body: child,
@@ -99,6 +103,8 @@ class DashboardScreen extends StatelessWidget {
   /// Admin sees the panel, plus a button to open the Agent
   /// Dashboard (Gary may also trade as an agent).
   Widget _adminView(BuildContext context) {
+    final l10n = LanguageScope.l10nOf(context, this.l10n);
+    final myanmar = l10n.my;
     return Column(
       children: [
         Expanded(
@@ -139,6 +145,7 @@ class DashboardScreen extends StatelessWidget {
   /// watch-my-application API in the data layer, so the submitted
   /// details cannot be shown here — only the state + note.
   Widget _pendingState(BuildContext context, AuthService auth) {
+    final l10n = LanguageScope.l10nOf(context, this.l10n);
     final name = auth.currentUser?.displayName ??
         auth.currentUser?.email ??
         '';
@@ -190,6 +197,7 @@ class DashboardScreen extends StatelessWidget {
   }
 
   Widget _signInPrompt(BuildContext context, AuthService auth) {
+    final l10n = LanguageScope.l10nOf(context, this.l10n);
     return Center(
       child: Padding(
         padding: const EdgeInsets.all(24),

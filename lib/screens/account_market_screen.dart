@@ -5,6 +5,7 @@ import 'package:provider/provider.dart';
 
 import '../data.dart';
 import '../l10n.dart';
+import '../language_scope.dart';
 import '../services/account_listings_service.dart';
 import '../services/auth_service.dart';
 import '../tp_app_bar.dart';
@@ -50,7 +51,7 @@ class _AccountMarketScreenState extends State<AccountMarketScreen> {
   late String _category = widget.initialCategory;
   bool _mineOnly = false;
 
-  L10n get l10n => widget.l10n;
+  L10n get l10n => LanguageScope.l10nOf(context, widget.l10n);
 
   @override
   void didUpdateWidget(AccountMarketScreen oldWidget) {
@@ -91,7 +92,7 @@ class _AccountMarketScreenState extends State<AccountMarketScreen> {
       MaterialPageRoute(
         builder: (_) => SellAccountScreen(
           l10n: l10n,
-          myanmar: widget.myanmar,
+          myanmar: l10n.my,
           onLanguageChanged: widget.onLanguageChanged,
           initialCategory: _category,
         ),
@@ -361,7 +362,7 @@ class _AccountMarketScreenState extends State<AccountMarketScreen> {
     return Scaffold(
       appBar: TpAppBar(
         l10n: l10n,
-        myanmar: widget.myanmar,
+        myanmar: l10n.my,
         onLanguageChanged: widget.onLanguageChanged,
       ),
       body: body,
@@ -735,7 +736,7 @@ class _SellAccountScreenState extends State<SellAccountScreen> {
   String? _error;
   bool _publishing = false;
 
-  L10n get l10n => widget.l10n;
+  L10n get l10n => LanguageScope.l10nOf(context, widget.l10n);
 
   @override
   void dispose() {
@@ -876,7 +877,7 @@ class _SellAccountScreenState extends State<SellAccountScreen> {
     return Scaffold(
       appBar: TpAppBar(
         l10n: l10n,
-        myanmar: widget.myanmar,
+        myanmar: l10n.my,
         onLanguageChanged: widget.onLanguageChanged,
       ),
       body: Center(

@@ -5,6 +5,7 @@ import 'package:provider/provider.dart';
 
 import '../data.dart';
 import '../l10n.dart';
+import '../language_scope.dart';
 import '../rates.dart';
 import '../rates_store.dart';
 import '../services/auth_service.dart';
@@ -55,7 +56,7 @@ class AgentDashboardScreen extends StatefulWidget {
 class _AgentDashboardScreenState extends State<AgentDashboardScreen> {
   bool _boostRequested = false;
 
-  L10n get l10n => widget.l10n;
+  L10n get l10n => LanguageScope.l10nOf(context, widget.l10n);
 
   /// Error snackbar that includes the Firebase error CODE
   /// (e.g. permission-denied, unavailable) when there is one,
@@ -141,7 +142,7 @@ class _AgentDashboardScreenState extends State<AgentDashboardScreen> {
     return Scaffold(
       appBar: TpAppBar(
         l10n: l10n,
-        myanmar: widget.myanmar,
+        myanmar: l10n.my,
         onLanguageChanged: widget.onLanguageChanged,
       ),
       body: child,
@@ -388,7 +389,7 @@ class _AgentDashboardScreenState extends State<AgentDashboardScreen> {
             l10n: l10n,
             order: order,
             orderId: order.id.isEmpty ? null : order.id,
-            myanmar: widget.myanmar,
+            myanmar: l10n.my,
             onLanguageChanged: widget.onLanguageChanged,
           ),
         ),
@@ -600,7 +601,7 @@ class _ListingFormSheetState extends State<_ListingFormSheet> {
   String? _boundsError;
   String? _amountsError;
 
-  L10n get l10n => widget.l10n;
+  L10n get l10n => LanguageScope.l10nOf(context, widget.l10n);
 
   @override
   void initState() {

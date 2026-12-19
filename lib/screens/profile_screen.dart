@@ -3,6 +3,7 @@ import 'package:provider/provider.dart';
 
 import '../data.dart';
 import '../l10n.dart';
+import '../language_scope.dart';
 import '../open_url.dart';
 import '../services/auth_service.dart';
 import '../services/orders_service.dart';
@@ -40,7 +41,7 @@ class ProfileScreen extends StatelessWidget {
     super.key,
   });
 
-  String _roleLabel(String role) => switch (role) {
+  String _roleLabel(L10n l10n, String role) => switch (role) {
         'agent' => l10n('roleAgent'),
         'agent-pending' => l10n('roleAgentPending'),
         'admin' => l10n('roleAdmin'),
@@ -61,6 +62,7 @@ class ProfileScreen extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final l10n = LanguageScope.l10nOf(context, this.l10n);
     final auth = context.watch<AuthService?>();
     return ListView(
       children: [
@@ -84,6 +86,7 @@ class ProfileScreen extends StatelessWidget {
   }
 
   Widget _header(BuildContext context, AuthService? auth) {
+    final l10n = LanguageScope.l10nOf(context, this.l10n);
     final user = auth?.currentUser;
     final signedIn = auth != null && auth.isSignedIn;
     final name = user?.displayName ?? user?.email;
@@ -133,7 +136,7 @@ class ProfileScreen extends StatelessWidget {
                     const SizedBox(height: 2),
                     Text(
                       signedIn
-                          ? _roleLabel(auth.currentRole)
+                          ? _roleLabel(l10n, auth.currentRole)
                           : l10n('memberSince'),
                       style: const TextStyle(
                           fontSize: 12,
@@ -207,6 +210,7 @@ class ProfileScreen extends StatelessWidget {
   /// past rejection cannot be told apart from never applying —
   /// that case shows the plain user state.
   Widget _statusCard(BuildContext context, AuthService auth) {
+    final l10n = LanguageScope.l10nOf(context, this.l10n);
     return StreamBuilder<String>(
       stream: auth.roleStream,
       initialData: auth.currentRole,
@@ -269,6 +273,7 @@ class ProfileScreen extends StatelessWidget {
   /// with a Disconnect button. Failures are shown, not
   /// swallowed.
   Widget _telegramCard(BuildContext context, String uid) {
+    final l10n = LanguageScope.l10nOf(context, this.l10n);
     final telegram = context.watch<TelegramService?>();
     if (telegram == null) return const SizedBox.shrink();
     return StreamBuilder<TelegramLink?>(
@@ -410,6 +415,7 @@ class ProfileScreen extends StatelessWidget {
   /// own screen. Hairline dividers between rows, like the rate
   /// card.
   Widget _menu(BuildContext context, AuthService? auth) {
+    final l10n = LanguageScope.l10nOf(context, this.l10n);
     final signedIn = auth != null && auth.isSignedIn;
     final items = <(IconData, String, VoidCallback)>[
       (Icons.receipt_long, l10n('myOrders'), onOpenOrders),
@@ -490,6 +496,7 @@ class ProfileScreen extends StatelessWidget {
   }
 
   Widget _agentMenuEntry(BuildContext context, AuthService auth) {
+    final l10n = LanguageScope.l10nOf(context, this.l10n);
     return StreamBuilder<String>(
       stream: auth.roleStream,
       initialData: auth.currentRole,
@@ -531,6 +538,7 @@ class ProfileScreen extends StatelessWidget {
   }
 
   void _openDashboard(BuildContext context) {
+    final l10n = LanguageScope.l10nOf(context, this.l10n);
     Navigator.of(context).push(
       MaterialPageRoute(
         builder: (_) => DashboardScreen(
@@ -683,7 +691,7 @@ class _ProfileStatsSectionState extends State<_ProfileStatsSection> {
   Stream<List<Order>>? _stream;
   Stream<List<Order>> Function()? _factory;
 
-  L10n get l10n => widget.l10n;
+  L10n get l10n => LanguageScope.l10nOf(context, widget.l10n);
 
   @override
   Widget build(BuildContext context) {

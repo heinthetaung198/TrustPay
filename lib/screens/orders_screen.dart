@@ -5,6 +5,7 @@ import 'package:provider/provider.dart';
 
 import '../data.dart';
 import '../l10n.dart';
+import '../language_scope.dart';
 import '../services/auth_service.dart';
 import '../services/orders_service.dart';
 import '../tp_app_bar.dart';
@@ -44,6 +45,8 @@ class OrdersScreen extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final l10n = LanguageScope.l10nOf(context, this.l10n);
+    final myanmar = l10n.my;
     final auth = context.watch<AuthService?>();
     if (auth == null) {
       return _centered(Text(l10n('servicesUnavailable'),
@@ -102,6 +105,7 @@ class OrdersScreen extends StatelessWidget {
   }
 
   Widget _signInPrompt(BuildContext context, AuthService auth) {
+    final l10n = LanguageScope.l10nOf(context, this.l10n);
     return _centered(Column(
       mainAxisSize: MainAxisSize.min,
       children: [
@@ -226,7 +230,7 @@ class _OrdersListViewState extends State<_OrdersListView> {
     }
   }
 
-  L10n get l10n => widget.l10n;
+  L10n get l10n => LanguageScope.l10nOf(context, widget.l10n);
 
   @override
   Widget build(BuildContext context) {
@@ -279,7 +283,7 @@ class _OrdersListViewState extends State<_OrdersListView> {
                       MaterialPageRoute(
                         builder: (_) => OrderHistoryScreen(
                           l10n: l10n,
-                          myanmar: widget.myanmar,
+                          myanmar: l10n.my,
                           onLanguageChanged: widget.onLanguageChanged,
                           streamFactory: widget.streamFactory,
                         ),
@@ -328,7 +332,7 @@ class _OrdersListViewState extends State<_OrdersListView> {
                           l10n: l10n,
                           order: order,
                           orderId: order.id.isEmpty ? null : order.id,
-                          myanmar: widget.myanmar,
+                          myanmar: l10n.my,
                           onLanguageChanged: widget.onLanguageChanged,
                         ),
                       ),
@@ -365,6 +369,8 @@ class OrderHistoryScreen extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final l10n = LanguageScope.l10nOf(context, this.l10n);
+    final myanmar = l10n.my;
     return Scaffold(
       appBar: TpAppBar(
         l10n: l10n,
@@ -464,6 +470,7 @@ class OrderRow extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final l10n = LanguageScope.l10nOf(context, this.l10n);
     final isBuy = order.direction == 'buy';
     return Card(
       margin: const EdgeInsets.only(bottom: 8),

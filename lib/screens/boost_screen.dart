@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../l10n.dart';
+import '../language_scope.dart';
 import '../tp_app_bar.dart';
 import '../widgets.dart';
 
@@ -27,6 +28,8 @@ class BoostScreen extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final l10n = LanguageScope.l10nOf(context, this.l10n);
+    final myanmar = l10n.my;
     return Scaffold(
       // The shared top bar stays visible (TrustPay + language +
       // bell, blue back arrow) — the old title-only AppBar made

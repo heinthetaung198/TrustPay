@@ -2,6 +2,7 @@ import 'package:firebase_messaging/firebase_messaging.dart';
 import 'package:flutter/material.dart';
 
 import '../l10n.dart';
+import '../language_scope.dart';
 import '../services/fcm_service.dart';
 import '../tp_app_bar.dart';
 import '../widgets.dart';
@@ -48,7 +49,7 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
     });
   }
 
-  L10n get l10n => widget.l10n;
+  L10n get l10n => LanguageScope.l10nOf(context, widget.l10n);
 
   @override
   Widget build(BuildContext context) {
@@ -60,7 +61,7 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
       // The screen's own title is the header below.
       appBar: TpAppBar(
         l10n: l10n,
-        myanmar: widget.myanmar,
+        myanmar: l10n.my,
         onLanguageChanged: widget.onLanguageChanged,
         showBell: false,
       ),

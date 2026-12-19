@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
 import '../l10n.dart';
+import '../language_scope.dart';
 import '../rates.dart';
 import '../services/applications_service.dart';
 import '../tp_app_bar.dart';
@@ -42,7 +43,7 @@ class _AgentApplicationScreenState extends State<AgentApplicationScreen> {
   bool _submitted = false;
   bool _submitting = false;
 
-  L10n get l10n => widget.l10n;
+  L10n get l10n => LanguageScope.l10nOf(context, widget.l10n);
 
   @override
   void dispose() {
@@ -108,7 +109,7 @@ class _AgentApplicationScreenState extends State<AgentApplicationScreen> {
       // own title is the header below.
       appBar: TpAppBar(
         l10n: l10n,
-        myanmar: widget.myanmar,
+        myanmar: l10n.my,
         onLanguageChanged: widget.onLanguageChanged,
       ),
       body: Center(
@@ -232,7 +233,7 @@ class _AgentApplicationScreenState extends State<AgentApplicationScreen> {
     return Scaffold(
       appBar: TpAppBar(
         l10n: l10n,
-        myanmar: widget.myanmar,
+        myanmar: l10n.my,
         onLanguageChanged: widget.onLanguageChanged,
       ),
       body: Center(

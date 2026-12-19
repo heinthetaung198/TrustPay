@@ -3,6 +3,7 @@ import 'package:provider/provider.dart';
 
 import '../data.dart';
 import '../l10n.dart';
+import '../language_scope.dart';
 import '../rates.dart';
 import '../rates_store.dart';
 import '../services/auth_service.dart';
@@ -55,7 +56,7 @@ class _MarketplaceScreenState extends State<MarketplaceScreen> {
   String _currency = 'USD';
   String _direction = 'buy'; // user perspective: buy | sell
 
-  L10n get l10n => widget.l10n;
+  L10n get l10n => LanguageScope.l10nOf(context, widget.l10n);
 
   @override
   Widget build(BuildContext context) {
@@ -111,7 +112,7 @@ class _MarketplaceScreenState extends State<MarketplaceScreen> {
               : AccountMarketScreen(
                   key: ValueKey('accountSection_$section'),
                   l10n: l10n,
-                  myanmar: widget.myanmar,
+                  myanmar: l10n.my,
                   onLanguageChanged: widget.onLanguageChanged,
                   onOpenEscrow: widget.onOpenEscrow,
                   initialCategory: section,
@@ -301,7 +302,7 @@ class _MarketplaceScreenState extends State<MarketplaceScreen> {
           MaterialPageRoute(
             builder: (_) => AgentApplyIntroScreen(
                 l10n: l10n,
-                myanmar: widget.myanmar,
+                myanmar: l10n.my,
                 onLanguageChanged: widget.onLanguageChanged),
           ),
         ),
@@ -581,7 +582,7 @@ class _OrderSheetState extends State<_OrderSheet> {
   late final TextEditingController _amountController;
   late final TextEditingController _payController;
 
-  L10n get l10n => widget.l10n;
+  L10n get l10n => LanguageScope.l10nOf(context, widget.l10n);
   Listing get _listing => widget.listing;
   bool get _isBuy => widget.direction == 'buy';
 
