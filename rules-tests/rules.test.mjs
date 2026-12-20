@@ -176,10 +176,23 @@ describe('C2 money order create', () => {
     await assertFails(setDoc(doc(d, 'orders', 'x7'), buyOrder({ id: 'x7', currency: 'THB' })));
   });
   it('amount outside min/max rejected', async () => {
-    const pay = 5430000; const exchange = Math.round(pay / 1.01);
+    // Seeded usd1: minAmount 10, maxAmount 1000, sellPrice 5430.
+    // Above max: pay 54,300,000 -> exchange 53,762,376 ->
+    // amount 9,900.99 USD, well over maxAmount 1000 (the earlier
+    // pay 5,430,000 gave amount 990.1, INSIDE the range, so the
+    // order correctly succeeded and the test was wrong).
+    const pay = 54300000; const exchange = Math.round(pay / 1.01);
     await assertFails(setDoc(doc(db(BUYER), 'orders', 'big'), buyOrder({
       id: 'big', amount: exchange / 5430, payMmk: pay,
       exchangeMmk: exchange, feeMmk: pay - exchange, totalMmk: pay,
+    })));
+    // Below min: pay 10,000 -> exchange 9,901 -> amount 1.82 USD,
+    // under minAmount 10; fee/total math is otherwise valid.
+    const smallPay = 10000; const smallExchange = Math.round(smallPay / 1.01);
+    await assertFails(setDoc(doc(db(BUYER), 'orders', 'small'), buyOrder({
+      id: 'small', amount: smallExchange / 5430, payMmk: smallPay,
+      exchangeMmk: smallExchange, feeMmk: smallPay - smallExchange,
+      totalMmk: smallPay,
     })));
   });
   it('floating price within ±15% of snapshot ok, beyond rejected', async () => {
