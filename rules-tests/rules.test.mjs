@@ -432,6 +432,7 @@ describe('H4 identity', () => {
     for (const [uid, displayName] of [
       ['new4', 'Аdmin'], ['new5', 'Adm1n'], ['new6', 'Trust-Pay'],
       ['new7', 'Gary'], ['new8', 'someone@example.com'],
+      ['new9', 'АДМИН'], // all-caps Cyrillic: lower() is ASCII-only
     ]) {
       const x = { uid, email: `${uid}@example.com`, name: displayName };
       await assertFails(setDoc(doc(db(x), 'users', uid),

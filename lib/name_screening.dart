@@ -266,7 +266,7 @@ String ownDisplayName({
 /// Exotic lookalike alphabets (circled, small caps,
 /// modifier, mathematical, fullwidth...). Names fold these
 /// before screening; listing text rejects them outright,
-/// mirroring hasExoticLookalikes in firestore.rules.
+/// mirroring the exotic class in firestore.rules screens.
 bool hasExoticLookalikes(String text) => text.runes.any((r) =>
     (r >= 0x249C && r <= 0x24E9) ||
     (r >= 0x1D00 && r <= 0x1D6A5) ||

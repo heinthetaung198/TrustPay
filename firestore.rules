@@ -152,89 +152,77 @@ service cloud.firestore {
     // these in a name/title is rejected outright — no
     // legitimate TrustPay name needs them. The client
     // (lib/name_screening.dart) folds them instead.
-    function hasExoticLookalikes(text) {
-      // RE2-safe \x{...} escapes only: literal astral-plane
-      // characters and the reversed IPA range (U+0250-U+024F)
-      // made the emulator reject this pattern as invalid.
-      // Ranges: circled, small caps, modifier letters,
-      // mathematical alphanumeric, fullwidth, IPA extensions
-      // (incl. small-cap ɪɴʙʀʏɢʜʟ), ꜰꜱ, Armenian օ,
-      // Cherokee, Canadian Aboriginal, Runic, Cyrillic ext-B.
-      return text.matches(
-        '.*[\\x{249C}-\\x{24E9}\\x{1D00}-\\x{1D25}'
-        + '\\x{1D2C}-\\x{1D5A}\\x{1D400}-\\x{1D6A5}'
-        + '\\x{FF21}-\\x{FF3A}\\x{FF41}-\\x{FF5A}'
-        + '\\x{FF10}-\\x{FF19}\\x{250}-\\x{2AF}'
-        + '\\x{A730}\\x{A731}\\x{585}'
-        + '\\x{13A0}-\\x{13F4}\\x{1400}-\\x{167F}'
-        + '\\x{16A0}-\\x{16EA}\\x{A640}-\\x{A66F}].*');
-    }
-
+    // Emulator fix 2026-12-20: each screen below is ONE
+    // matches() call with a single combined pattern. The
+    // previous form (7-11 matches() per screen, patterns
+    // built from dozens of string concatenations, four
+    // screens per account-listing write) blew the Firestore
+    // 1000-expression limit on listing create, denying
+    // legitimate listings. Separators are inlined, the
+    // exotic-lookalike class is one alternation branch, and
+    // confusable classes carry UPPERCASE Cyrillic/Greek/
+    // accented forms too: rules lower() does not fold
+    // non-ASCII, so a capital Cyrillic A in "Admin" slipped
+    // past the old lowercase-only class (users-create test).
+    // Exotic ranges: circled, small caps, modifier letters,
+    // mathematical alphanumeric, fullwidth, IPA extensions
+    // (incl. small-cap IPA letters), Latin ext-D, Armenian
+    // small oh, Cherokee, Canadian Aboriginal, Runic,
+    // Cyrillic ext-B. RE2-safe escapes only (a reversed
+    // literal IPA range made the emulator reject the
+    // pattern). No legitimate TrustPay name/title needs
+    // these alphabets; the client folds them instead.
     function isReservedName(name) {
-      let n = name.lower();
-      let sep = '[^a-z0-9]*';
-      return hasExoticLookalikes(name)
-        || n.matches('.*@.*')
-        || n.matches('.*[aаαàáâä@4]' + sep + '[dдԁ]' + sep
-            + '[mмμ]' + sep + '[iіιí1!|]' + sep + '[nпηñ].*')
-        || n.matches('.*[tтτ7+]' + sep + '[rгρ]' + sep
-            + '[uυùúûü]' + sep + '[sѕσ5$]' + sep + '[tтτ7+]'
-            + sep + '[pрρ]' + sep + '[aаαàáâä@4]' + sep
-            + '[yуýÿ].*')
-        || n.matches('.*[g6]' + sep + '[aаαàáâä@4]' + sep
-            + '[rгρ]' + sep + '[yуýÿ].*')
-        || n.matches('.*(official|support|moderator|system|escrow|staff|helpdesk|customer' + sep + 'service|k' + sep + 'pay|kbz' + sep + 'pay).*')
-        || n.matches('.*(အက်ဒမင်|အက်မင်|တရားဝင်).*');
+      return name.lower().matches(
+        '.*([\\x{249C}-\\x{24E9}\\x{1D00}-\\x{1D25}\\x{1D2C}-\\x{1D5A}\\x{1D400}-\\x{1D6A5}\\x{FF21}-\\x{FF3A}\\x{FF41}-\\x{FF5A}\\x{FF10}-\\x{FF19}\\x{250}-\\x{2AF}\\x{A730}\\x{A731}\\x{585}\\x{13A0}-\\x{13F4}\\x{1400}-\\x{167F}\\x{16A0}-\\x{16EA}\\x{A640}-\\x{A66F}]'
+      + '|@'
+      + '|[a\\x{430}\\x{410}\\x{3B1}\\x{391}\\x{E0}-\\x{E4}\\x{C0}-\\x{C4}@4][^a-z0-9]*[d\\x{434}\\x{414}\\x{501}\\x{500}][^a-z0-9]*[m\\x{43C}\\x{41C}\\x{3BC}\\x{39C}][^a-z0-9]*[i\\x{438}\\x{418}\\x{456}\\x{406}\\x{3B9}\\x{399}\\x{ED}\\x{CD}1!'
+      + '|][^a-z0-9]*[n\\x{43F}\\x{41F}\\x{43D}\\x{41D}\\x{3B7}\\x{397}\\x{F1}\\x{D1}]'
+      + '|[t\\x{442}\\x{422}\\x{3C4}\\x{3A4}7+][^a-z0-9]*[r\\x{433}\\x{413}\\x{3C1}\\x{3A1}][^a-z0-9]*[u\\x{3C5}\\x{3A5}\\x{F9}-\\x{FC}\\x{D9}-\\x{DC}][^a-z0-9]*[s\\x{455}\\x{405}\\x{3C3}\\x{3A3}5$][^a-z0-9]*[t\\x{442}\\x{422}\\x{3C4}\\x{3A4}7+][^a-z0-9]*[p\\x{440}\\x{420}\\x{3C1}\\x{3A1}][^a-z0-9]*[a\\x{430}\\x{410}\\x{3B1}\\x{391}\\x{E0}-\\x{E4}\\x{C0}-\\x{C4}@4][^a-z0-9]*[y\\x{443}\\x{423}\\x{FD}\\x{DD}\\x{FF}\\x{178}]'
+      + '|[g6][^a-z0-9]*[a\\x{430}\\x{410}\\x{3B1}\\x{391}\\x{E0}-\\x{E4}\\x{C0}-\\x{C4}@4][^a-z0-9]*[r\\x{433}\\x{413}\\x{3C1}\\x{3A1}][^a-z0-9]*[y\\x{443}\\x{423}\\x{FD}\\x{DD}\\x{FF}\\x{178}]'
+      + '|official|support|moderator|system|escrow|staff|helpdesk|customer[^a-z0-9]*service|[k\\x{43A}\\x{41A}\\x{3BA}\\x{39A}][^a-z0-9]*pay'
+      + '|[k\\x{43A}\\x{41A}\\x{3BA}\\x{39A}][^a-z0-9]*bz[^a-z0-9]*pay|အက်ဒမင်|အက်မင်|တရားဝင်).*');
     }
 
     // Listing description impersonation (re-audit2 Medium):
     // payment-redirection subset only. A monetized account
     // legitimately says "admin role included", but nobody
     // legitimately writes TrustPay / KPay / KBZPay /
-    // "Admin Gary" / escrow-support claims or links in a
-    // description. Title/platform use the full
-    // isReservedName screen (validAccountFields below).
-    // Client mirror: isImpersonatingListingDescription in
+    // "Admin Gary" / escrow-support claims, messenger
+    // links or phone numbers in a description. Title and
+    // platform use the fuller screens (validAccountFields
+    // below). Client mirror:
+    // isImpersonatingListingDescription in
     // lib/name_screening.dart.
     function isImpersonatingListingText(text) {
-      let n = text.lower();
-      let sep = '[^a-z0-9]*';
-      return hasExoticLookalikes(text)
-        || n.matches('.*(http|www[.]).*')
-        || n.matches('.*[tтτ7+]' + sep + '[rгρ]' + sep
-            + '[uυùúûü]' + sep + '[sѕσ5$]' + sep + '[tтτ7+]'
-            + sep + '[pрρ]' + sep + '[aаαàáâä@4]' + sep
-            + '[yуýÿ].*')
-        || n.matches('.*[aаαàáâä@4]' + sep + '[dдԁ]' + sep
-            + '[mмμ]' + sep + '[iіιí1!|]' + sep + '[nпηñ]'
-            + sep + '[g6]' + sep + '[aаαàáâä@4]' + sep
-            + '[rгρ]' + sep + '[yуýÿ].*')
-        || n.matches('.*(k' + sep + 'pay|kbz' + sep + 'pay'
-            + '|wave' + sep + 'pay|aya' + sep + 'pay'
-            + '|telegram|whatsapp|viber|escrow' + sep + 'support'
-            + '|official' + sep + 'support|customer' + sep
-            + 'service).*')
-        || n.matches('.*(t[.]me|telegram[.]me|wa[.]me|m[.]me'
-            + '|bit[.]ly|tinyurl).*')
-        // Phone numbers move payment outside escrow:
-        // Myanmar 09xxxxxxxxx / +95 9..., separators allowed.
-        || text.matches('.*(\\+?95|0)9[0-9 .\\-]{7,12}.*')
-        || text.matches('.*[0-9]{9,}.*');
+      return text.lower().matches(
+        '.*([\\x{249C}-\\x{24E9}\\x{1D00}-\\x{1D25}\\x{1D2C}-\\x{1D5A}\\x{1D400}-\\x{1D6A5}\\x{FF21}-\\x{FF3A}\\x{FF41}-\\x{FF5A}\\x{FF10}-\\x{FF19}\\x{250}-\\x{2AF}\\x{A730}\\x{A731}\\x{585}\\x{13A0}-\\x{13F4}\\x{1400}-\\x{167F}\\x{16A0}-\\x{16EA}\\x{A640}-\\x{A66F}]'
+      + '|[t\\x{442}\\x{422}\\x{3C4}\\x{3A4}7+][^a-z0-9]*[r\\x{433}\\x{413}\\x{3C1}\\x{3A1}][^a-z0-9]*[u\\x{3C5}\\x{3A5}\\x{F9}-\\x{FC}\\x{D9}-\\x{DC}][^a-z0-9]*[s\\x{455}\\x{405}\\x{3C3}\\x{3A3}5$][^a-z0-9]*[t\\x{442}\\x{422}\\x{3C4}\\x{3A4}7+][^a-z0-9]*[p\\x{440}\\x{420}\\x{3C1}\\x{3A1}][^a-z0-9]*[a\\x{430}\\x{410}\\x{3B1}\\x{391}\\x{E0}-\\x{E4}\\x{C0}-\\x{C4}@4][^a-z0-9]*[y\\x{443}\\x{423}\\x{FD}\\x{DD}\\x{FF}\\x{178}]'
+      + '|[a\\x{430}\\x{410}\\x{3B1}\\x{391}\\x{E0}-\\x{E4}\\x{C0}-\\x{C4}@4][^a-z0-9]*[d\\x{434}\\x{414}\\x{501}\\x{500}][^a-z0-9]*[m\\x{43C}\\x{41C}\\x{3BC}\\x{39C}][^a-z0-9]*[i\\x{438}\\x{418}\\x{456}\\x{406}\\x{3B9}\\x{399}\\x{ED}\\x{CD}1!'
+      + '|][^a-z0-9]*[n\\x{43F}\\x{41F}\\x{43D}\\x{41D}\\x{3B7}\\x{397}\\x{F1}\\x{D1}][^a-z0-9]*[g6][^a-z0-9]*[a\\x{430}\\x{410}\\x{3B1}\\x{391}\\x{E0}-\\x{E4}\\x{C0}-\\x{C4}@4][^a-z0-9]*[r\\x{433}\\x{413}\\x{3C1}\\x{3A1}][^a-z0-9]*[y\\x{443}\\x{423}\\x{FD}\\x{DD}\\x{FF}\\x{178}]'
+      + '|[k\\x{43A}\\x{41A}\\x{3BA}\\x{39A}][^a-z0-9]*pay|[k\\x{43A}\\x{41A}\\x{3BA}\\x{39A}][^a-z0-9]*bz[^a-z0-9]*pay|wave[^a-z0-9]*pay|aya[^a-z0-9]*pay|telegram|whatsapp|viber'
+      + '|escrow[^a-z0-9]*support|official[^a-z0-9]*support|customer[^a-z0-9]*service|t[.]me|telegram[.]me|wa[.]me|m[.]me|bit[.]ly|tinyurl|http|www[.]|(\\+?95|0)9[0-9 .\\-]{7,12}'
+      + '|[0-9]{9,}).*');
     }
 
-    // Listing title impersonation: like the description
-    // subset plus bare Gary/official/escrow/support claims.
-    // A bare "admin" stays allowed ("admin role included"
-    // is a legit monetized listing); "Admin Gary" is not.
+    // Listing title impersonation: the description subset
+    // plus bare Gary/official/escrow/support claims and
+    // '@'. A bare "admin" stays allowed ("admin role
+    // included" is a legit monetized listing); "Admin
+    // Gary" is not. One combined pattern — do NOT layer
+    // this on isImpersonatingListingText (that re-ran the
+    // whole description screen plus three more matches).
     function isImpersonatingListingTitle(text) {
-      let n = text.lower();
-      let sep = '[^a-z0-9]*';
-      return isImpersonatingListingText(text)
-        || n.matches('.*@.*')
-        || n.matches('.*[g6]' + sep + '[aаαàáâä@4]' + sep
-            + '[rгρ]' + sep + '[yуýÿ].*')
-        || n.matches('.*(official|support|moderator|escrow'
-            + '|helpdesk|တရားဝင်).*');
+      return text.lower().matches(
+        '.*([\\x{249C}-\\x{24E9}\\x{1D00}-\\x{1D25}\\x{1D2C}-\\x{1D5A}\\x{1D400}-\\x{1D6A5}\\x{FF21}-\\x{FF3A}\\x{FF41}-\\x{FF5A}\\x{FF10}-\\x{FF19}\\x{250}-\\x{2AF}\\x{A730}\\x{A731}\\x{585}\\x{13A0}-\\x{13F4}\\x{1400}-\\x{167F}\\x{16A0}-\\x{16EA}\\x{A640}-\\x{A66F}]'
+      + '|@'
+      + '|[t\\x{442}\\x{422}\\x{3C4}\\x{3A4}7+][^a-z0-9]*[r\\x{433}\\x{413}\\x{3C1}\\x{3A1}][^a-z0-9]*[u\\x{3C5}\\x{3A5}\\x{F9}-\\x{FC}\\x{D9}-\\x{DC}][^a-z0-9]*[s\\x{455}\\x{405}\\x{3C3}\\x{3A3}5$][^a-z0-9]*[t\\x{442}\\x{422}\\x{3C4}\\x{3A4}7+][^a-z0-9]*[p\\x{440}\\x{420}\\x{3C1}\\x{3A1}][^a-z0-9]*[a\\x{430}\\x{410}\\x{3B1}\\x{391}\\x{E0}-\\x{E4}\\x{C0}-\\x{C4}@4][^a-z0-9]*[y\\x{443}\\x{423}\\x{FD}\\x{DD}\\x{FF}\\x{178}]'
+      + '|[a\\x{430}\\x{410}\\x{3B1}\\x{391}\\x{E0}-\\x{E4}\\x{C0}-\\x{C4}@4][^a-z0-9]*[d\\x{434}\\x{414}\\x{501}\\x{500}][^a-z0-9]*[m\\x{43C}\\x{41C}\\x{3BC}\\x{39C}][^a-z0-9]*[i\\x{438}\\x{418}\\x{456}\\x{406}\\x{3B9}\\x{399}\\x{ED}\\x{CD}1!'
+      + '|][^a-z0-9]*[n\\x{43F}\\x{41F}\\x{43D}\\x{41D}\\x{3B7}\\x{397}\\x{F1}\\x{D1}][^a-z0-9]*[g6][^a-z0-9]*[a\\x{430}\\x{410}\\x{3B1}\\x{391}\\x{E0}-\\x{E4}\\x{C0}-\\x{C4}@4][^a-z0-9]*[r\\x{433}\\x{413}\\x{3C1}\\x{3A1}][^a-z0-9]*[y\\x{443}\\x{423}\\x{FD}\\x{DD}\\x{FF}\\x{178}]'
+      + '|[g6][^a-z0-9]*[a\\x{430}\\x{410}\\x{3B1}\\x{391}\\x{E0}-\\x{E4}\\x{C0}-\\x{C4}@4][^a-z0-9]*[r\\x{433}\\x{413}\\x{3C1}\\x{3A1}][^a-z0-9]*[y\\x{443}\\x{423}\\x{FD}\\x{DD}\\x{FF}\\x{178}]'
+      + '|official|support|moderator|escrow|helpdesk|[k\\x{43A}\\x{41A}\\x{3BA}\\x{39A}][^a-z0-9]*pay|[k\\x{43A}\\x{41A}\\x{3BA}\\x{39A}][^a-z0-9]*bz[^a-z0-9]*pay|wave[^a-z0-9]*pay'
+      + '|aya[^a-z0-9]*pay|telegram|whatsapp|viber|escrow[^a-z0-9]*support|official[^a-z0-9]*support|customer[^a-z0-9]*service|t[.]me|telegram[.]me|wa[.]me|m[.]me|bit[.]ly|tinyurl|http'
+      + '|www[.]|(\\+?95|0)9[0-9 .\\-]{7,12}|[0-9]{9,}|တရားဝင်).*');
     }
 
     function isValidDisplayName(name) {
@@ -254,16 +242,20 @@ service cloud.firestore {
     // 'Agent'/'Buyer' chat by trade role). Nobody can sign a
     // listing or a chat message with somebody else's name, let
     // alone "Admin Gary" — that literal is admin-only (chat
-    // below).
+    // below). Equality is checked BEFORE the reserved-name
+    // screen so a foreign name fails cheaply; an own/token
+    // name is still screened (a Google name of "Admin Gary"
+    // must not pass).
     function isOwnName(name) {
-      return isValidDisplayName(name)
+      return name is string
         && (name == myUserData().get('displayName', '')
           || ('name' in request.auth.token
-              && name == request.auth.token.name));
+              && name == request.auth.token.name))
+        && isValidDisplayName(name);
     }
 
     function isOwnNameOrFallback(name, fallback) {
-      return isOwnName(name) || name == fallback;
+      return name == fallback || isOwnName(name);
     }
 
     // |a - b| <= tol, without math.abs (not a rules function).
@@ -333,13 +325,14 @@ service cloud.firestore {
                                  'phone', 'role', 'createdAt',
                                  'updatedAt'])
           && d.email == request.auth.token.email
-          && (!('displayName' in d) || d.displayName == null
-            || isValidDisplayName(d.displayName))
           && (!('photoURL' in d) || d.photoURL == null
             || (d.photoURL is string && d.photoURL.size() <= 500
               && d.photoURL.matches('https://.*')))
           && (!('phone' in d) || d.phone == null
-            || (d.phone is string && d.phone.size() <= 20));
+            || (d.phone is string && d.phone.size() <= 20))
+          // Reserved-name screen last (cheap checks first).
+          && (!('displayName' in d) || d.displayName == null
+            || isValidDisplayName(d.displayName));
       }
       allow read: if isSignedIn()
         && (request.auth.uid == uid || isAdmin());
@@ -402,12 +395,12 @@ service cloud.firestore {
         return d.applicantId == uid
           && d.name is string && d.name.size() > 0
           && d.name.size() <= 80
-          && !isReservedName(d.name)
           && d.contact is string && d.contact.size() > 0
           && d.contact.size() <= 120
           && d.currencies is list
           && d.currencies.size() > 0 && d.currencies.size() <= 5
-          && d.currencies.hasOnly(['USD', 'THB', 'KRW', 'MYR', 'SGD']);
+          && d.currencies.hasOnly(['USD', 'THB', 'KRW', 'MYR', 'SGD'])
+          && !isReservedName(d.name);
       }
       allow read: if isSignedIn()
         && (request.auth.uid == uid || isAdmin());
@@ -492,7 +485,6 @@ service cloud.firestore {
               'pricingMode', 'buyMarginPct', 'sellMarginPct',
               'priceFloor', 'priceCeiling', 'createdAt', 'updatedAt'])
           && (!('id' in d) || d.id == listingId)
-          && isOwnNameOrFallback(d.agentName, 'Agent')
           && isValidCurrency(d.currency)
           && d.sellPrice is number
           && d.sellPrice > 0 && d.sellPrice <= 10000000
@@ -505,7 +497,9 @@ service cloud.firestore {
           && d.maxAmount <= 1000000000
           && d.active is bool
           && isValidPricing(d)
-          && d.updatedAt == request.time;
+          && d.updatedAt == request.time
+          // Own-name + reserved screen last (cheap first).
+          && isOwnNameOrFallback(d.agentName, 'Agent');
       }
       allow read: if resource.data.active == true
         || (isSignedIn() && resource.data.agentId == request.auth.uid)
@@ -806,7 +800,6 @@ service cloud.firestore {
               'platform', 'title', 'description', 'priceMmk',
               'imageUrl', 'status', 'createdAt', 'updatedAt',
               'reservedBy', 'reservedAt', 'reservedOrderId'])
-          && isOwnNameOrFallback(request.resource.data.sellerName, 'Seller')
           && request.resource.data.sellerVerified is bool
           && request.resource.data.category in ['game', 'monetized']
           && request.resource.data.platform is string
@@ -815,18 +808,6 @@ service cloud.firestore {
           && request.resource.data.title is string
           && request.resource.data.title.size() > 0
           && request.resource.data.title.size() <= 120
-          // Re-audit2: listing free text may not impersonate
-          // Admin/TrustPay or redirect payment. Title and
-          // platform get the full reserved-name screen,
-          // description the payment-redirection subset.
-          && (isAdmin()
-            || !isImpersonatingListingTitle(
-                 request.resource.data.title))
-          && (isAdmin()
-            || !isReservedName(request.resource.data.platform))
-          && (isAdmin()
-            || !isImpersonatingListingText(
-                 request.resource.data.description))
           && request.resource.data.description is string
           && request.resource.data.description.size() > 0
           && request.resource.data.description.size() <= 2000
@@ -837,7 +818,21 @@ service cloud.firestore {
           && request.resource.data.imageUrl.size() <= 500
           && (request.resource.data.imageUrl == ''
             || request.resource.data.imageUrl.matches('https://.*'))
-          && request.resource.data.updatedAt == request.time;
+          && request.resource.data.updatedAt == request.time
+          // Screens last, cheap structural checks first
+          // (1000-expression limit, emulator 2026-12-20).
+          // Re-audit2: listing free text may not impersonate
+          // Admin/TrustPay or redirect payment. Title gets
+          // the title screen, platform the reserved-name
+          // screen, description the payment-redirection
+          // subset; one isAdmin() exemption for all three.
+          && isOwnNameOrFallback(request.resource.data.sellerName, 'Seller')
+          && (isAdmin()
+            || (!isImpersonatingListingTitle(
+                  request.resource.data.title)
+              && !isReservedName(request.resource.data.platform)
+              && !isImpersonatingListingText(
+                   request.resource.data.description)));
       }
       // Reserve stamps are function-written only. A client
       // update may leave each stamp exactly as it was or

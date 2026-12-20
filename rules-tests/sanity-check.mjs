@@ -94,7 +94,9 @@ const required = [
   ['reports admin resolve status', "request.resource.data.get('status', 'open')"],
   ['orderFlags admin acknowledgement', "request.resource.data.get('acknowledged', false) is bool"],
   ['order transitions kept', 'function canTransition('],
-  ['re-audit2 exotic lookalikes rejected', 'function hasExoticLookalikes('],
+  ['re-audit2 exotic lookalikes rejected', String.raw`\\x{249C}-\\x{24E9}`],
+  ['uppercase Cyrillic confusable screened', String.raw`\\x{410}`],
+  ['uppercase Cyrillic I confusable screened', String.raw`\\x{418}`],
   // Emulator rejected the literal-char pattern: reversed IPA
   // range U+0250-U+024F. Escapes only, IPA fixed to 250-2AF.
   ['exotic pattern RE2 escapes', String.raw`\\x{250}-\\x{2AF}`],
@@ -103,6 +105,14 @@ const required = [
 ];
 for (const [label, needle] of required) check(label, src.includes(needle));
 check('exotic pattern no reversed IPA range', !src.includes('ɐ-ɏ'));
+// Emulator 2026-12-20: layered screens blew the
+// 1000-expression limit on listing create. Each screen
+// must stay ONE matches() call with a combined pattern.
+const screenMatches = (src.match(/\.matches\(/g) || []).length;
+check(`screening matches() calls bounded (${screenMatches})`,
+  screenMatches <= 8);
+check('title screen not layered on description screen',
+  !/function isImpersonatingListingTitle\(text\) \{[^}]*isImpersonatingListingText/.test(src));
 
 // Things that must never come back.
 const forbidden = [
