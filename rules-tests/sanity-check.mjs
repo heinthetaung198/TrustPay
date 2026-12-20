@@ -95,10 +95,14 @@ const required = [
   ['orderFlags admin acknowledgement', "request.resource.data.get('acknowledged', false) is bool"],
   ['order transitions kept', 'function canTransition('],
   ['re-audit2 exotic lookalikes rejected', 'function hasExoticLookalikes('],
+  // Emulator rejected the literal-char pattern: reversed IPA
+  // range U+0250-U+024F. Escapes only, IPA fixed to 250-2AF.
+  ['exotic pattern RE2 escapes', String.raw`\\x{250}-\\x{2AF}`],
   ['re-audit2 listing title screened', 'function isImpersonatingListingTitle('],
   ['re-audit2 listing description screened', 'function isImpersonatingListingText('],
 ];
 for (const [label, needle] of required) check(label, src.includes(needle));
+check('exotic pattern no reversed IPA range', !src.includes('ɐ-ɏ'));
 
 // Things that must never come back.
 const forbidden = [

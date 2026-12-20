@@ -153,8 +153,21 @@ service cloud.firestore {
     // legitimate TrustPay name needs them. The client
     // (lib/name_screening.dart) folds them instead.
     function hasExoticLookalikes(text) {
+      // RE2-safe \x{...} escapes only: literal astral-plane
+      // characters and the reversed IPA range (U+0250-U+024F)
+      // made the emulator reject this pattern as invalid.
+      // Ranges: circled, small caps, modifier letters,
+      // mathematical alphanumeric, fullwidth, IPA extensions
+      // (incl. small-cap ɪɴʙʀʏɢʜʟ), ꜰꜱ, Armenian օ,
+      // Cherokee, Canadian Aboriginal, Runic, Cyrillic ext-B.
       return text.matches(
-        '.*[⒜-ⓩᴀ-ᴥᴬ-ᵚ𝐀-𝚥Ａ-Ｚａ-ｚ０-９ɪɴʙʀʏɢʜʟꜰꜱօɐ-ɏᎠ-Ᏼ᐀-ᙿᚠ-ᛪꙀ-꙯].*');
+        '.*[\\x{249C}-\\x{24E9}\\x{1D00}-\\x{1D25}'
+        + '\\x{1D2C}-\\x{1D5A}\\x{1D400}-\\x{1D6A5}'
+        + '\\x{FF21}-\\x{FF3A}\\x{FF41}-\\x{FF5A}'
+        + '\\x{FF10}-\\x{FF19}\\x{250}-\\x{2AF}'
+        + '\\x{A730}\\x{A731}\\x{585}'
+        + '\\x{13A0}-\\x{13F4}\\x{1400}-\\x{167F}'
+        + '\\x{16A0}-\\x{16EA}\\x{A640}-\\x{A66F}].*');
     }
 
     function isReservedName(name) {
