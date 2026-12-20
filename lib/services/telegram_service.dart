@@ -84,11 +84,17 @@ class FirestoreTelegramService implements TelegramService {
     final code =
         List.generate(24, (_) => alphabet[rng.nextInt(alphabet.length)])
             .join();
+    // createdAt is a server timestamp (audit H1). expiresAt
+    // cannot be serverTimestamp()+15min from the client, so it
+    // stays client-computed for display/back-compat only: the
+    // rules bound it to (request.time, request.time + 20min)
+    // and the webhook derives the real expiry from the
+    // server-stamped createdAt + 15min, never trusting it.
     final now = DateTime.now();
     await db.collection('telegramLinkCodes').doc(code).set({
       'uid': uid,
       'used': false,
-      'createdAt': Timestamp.fromDate(now),
+      'createdAt': FieldValue.serverTimestamp(),
       'expiresAt': Timestamp.fromDate(now.add(const Duration(minutes: 15))),
     });
     return code;

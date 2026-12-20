@@ -5,6 +5,7 @@ import 'package:provider/provider.dart';
 
 import '../data.dart';
 import '../l10n.dart';
+import '../name_screening.dart';
 import '../language_scope.dart';
 import '../services/account_listings_service.dart';
 import '../services/auth_service.dart';
@@ -241,6 +242,41 @@ class _AccountMarketScreenState extends State<AccountMarketScreen> {
     }
   }
 
+  /// Report a listing (audit M3): reason dialog, then a
+  /// reports/{id} write for Admin Gary's queue. Failure is
+  /// shown with its code — never a fake "sent".
+  Future<void> _report(AccountListing listing) async {
+    final auth = _auth;
+    if (auth == null || !auth.isSignedIn || auth.uid == null) {
+      _snack(l10n('signInToReport'));
+      return;
+    }
+    // The dialog owns its TextEditingController (disposing one
+    // here, while the exit animation still builds, corrupts
+    // the build scope). Null = cancelled; '' = no reason given.
+    final reason = await showDialog<String>(
+      context: context,
+      builder: (_) => _ReportReasonDialog(l10n: l10n),
+    );
+    if (reason == null || !mounted) return;
+    try {
+      final service = _service;
+      if (service == null) {
+        throw StateError('Reports are not available.');
+      }
+      await service.reportListing(
+        listingId: listing.id,
+        reporterId: auth.uid!,
+        reason: reason,
+      );
+      if (mounted) _snack(l10n('reportSent'));
+    } catch (e) {
+      if (!mounted) return;
+      final code = e is FirebaseException ? ' (${e.code})' : '';
+      _snack('${l10n('somethingWentWrong')}$code');
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final service = _service;
@@ -455,11 +491,18 @@ class _AccountMarketScreenState extends State<AccountMarketScreen> {
                 l10n: l10n,
                 listing: listing,
                 isMine: uid != null && uid == listing.sellerId,
-                canDelete: isAdmin ||
-                    (uid != null && uid == listing.sellerId),
+                // Rules: nobody deletes while reserved (the
+                // escrow order owns it); seller deletes only
+                // while active, admin any non-reserved.
+                canDelete: listing.status != 'reserved' &&
+                    (isAdmin ||
+                        (uid != null &&
+                            uid == listing.sellerId &&
+                            listing.isActive)),
                 onBuy: () => _buy(listing),
                 onDelete: () => _delete(listing),
                 onMarkSold: () => _markSold(listing),
+                onReport: () => _report(listing),
               ),
           ],
         );
@@ -480,6 +523,10 @@ class AccountListingCard extends StatelessWidget {
   final VoidCallback onDelete;
   final VoidCallback onMarkSold;
 
+  /// Report this listing (audit M3). Null hides the button
+  /// (sell-form preview); never shown on your own listing.
+  final VoidCallback? onReport;
+
   const AccountListingCard({
     required this.l10n,
     required this.listing,
@@ -488,6 +535,7 @@ class AccountListingCard extends StatelessWidget {
     required this.onBuy,
     required this.onDelete,
     required this.onMarkSold,
+    this.onReport,
     super.key,
   });
 
@@ -651,7 +699,21 @@ class AccountListingCard extends StatelessWidget {
                                     height: kMyLineHeight)),
                           ),
                         ),
-                      if (canDelete)
+                      if (!isMine && onReport != null)
+                        IconButton(
+                          key: ValueKey('accountReport_${listing.id}'),
+                          tooltip: l10n('reportListing'),
+                          onPressed: onReport,
+                          icon: const Icon(Icons.flag_outlined,
+                              size: 19, color: TpColors.muted),
+                          padding: EdgeInsets.zero,
+                          constraints: const BoxConstraints(
+                              minWidth: 34, minHeight: 34),
+                        ),
+                      // Never while reserved, whatever the caller
+                      // passed: the escrow order owns the listing
+                      // until the function flips it.
+                      if (canDelete && listing.status != 'reserved')
                         IconButton(
                           key: ValueKey('accountDelete_${listing.id}'),
                           tooltip: l10n('deleteListing'),
@@ -689,7 +751,14 @@ class AccountListingCard extends StatelessWidget {
         color: TpColors.blue,
       ),
     );
-    if (listing.imageUrl.isEmpty) return placeholder;
+    // Never auto-load a URL that fails the https/host sanity
+    // check (audit M3) — a direct-API listing could otherwise
+    // track every viewer's device.
+    if (!FirestoreAccountListingsService.isValidImageUrl(
+            listing.imageUrl) ||
+        listing.imageUrl.trim().isEmpty) {
+      return placeholder;
+    }
     return ClipRRect(
       borderRadius: BorderRadius.circular(12),
       child: Image.network(
@@ -762,7 +831,7 @@ class _SellAccountScreenState extends State<SellAccountScreen> {
     }
     if (_priceValue == null) return l10n('enterValidPrice');
     final url = _imageUrl.text.trim();
-    if (url.isNotEmpty && !url.startsWith('https://')) {
+    if (!FirestoreAccountListingsService.isValidImageUrl(url)) {
       return l10n('invalidImageUrl');
     }
     return null;
@@ -795,9 +864,12 @@ class _SellAccountScreenState extends State<SellAccountScreen> {
     final listing = AccountListing(
       id: '',
       sellerId: uid,
-      sellerName: auth.currentUser?.displayName ??
-          auth.currentUser?.email ??
-          l10n('seller'),
+      // Own name: displayName ?? email ?? 'Seller' — exactly
+      // what the rules accept; never the localized label.
+      sellerName: ownDisplayName(
+          displayName: auth.currentUser?.displayName,
+          email: auth.currentUser?.email,
+          fallback: 'Seller'),
       // Verified = approved agent or admin at post time; the
       // rules re-check this against the caller's real role.
       sellerVerified:
@@ -1005,6 +1077,61 @@ class _SellAccountScreenState extends State<SellAccountScreen> {
           ),
         ),
       ),
+    );
+  }
+}
+
+/// Report-reason dialog (audit M3). Pops with the reason text
+/// (possibly empty) on confirm, null on cancel.
+class _ReportReasonDialog extends StatefulWidget {
+  final L10n l10n;
+  const _ReportReasonDialog({required this.l10n});
+
+  @override
+  State<_ReportReasonDialog> createState() => _ReportReasonDialogState();
+}
+
+class _ReportReasonDialogState extends State<_ReportReasonDialog> {
+  final _controller = TextEditingController();
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = widget.l10n;
+    return AlertDialog(
+      title: Text(l10n('reportListing'),
+          style: const TextStyle(height: kMyLineHeight)),
+      content: TextField(
+        key: const ValueKey('reportReasonField'),
+        controller: _controller,
+        maxLines: 3,
+        maxLength: 500,
+        decoration: InputDecoration(
+          hintText: l10n('reportReasonHint'),
+          hintStyle: const TextStyle(fontSize: 12.5),
+          border: const OutlineInputBorder(),
+        ),
+        style: const TextStyle(fontSize: 13, height: kMyLineHeight),
+      ),
+      actions: [
+        TextButton(
+          key: const ValueKey('reportCancel'),
+          onPressed: () => Navigator.of(context).pop(),
+          child: Text(l10n('cancel')),
+        ),
+        FilledButton(
+          key: const ValueKey('reportConfirm'),
+          style: FilledButton.styleFrom(backgroundColor: TpColors.red),
+          onPressed: () => Navigator.of(context).pop(_controller.text),
+          child: Text(l10n('reportListing'),
+              style: const TextStyle(height: kMyLineHeight)),
+        ),
+      ],
     );
   }
 }

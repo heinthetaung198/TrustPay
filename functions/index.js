@@ -20,6 +20,18 @@
 // docs stop at-least-once trigger redelivery double-sending.
 // No secrets in code: Admin SDK uses the function's own
 // service account.
+//
+// Security (audit 2026-12-19 area B): admin resolved by email
+// via Firebase Auth only (H5); Telegram code redemption in a
+// transaction + constant-time webhook secret compare (H2);
+// account listing sold/reactivate guarded by seller +
+// reserved state (C2); claim docs carry status + expiresAt
+// and are released on send failure so redelivery can retry
+// (M1 — enable a Firestore TTL policy on
+// notificationEvents.expiresAt in the console; code alone
+// cannot); per-sender hourly notification caps counted over
+// claim docs (H3); new-order economics validated and
+// suspicious orders flagged to admin (C2 defense-in-depth).
 
 "use strict";
 
@@ -49,55 +61,167 @@ setGlobalOptions({
 admin.initializeApp();
 const db = admin.firestore();
 
-const ADMIN_EMAIL = "arn0ld190487@gmail.com";
+// H5: admin = the ADMIN_EMAILS allowlist, resolved through
+// Firebase Auth (authoritative email -> uid). The users
+// collection is NOT consulted: a wrong/forged role:'admin'
+// (or email) field there must not receive admin alerts.
 let adminUidsCache = null;
-let adminUidsCachedAt = 0;
+let adminUidsCacheExpiresAt = 0;
 
 async function adminUids() {
   const now = Date.now();
-  if (adminUidsCache && now - adminUidsCachedAt < 10 * 60 * 1000) {
+  if (adminUidsCache && now < adminUidsCacheExpiresAt) {
     return adminUidsCache;
   }
-  const uids = new Set();
-  try {
-    const byRole = await db
-      .collection("users")
-      .where("role", "==", "admin")
-      .limit(10)
-      .get();
-    byRole.forEach((doc) => uids.add(doc.id));
-    if (uids.size === 0) {
-      const byEmail = await db
-        .collection("users")
-        .where("email", "==", ADMIN_EMAIL)
-        .limit(1)
-        .get();
-      byEmail.forEach((doc) => uids.add(doc.id));
+  const uids = [];
+  for (const email of logic.ADMIN_EMAILS) {
+    try {
+      const user = await admin.auth().getUserByEmail(email);
+      if (user && user.uid) uids.push(user.uid);
+    } catch (err) {
+      logger.warn("admin lookup failed", {code: err && err.code});
     }
-  } catch (err) {
-    logger.warn("admin lookup failed", {code: err && err.code});
   }
-  adminUidsCache = [...uids];
-  adminUidsCachedAt = now;
+  adminUidsCache = logic.uniqUids(uids);
+  // Cache success 10 min; an empty result (transient Auth
+  // failure) only 60s so admin alerts recover quickly.
+  adminUidsCacheExpiresAt =
+    now + (adminUidsCache.length > 0 ? 10 * 60 * 1000 : 60 * 1000);
   return adminUidsCache;
 }
 
-/// At-least-once delivery guard: first writer wins, redelivered
-/// events for the same trigger invocation send nothing twice.
-async function claimEvent(eventId) {
+/// At-least-once delivery guard (M1): first writer wins,
+/// redelivered events send nothing twice. The claim carries
+/// status/claimedAtMs/expiresAt (TTL) plus sender/type/hour
+/// metadata the rate limiter counts. Returns the claim ref,
+/// `true` when there is no event id / the guard itself failed
+/// (send anyway, as before), or `false` for a duplicate.
+/// Callers MUST completeClaim() after a successful/suppressed
+/// send and releaseClaim() + rethrow on send failure, so a
+/// failed alert is retried on redelivery instead of lost.
+async function claimEvent(eventId, meta) {
   if (!eventId) return true;
   const ref = db.collection("notificationEvents").doc(String(eventId));
+  const nowMs = Date.now();
+  const m = meta || {};
   try {
     await ref.create({
+      status: "processing",
+      type: typeof m.type === "string" ? m.type : "",
+      senderId: typeof m.senderId === "string" ? m.senderId : "",
+      orderId: typeof m.orderId === "string" ? m.orderId : "",
+      hourBucket: logic.hourBucketFor(nowMs),
+      claimedAtMs: nowMs,
       createdAt: admin.firestore.FieldValue.serverTimestamp(),
+      expiresAt: admin.firestore.Timestamp.fromMillis(
+        nowMs + logic.CLAIM_TTL_MS
+      ),
     });
-    return true;
+    return ref;
   } catch (err) {
-    if (err && err.code === 6) return false; // ALREADY_EXISTS
+    if (err && err.code === 6) {
+      // ALREADY_EXISTS: duplicate, unless the earlier attempt
+      // died mid-send and its claim is stale (takeover).
+      try {
+        const tookOver = await db.runTransaction(async (tx) => {
+          const snap = await tx.get(ref);
+          if (!snap.exists) return false;
+          if (logic.claimDecision(snap.data(), Date.now()) !==
+              "takeover") {
+            return false;
+          }
+          tx.update(ref, {
+            status: "processing",
+            claimedAtMs: Date.now(),
+            attempts: admin.firestore.FieldValue.increment(1),
+          });
+          return true;
+        });
+        return tookOver ? ref : false;
+      } catch (txErr) {
+        logger.warn("event guard takeover failed", {
+          code: txErr && txErr.code,
+        });
+        return false;
+      }
+    }
     logger.warn("event guard failed, sending anyway", {
       code: err && err.code,
     });
     return true;
+  }
+}
+
+/// Mark a claim finished ('completed', 'rate_limited',
+/// 'suppressed_cooldown', ...). Failure to mark is logged
+/// only — the alert already went out, and the stale-claim
+/// takeover bounds the damage.
+async function completeClaim(claim, status) {
+  if (!claim || claim === true) return;
+  try {
+    await claim.update({
+      status: status || "completed",
+      completedAt: admin.firestore.FieldValue.serverTimestamp(),
+    });
+  } catch (err) {
+    logger.warn("event guard complete failed", {code: err && err.code});
+  }
+}
+
+/// Delete a claim after a send failure so trigger redelivery
+/// retries the alert (M1). Note a partially delivered alert
+/// (e.g. Telegram sent, FCM threw) may repeat on retry —
+/// at-least-once, same as the triggers themselves.
+async function releaseClaim(claim) {
+  if (!claim || claim === true) return;
+  try {
+    await claim.delete();
+  } catch (err) {
+    logger.warn("event guard release failed", {code: err && err.code});
+  }
+}
+
+/// Run `fn` under a claim: returns false for a duplicate
+/// event; on success completes the claim with fn's returned
+/// status (default 'completed'); on throw releases the claim
+/// and rethrows so the platform redelivers.
+async function withClaim(eventId, meta, fn) {
+  const claim = await claimEvent(eventId, meta);
+  if (claim === false) return false;
+  try {
+    const status = await fn();
+    await completeClaim(claim, status);
+    return true;
+  } catch (err) {
+    await releaseClaim(claim);
+    throw err;
+  }
+}
+
+/// H3: has this sender exceeded the hourly notification cap
+/// for this type? Counts this hour's claim docs (including
+/// the current event's, created before this check). Equality
+/// filters only, ids only via select(), capped read at
+/// cap+1. Fails open: a counting error must not silence
+/// legitimate order alerts.
+async function overRateLimit(type, senderId) {
+  const cap = logic.NOTIFY_RATE_LIMITS[type];
+  if (!cap || typeof senderId !== "string" || !senderId) return false;
+  try {
+    const snap = await db
+      .collection("notificationEvents")
+      .where("senderId", "==", senderId)
+      .where("type", "==", type)
+      .where("hourBucket", "==", logic.hourBucketFor(Date.now()))
+      .select()
+      .limit(cap + 1)
+      .get();
+    return logic.isOverRateLimit(type, snap.size);
+  } catch (err) {
+    logger.warn("rate limit check failed, sending anyway", {
+      code: err && err.code,
+    });
+    return false;
   }
 }
 
@@ -276,16 +400,128 @@ async function notify(recipientUids, type, orderId, order, extra) {
   );
 }
 
+/// C2 defense-in-depth: fetch the listing (+ agent user doc
+/// for money orders) and validate economics/linkage. A fetch
+/// ERROR leaves that side unchecked (undefined) rather than
+/// flagging a possibly-legit order; a missing doc flags.
+async function validateNewOrder(order) {
+  const context = {};
+  const listingId =
+    typeof order.listingId === "string" ? order.listingId : "";
+  if (listingId) {
+    try {
+      const snap = await db
+        .collection(
+          order.type === "account" ? "accountListings" : "listings"
+        )
+        .doc(listingId)
+        .get();
+      context.listing = snap.exists ? snap.data() : null;
+    } catch (err) {
+      logger.warn("order validation listing read failed", {
+        code: err && err.code,
+      });
+    }
+  }
+  if (order.type !== "account" &&
+      typeof order.agentId === "string" && order.agentId) {
+    try {
+      const snap = await db.collection("users").doc(order.agentId).get();
+      context.agentUser = snap.exists ? snap.data() : null;
+    } catch (err) {
+      logger.warn("order validation agent read failed", {
+        code: err && err.code,
+      });
+    }
+  }
+  return logic.validateOrderEconomics(order, context);
+}
+
+/// Persist a suspicious-order flag for admin review. Never
+/// blocks the notification; failure is logged only.
+async function flagOrder(orderId, order, issues) {
+  try {
+    await db.collection("orderFlags").doc(String(orderId)).set(
+      {
+        orderId: String(orderId),
+        buyerId: typeof order.buyerId === "string" ? order.buyerId : "",
+        agentId: typeof order.agentId === "string" ? order.agentId : "",
+        listingId:
+          typeof order.listingId === "string" ? order.listingId : "",
+        type: typeof order.type === "string" ? order.type : "",
+        // Accumulate across flags (creation + later sync
+        // block) instead of overwriting the first verdict.
+        issues: admin.firestore.FieldValue.arrayUnion(...issues),
+        exchangeMmk: order.exchangeMmk ?? null,
+        feeMmk: order.feeMmk ?? null,
+        totalMmk: order.totalMmk ?? null,
+        lastFlaggedAt: admin.firestore.FieldValue.serverTimestamp(),
+        expiresAt: admin.firestore.Timestamp.fromMillis(
+          Date.now() + 180 * 24 * 60 * 60 * 1000
+        ),
+      },
+      {merge: true}
+    );
+  } catch (err) {
+    logger.warn("order flag write failed", {code: err && err.code});
+  }
+}
+
 exports.notifyNewOrder = onDocumentCreated(
   {document: "orders/{orderId}", secrets: [telegramBotToken]},
   async (event) => {
     const order = event.data && event.data.data();
     if (!order) return;
-    if (!(await claimEvent(event.id))) return;
-    const recipients = logic.newOrderRecipients(order, await adminUids());
-    await notify(recipients, "new_order", event.params.orderId, order, {
-      eventId: event.id,
-    });
+    const orderId = event.params.orderId;
+    await withClaim(
+      event.id,
+      {type: "new_order", senderId: order.buyerId, orderId},
+      async () => {
+        const verdict = await validateNewOrder(order);
+        if (!verdict.ok) {
+          logger.warn("suspicious new order", {
+            orderId,
+            issues: verdict.issues,
+          });
+          await flagOrder(orderId, order, verdict.issues);
+        }
+        if (await overRateLimit("new_order", order.buyerId)) {
+          logger.warn("new-order notifications rate limited", {orderId});
+          return "rate_limited";
+        }
+        const admins = await adminUids();
+        const recipients = logic.newOrderRecipients(order, admins);
+        if (verdict.ok) {
+          await notify(recipients, "new_order", orderId, order, {
+            eventId: event.id,
+          });
+        } else {
+          // Warning on the ADMIN copy only; agent/seller copy
+          // stays clean. Verify totals before money moves.
+          const warning =
+            `⚠️ Suspicious order (${verdict.issues.join(", ")}) — ` +
+            "verify totals before paying out.";
+          const adminRecipients = recipients.filter((uid) =>
+            admins.includes(uid)
+          );
+          const otherRecipients = recipients.filter(
+            (uid) => !admins.includes(uid)
+          );
+          if (otherRecipients.length > 0) {
+            await notify(otherRecipients, "new_order", orderId, order, {
+              eventId: event.id,
+            });
+          }
+          if (adminRecipients.length > 0) {
+            await notify(adminRecipients, "new_order", orderId, order, {
+              eventId: event.id,
+              warning,
+            });
+          }
+        }
+        return "completed";
+      }
+    );
   }
 );
 
@@ -297,23 +533,91 @@ exports.notifyNewMessage = onDocumentCreated(
   async (event) => {
     const msg = event.data && event.data.data();
     if (!msg || msg.isSystem === true) return;
-    if (!(await claimEvent(event.id))) return;
     const orderId = event.params.orderId;
-    const orderSnap = await db.collection("orders").doc(orderId).get();
-    if (!orderSnap.exists) return;
-    const order = orderSnap.data();
-    const recipients = logic.messageRecipients(
-      order,
-      await adminUids(),
-      msg.senderId
+    await withClaim(
+      event.id,
+      {type: "new_message", senderId: msg.senderId, orderId},
+      async () => {
+        const orderSnap = await db.collection("orders").doc(orderId).get();
+        if (!orderSnap.exists) return "completed";
+        if (await overRateLimit("new_message", msg.senderId)) {
+          logger.warn("message notifications rate limited", {orderId});
+          return "rate_limited";
+        }
+        const order = orderSnap.data();
+        const recipients = logic.messageRecipients(
+          order,
+          await adminUids(),
+          msg.senderId
+        );
+        await notify(recipients, "new_message", orderId, order, {
+          senderName: msg.senderName,
+          text: msg.text,
+          eventId: event.params.messageId,
+        });
+        return "completed";
+      }
     );
-    await notify(recipients, "new_message", orderId, order, {
-      senderName: msg.senderName,
-      text: msg.text,
-      eventId: event.params.messageId,
-    });
   }
 );
+
+/// C2 guard: account order completed -> listing sold;
+/// cancelled/refunded -> listing back to active. In a
+/// transaction, and ONLY when logic.canSyncAccountListing
+/// passes (listing still reserved, sellerId == order.agentId,
+/// reservedBy/reservedOrderId match when present) — a crafted
+/// order naming someone else's reserved listing flips
+/// nothing and is flagged. Never resurrects a sold listing.
+async function syncAccountListing(orderId, order) {
+  const toStatus =
+    order.status === "completed"
+      ? "sold"
+      : order.status === "cancelled" || order.status === "refunded"
+        ? "active"
+        : null;
+  if (
+    !toStatus ||
+    order.type !== "account" ||
+    typeof order.listingId !== "string" ||
+    !order.listingId
+  ) {
+    return;
+  }
+  const listingRef = db.collection("accountListings").doc(order.listingId);
+  try {
+    const outcome = await db.runTransaction(async (tx) => {
+      const snap = await tx.get(listingRef);
+      if (!snap.exists) return "missing";
+      const listing = snap.data();
+      if (!logic.canSyncAccountListing({id: orderId, ...order}, listing)) {
+        // Already in the target state (a redelivered event, or
+        // a pre-hardening client batch sync) is benign;
+        // anything else is a blocked flip.
+        return listing.status === toStatus &&
+            listing.sellerId === order.agentId
+          ? "already"
+          : "blocked";
+      }
+      tx.update(listingRef, {
+        status: toStatus,
+        updatedAt: admin.firestore.FieldValue.serverTimestamp(),
+        // Reservation is over (sold or back to active): clear
+        // the stamps so a stale reserver cannot linger on a
+        // re-listed account or authorise a later flip.
+        reservedBy: admin.firestore.FieldValue.delete(),
+        reservedAt: admin.firestore.FieldValue.delete(),
+        reservedOrderId: admin.firestore.FieldValue.delete(),
+      });
+      return "synced";
+    });
+    if (outcome === "blocked" || outcome === "missing") {
+      logger.warn("account listing sync blocked", {orderId, outcome});
+      await flagOrder(orderId, order, [`listing_sync_${outcome}`]);
+    }
+  } catch (err) {
+    logger.warn("account listing sync failed", {code: err && err.code});
+  }
+}
 
 exports.notifyOrderStatus = onDocumentUpdated(
   {document: "orders/{orderId}", secrets: [telegramBotToken]},
@@ -321,77 +625,28 @@ exports.notifyOrderStatus = onDocumentUpdated(
     const before = event.data && event.data.before.data();
     const after = event.data && event.data.after.data();
     if (!before || !after || before.status === after.status) return;
-    if (!(await claimEvent(event.id))) return;
-    // Account order cancelled/refunded (incl. total-30-min
-    // expiry by whoever saw it first, who may not be able to
-    // write the seller's listing): put
-    // the listing back to active server-side. Only from
-    // 'reserved' — never resurrect a sold listing.
-    if (
-      (after.status === "cancelled" || after.status === "refunded") &&
-      after.type === "account" &&
-      typeof after.listingId === "string" &&
-      after.listingId
-    ) {
-      try {
-        const listingRef = db
-          .collection("accountListings")
-          .doc(after.listingId);
-        const listingSnap = await listingRef.get();
-        if (listingSnap.exists &&
-            listingSnap.get("status") === "reserved") {
-          await listingRef.update({
-            status: "active",
-            updatedAt: admin.firestore.FieldValue.serverTimestamp(),
-          });
-        }
-      } catch (err) {
-        logger.warn("account listing re-activate failed", {
-          code: err && err.code,
+    const orderId = event.params.orderId;
+    await withClaim(
+      event.id,
+      {type: "status", senderId: "", orderId},
+      async () => {
+        await syncAccountListing(orderId, after);
+        const recipients = logic.statusRecipients(
+          after,
+          await adminUids(),
+          before.status,
+          after.status,
+          after.cancelReason
+        );
+        await notify(recipients, "status", orderId, after, {
+          to: after.status,
+          from: before.status,
+          cancelReason: after.cancelReason,
+          eventId: event.id,
         });
+        return "completed";
       }
-    }
-    // Account order completed (buyer tapped Received, or
-    // admin Close): mark the listing sold server-side — the
-    // buyer cannot write the seller's listing under rules.
-    // Only from 'reserved'.
-    if (
-      after.status === "completed" &&
-      after.type === "account" &&
-      typeof after.listingId === "string" &&
-      after.listingId
-    ) {
-      try {
-        const listingRef = db
-          .collection("accountListings")
-          .doc(after.listingId);
-        const listingSnap = await listingRef.get();
-        if (listingSnap.exists &&
-            listingSnap.get("status") === "reserved") {
-          await listingRef.update({
-            status: "sold",
-            updatedAt: admin.firestore.FieldValue.serverTimestamp(),
-          });
-        }
-      } catch (err) {
-        logger.warn("account listing sold sync failed", {
-          code: err && err.code,
-        });
-      }
-    }
-    const recipients = logic.statusRecipients(
-      after,
-      await adminUids(),
-      before.status,
-      after.status,
-      after.cancelReason
     );
-    await notify(recipients, "status", event.params.orderId, after, {
-      to: after.status,
-      from: before.status,
-      cancelReason: after.cancelReason,
-      eventId: event.id,
-    });
   }
 );
 
@@ -405,48 +660,62 @@ exports.notifyPing = onDocumentCreated(
   async (event) => {
     const ping = event.data && event.data.data();
     if (!ping || !ping.orderId || !ping.senderId) return;
-    if (!(await claimEvent(event.id))) return;
-    const orderSnap = await db.collection("orders").doc(ping.orderId).get();
-    if (!orderSnap.exists) return;
-    const order = orderSnap.data();
-    const recipients = logic.pingRecipients(
-      order,
-      await adminUids(),
-      ping.senderId
-    );
-    if (recipients.length === 0) return;
-    // Cooldown: earlier pings from same sender on same order.
-    const nowMs = ping.createdAt && ping.createdAt.toMillis
-      ? ping.createdAt.toMillis()
-      : Date.now();
-    try {
-      const earlier = await db
-        .collection("pings")
-        .where("orderId", "==", ping.orderId)
-        .get();
-      const previousMs = [];
-      earlier.forEach((doc) => {
-        if (doc.id === event.params.pingId) return;
-        const d = doc.data();
-        if (d.senderId !== ping.senderId) return;
-        if (d.createdAt && d.createdAt.toMillis) {
-          previousMs.push(d.createdAt.toMillis());
+    await withClaim(
+      event.id,
+      {type: "ping", senderId: ping.senderId, orderId: ping.orderId},
+      async () => {
+        const orderSnap = await db
+          .collection("orders")
+          .doc(ping.orderId)
+          .get();
+        if (!orderSnap.exists) return "completed";
+        const order = orderSnap.data();
+        const recipients = logic.pingRecipients(
+          order,
+          await adminUids(),
+          ping.senderId
+        );
+        if (recipients.length === 0) return "completed";
+        // Cooldown (H3/M1): earlier ping claims from the same
+        // sender on the same order, server-timed (claimedAtMs)
+        // instead of the client-written ping.createdAt, which
+        // a direct-API user could forge to bypass the cooldown
+        // (audit H1). Equality filters + limit(50): bounded
+        // read, no composite index, no unbounded pings scan.
+        // Suppressed pings keep their claim, so the window
+        // runs from the last attempt, as before.
+        try {
+          const earlier = await db
+            .collection("notificationEvents")
+            .where("senderId", "==", ping.senderId)
+            .where("type", "==", "ping")
+            .where("orderId", "==", ping.orderId)
+            .select("claimedAtMs")
+            .limit(50)
+            .get();
+          const previousMs = [];
+          earlier.forEach((doc) => {
+            if (doc.id === String(event.id)) return;
+            const ms = doc.get("claimedAtMs");
+            if (Number.isFinite(ms)) previousMs.push(ms);
+          });
+          if (logic.pingOnCooldown(previousMs, Date.now())) {
+            logger.info("ping suppressed by cooldown", {
+              orderId: ping.orderId,
+            });
+            return "suppressed_cooldown";
+          }
+        } catch (err) {
+          logger.warn("ping cooldown check failed, sending anyway", {
+            code: err && err.code,
+          });
         }
-      });
-      if (logic.pingOnCooldown(previousMs, nowMs)) {
-        logger.info("ping suppressed by cooldown", {
-          orderId: ping.orderId,
+        await notify(recipients, "ping", ping.orderId, order, {
+          eventId: event.params.pingId,
         });
-        return;
+        return "completed";
       }
-    } catch (err) {
-      logger.warn("ping cooldown check failed, sending anyway", {
-        code: err && err.code,
-      });
-    }
-    await notify(recipients, "ping", ping.orderId, order, {
-      eventId: event.params.pingId,
-    });
+    );
   }
 );
 
@@ -466,8 +735,10 @@ exports.telegramWebhook = onRequest(
       expected = telegramWebhookSecret.value();
     } catch (_) {}
     if (
-      !expected ||
-      req.get("x-telegram-bot-api-secret-token") !== expected
+      !logic.constantTimeEqual(
+        req.get("x-telegram-bot-api-secret-token"),
+        expected
+      )
     ) {
       res.status(403).send("forbidden");
       return;
@@ -491,12 +762,46 @@ exports.telegramWebhook = onRequest(
       return;
     }
     const codeRef = db.collection("telegramLinkCodes").doc(code);
-    const snap = await codeRef.get();
-    const status = logic.linkCodeStatus(
-      snap.exists ? snap.data() : null,
-      Date.now()
-    );
-    if (status !== "ok") {
+    const username =
+      message.from && typeof message.from.username === "string"
+        ? message.from.username
+        : null;
+    // H2: redeem in ONE transaction — check unused/unexpired,
+    // write the link, mark used. Concurrent replay of the
+    // same code serializes: the loser re-reads used:true and
+    // links nothing (previously get-then-set could link two
+    // chats to one code).
+    let redeemedUid = null;
+    try {
+      redeemedUid = await db.runTransaction(async (tx) => {
+        const snap = await tx.get(codeRef);
+        const status = logic.linkCodeStatus(
+          snap.exists ? snap.data() : null,
+          Date.now()
+        );
+        if (status !== "ok") return null;
+        const uid = snap.get("uid");
+        tx.set(db.collection("telegramLinks").doc(uid), {
+          chatId,
+          username,
+          linkedAt: admin.firestore.FieldValue.serverTimestamp(),
+        });
+        tx.update(codeRef, {
+          used: true,
+          usedAt: admin.firestore.FieldValue.serverTimestamp(),
+        });
+        return uid;
+      });
+    } catch (err) {
+      // Transient failure: 500 so Telegram retries the update
+      // instead of the user losing the link silently.
+      logger.warn("telegram code redemption failed", {
+        code: err && err.code,
+      });
+      res.status(500).send("error");
+      return;
+    }
+    if (!redeemedUid) {
       await reply(
         "ဒီ link က သက်တမ်းကုန်/သုံးပြီးသား ဖြစ်နေပါပြီ။ " +
           "TrustPay Profile ကနေ အသစ် ပြန်ချိတ်ပါ။ / This link " +
@@ -506,21 +811,7 @@ exports.telegramWebhook = onRequest(
       res.status(200).send("ok");
       return;
     }
-    const uid = snap.get("uid");
-    const username =
-      message.from && typeof message.from.username === "string"
-        ? message.from.username
-        : null;
-    await db
-      .collection("telegramLinks")
-      .doc(uid)
-      .set({
-        chatId,
-        username,
-        linkedAt: admin.firestore.FieldValue.serverTimestamp(),
-      });
-    await codeRef.update({used: true});
-    logger.info("telegram linked", {uid});
+    logger.info("telegram linked", {uid: redeemedUid});
     await reply(
       "TrustPay ချိတ်ဆက်ပြီးပါပြီ ✅ အော်ဒါ အကြောင်းကြားချက်တွေ " +
         "ဒီမှာ ရောက်လာပါမယ်။ / TrustPay connected ✅ Order " +

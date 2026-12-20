@@ -52,6 +52,7 @@ class _FakeAccountListings implements AccountListingsService {
   String? deletedId;
   String? statusSet;
   Order? reservedOrder;
+  (String, String, String)? reported;
 
   @override
   Stream<List<AccountListing>> watchActive(String category) => Stream.value(
@@ -79,6 +80,15 @@ class _FakeAccountListings implements AccountListingsService {
   Future<String> reserveAndCreateOrder(Order order) async {
     reservedOrder = order;
     return 'account-order-1';
+  }
+
+  @override
+  Future<void> reportListing({
+    required String listingId,
+    required String reporterId,
+    required String reason,
+  }) async {
+    reported = (listingId, reporterId, reason);
   }
 }
 
@@ -407,6 +417,55 @@ void main() {
         findsOneWidget);
     expect(find.byKey(const ValueKey('accountDelete_acc1')),
         findsOneWidget);
+  });
+
+  testWidgets('reserved own listing: no mark-sold, no delete',
+      (tester) async {
+    // While reserved the escrow order owns the listing (rules
+    // lock the seller out; notifyOrderStatus flips it).
+    await _pump(
+        tester,
+        _wrap(AccountListingCard(
+          l10n: const L10n(false),
+          listing: _listing(sellerId: 'buyer-1', status: 'reserved'),
+          isMine: true,
+          canDelete: true,
+          onBuy: () {},
+          onDelete: () {},
+          onMarkSold: () {},
+        )));
+    expect(find.byKey(const ValueKey('accountMarkSold_acc1')),
+        findsNothing);
+    expect(find.byKey(const ValueKey('accountDelete_acc1')),
+        findsNothing);
+    expect(find.byKey(const ValueKey('accountBuy_acc1')), findsNothing);
+  });
+
+  testWidgets('report listing: flag, reason dialog, write (M3)',
+      (tester) async {
+    final listings = _FakeAccountListings()..active = [_listing()];
+    await _pump(tester,
+        _wrap(_market(const L10n(false)), listings: listings));
+    expect(find.byKey(const ValueKey('accountReport_acc1')),
+        findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('accountReport_acc1')));
+    await tester.pumpAndSettle();
+    await tester.enterText(
+        find.byKey(const ValueKey('reportReasonField')), 'Scam price');
+    await tester.tap(find.byKey(const ValueKey('reportConfirm')));
+    await tester.pumpAndSettle();
+    expect(listings.reported, ('acc1', 'buyer-1', 'Scam price'));
+    expect(find.textContaining('Report sent'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('own listing: no report button', (tester) async {
+    final listings = _FakeAccountListings()
+      ..active = [_listing(sellerId: 'buyer-1')];
+    await _pump(tester,
+        _wrap(_market(const L10n(false)), listings: listings));
+    expect(find.byKey(const ValueKey('accountReport_acc1')),
+        findsNothing);
   });
 
   testWidgets('signed out: sell gate message', (tester) async {

@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
 import '../l10n.dart';
+import '../name_screening.dart';
 import '../language_scope.dart';
 import '../rates.dart';
 import '../services/applications_service.dart';
@@ -58,7 +59,12 @@ class _AgentApplicationScreenState extends State<AgentApplicationScreen> {
     String? nameError;
     String? contactError;
     String? currenciesError;
-    if (name.isEmpty) nameError = l10n('enterYourName');
+    if (name.isEmpty) {
+      nameError = l10n('enterYourName');
+    } else if (isReservedDisplayName(name)) {
+      // H4: no Admin/TrustPay impersonation in agent names.
+      nameError = l10n('nameNotAllowed');
+    }
     if (contact.isEmpty) contactError = l10n('enterContact');
     if (_selected.isEmpty) {
       currenciesError = l10n('selectAtLeastOneCurrency');

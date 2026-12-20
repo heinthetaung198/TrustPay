@@ -254,8 +254,11 @@ class Listing {
   }
 
   /// Firestore document map (see backend-schema.md §2.3).
-  /// [createdAt] is written as a [Timestamp]; [updatedAt] is a
-  /// server timestamp so edits are always stamped by the server.
+  /// [createdAt]/[updatedAt] are ALWAYS server timestamps
+  /// (audit H1): the local [createdAt] is display/sort state
+  /// only and is never written, so a client clock can neither
+  /// backdate nor future-date a listing. Rules enforce
+  /// createdAt == request.time.
   Map<String, dynamic> toMap() => {
         'id': id,
         'agentId': agentId,
@@ -271,7 +274,7 @@ class Listing {
         'sellMarginPct': sellMarginPct,
         'priceFloor': priceFloor,
         'priceCeiling': priceCeiling,
-        'createdAt': Timestamp.fromDate(createdAt),
+        'createdAt': FieldValue.serverTimestamp(),
         'updatedAt': FieldValue.serverTimestamp(),
       };
 
@@ -487,8 +490,9 @@ class Order {
 
   /// Firestore document map (see backend-schema.md §2.4). Money
   /// fields are the snapshot computed from the agent's stored
-  /// prices at order time. [createdAt] is a server timestamp
-  /// unless this order already carries one.
+  /// prices at order time. [createdAt]/[updatedAt] are ALWAYS
+  /// server timestamps (audit H1) — the expiry window runs from
+  /// server time, never the buyer's clock.
   Map<String, dynamic> toMap() {
     final map = <String, dynamic>{
       'listingId': listing.id,
@@ -502,9 +506,7 @@ class Order {
       'feeMmk': feeMmkValue,
       'totalMmk': totalMmkValue,
       'status': status,
-      'createdAt': createdAt != null
-          ? Timestamp.fromDate(createdAt!)
-          : FieldValue.serverTimestamp(),
+      'createdAt': FieldValue.serverTimestamp(),
       'updatedAt': FieldValue.serverTimestamp(),
     };
     map['type'] = type;
@@ -635,7 +637,8 @@ class AccountListing {
         'priceMmk': priceMmk,
         'imageUrl': imageUrl,
         'status': status,
-        'createdAt': Timestamp.fromDate(createdAt),
+        // Server timestamps only (audit H1) — see Listing.toMap.
+        'createdAt': FieldValue.serverTimestamp(),
         'updatedAt': FieldValue.serverTimestamp(),
       };
 
@@ -735,16 +738,21 @@ class ChatMessage {
       this.isSystem = false});
 
   /// Firestore document map (see backend-schema.md §2.5).
-  /// [createdAt] is a server timestamp unless already set.
+  /// [createdAt] is ALWAYS a server timestamp (audit H1), and
+  /// [isSystem] is forced false (audit C4): a client-written
+  /// message is never a system line, whatever this object says
+  /// locally. App-generated system lines stay local-only in the
+  /// escrow UI (marked isSystem there, with the actor's
+  /// senderId); only a server/function-written line may carry
+  /// isSystem:true in Firestore, and the rules must reject
+  /// isSystem:true from clients.
   Map<String, dynamic> toMap() => {
         'senderId': senderId,
         'senderRole': senderRole,
         'senderName': senderName,
         'text': text,
-        'isSystem': isSystem,
-        'createdAt': createdAt != null
-            ? Timestamp.fromDate(createdAt!)
-            : FieldValue.serverTimestamp(),
+        'isSystem': false,
+        'createdAt': FieldValue.serverTimestamp(),
       };
 
   /// [docId] is the Firestore message id. [fromMe] is always
@@ -805,10 +813,12 @@ class AgentApplication {
       'contact': contact,
       'currencies': currencies,
       'status': status,
-      'createdAt': Timestamp.fromDate(createdAt),
+      // Server timestamps only (audit H1) — see Listing.toMap.
+      'createdAt': FieldValue.serverTimestamp(),
+      'updatedAt': FieldValue.serverTimestamp(),
     };
     if (decidedAt != null) {
-      map['decidedAt'] = Timestamp.fromDate(decidedAt!);
+      map['decidedAt'] = FieldValue.serverTimestamp();
     }
     if (decidedBy != null) map['decidedBy'] = decidedBy;
     if (note != null) map['note'] = note;

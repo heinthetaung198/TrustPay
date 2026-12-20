@@ -204,47 +204,17 @@ class OrdersService {
         }
       }
     }
-    // Account orders: keep the listing in step atomically in
-    // one batch — admin Close -> listing sold; cancel/refund by
-    // admin OR the seller rejecting at pending_agent -> listing
-    // back to active. (Seller may write own listing per rules;
-    // buyer moves never touch it.)
-    Map<String, dynamic>? orderData;
-    if (uid != null) {
-      orderData =
-          (await collection.doc(orderId).get()).data();
-    }
-    final actorIsSeller =
-        uid != null && uid == (orderData?['agentId'] as String? ?? '');
-    final listingSync = orderData != null &&
-            orderData['type'] == 'account' &&
-            (orderData['listingId'] as String? ?? '').isNotEmpty
-        ? switch (status) {
-            'completed' => isAdmin ? 'sold' : null,
-            'cancelled' || 'refunded' =>
-              (isAdmin || actorIsSeller) ? 'active' : null,
-            _ => null,
-          }
-        : null;
-    if (listingSync != null && _db != null) {
-      final batch = _db!.batch();
-      batch.update(collection.doc(orderId), {
-        'status': status,
-        'updatedAt': FieldValue.serverTimestamp(),
-        if (cancelReason != null) 'cancelReason': cancelReason,
-      });
-      batch.update(
-        _db!
-            .collection('accountListings')
-            .doc(orderData!['listingId'] as String),
-        {
-          'status': listingSync,
-          'updatedAt': FieldValue.serverTimestamp(),
-        },
-      );
-      await batch.commit();
-      return;
-    }
+    // Account orders: the listing sync (completed -> sold,
+    // cancelled/refunded -> active, reserve stamps cleared) is
+    // done ONLY by the notifyOrderStatus Cloud Function via the
+    // Admin SDK, guarded by reservedBy == buyer. The client must
+    // NOT batch a listing write here: the rules lock the seller
+    // out while reserved, so a seller-reject batch would fail
+    // atomically and block the reject itself — and a buyer has
+    // no listing write at all. This single status update is the
+    // whole client write for buyer Received, admin Close, seller
+    // reject and expiry cancel alike; the function flips the
+    // listing when it sees the status change.
     await collection.doc(orderId).update({
       'status': status,
       'updatedAt': FieldValue.serverTimestamp(),

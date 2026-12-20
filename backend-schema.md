@@ -459,3 +459,74 @@ Index builds take a few minutes; status shows **Building** then
 - **No migration of old listings**: confirmed by Gary's
   decision — the old store was per-browser, so there is nothing
   shared to carry over. The backend starts empty.
+
+---
+
+## 7. Security hardening (added 2026-12-20, from the 2026-12-19 audit)
+
+Owner checklist with exact steps: `SECURITY.md` (same folder). This
+section records only the backend-schema consequences. Audit:
+`~/workspace/your_files/trustpay-security-audit.md`. Verdict at audit
+time: not ready for unrestricted public launch with real money until
+Critical 1–4 are fixed; soft launch with known merchants only, Gary
+manually verifying every order total.
+
+- **Live rules ≠ repo rules (C1).** Deployed Firestore rules are an
+  older variant plus minimal clauses; §2's rules summaries describe
+  the repo `firestore.rules`, not guaranteed live behaviour. Fix:
+  back up deployed rules, diff, add emulator rules tests
+  (`@firebase/rules-unit-testing`, all roles/transitions), publish
+  the full repo ruleset once, smoke-test buyer/agent/admin. After
+  that, rules change only via repo + tests + full publish — no more
+  minimal console clauses. Plan: `SECURITY.md` §7.
+- **Schema fields the fixes add** (not yet in §2 tables):
+  `notificationEvents/{id}.expiresAt` (created + 30d) and
+  `orderFlags/{id}.expiresAt` (created + 180d, function-written
+  suspicious-order flags, admin-read-only in rules) for Firestore
+  TTL policies; TTL on `telegramLinkCodes.expiresAt`;
+  `reports/{id}` (listing reports, audit M3: reporter creates,
+  admin reads, immutable) and `pings/{id}` carry no expiry field
+  yet — adding one needs rules + client together. TTL must point
+  at `expiresAt`, never `createdAt` (would delete within ~24h).
+  Steps: `SECURITY.md` §6.
+- **Order/chat validation moves into rules** (C2/C3/C4/H1/H4):
+  order-create verifies listing ownership/active/currency, price vs
+  listing or floating bounds, min/max, and 1% fee/total arithmetic;
+  account reserve stamps reservedBy/reservedAt and seller edits lock
+  while reserved; chat `isSystem` is server-only, `senderName`
+  capped, no extra fields; all `createdAt == request.time`; user
+  email bound to the auth token. Until these land, §2/§6's
+  "structural, not arithmetic" warning still applies.
+- **Secrets.** Telegram bot token was exposed in chat 2026-12-16;
+  rotation via BotFather `/revoke` + `TELEGRAM_BOT_TOKEN` secret
+  update + by-name redeploy of the five asia-southeast1 functions +
+  `setWebhook` with `TELEGRAM_WEBHOOK_SECRET` is pending Gary's
+  go-ahead (`SECURITY.md` §1). No secret values in repo, docs, or
+  chat. Admin Google account 2FA/hardware key: `SECURITY.md` §2.
+  Functions should resolve admin recipients by admin email only, not
+  `role == 'admin'` docs (H5).
+- **Web headers.** `vercel.json` (headers-only; dashboard build
+  settings untouched) adds frame denial, nosniff, referrer and
+  permissions policies, COOP `same-origin-allow-popups` (plain
+  `same-origin` would break Google sign-in popup), HSTS, and a CSP
+  in **report-only** mode first — flip to enforcing after Gary's
+  phone test (`SECURITY.md` §8 lists every origin and why).
+- **apiKey / App Check / budget.** Restrict the public web apiKey by
+  HTTP referrer (`trustpay-ashen.vercel.app/*`,
+  `monaddailynews.firebaseapp.com/*`); App Check (reCAPTCHA) in
+  monitor mode first, enforce per-product at ≥99% verified, adding
+  reCAPTCHA origins to the CSP before enforcing; budget is currently
+  alerts-only (฿150/month) — quota caps preferred over programmatic
+  billing disable, which would take the app offline. Steps:
+  `SECURITY.md` §3–§5.
+- **Rates trust.** App fetches unsigned `rates.json` from the public
+  `rates` branch (single scraped source + free cross API). The
+  5%/hour damping clamp is in `.github/scripts/fetch-rates.py`
+  (repo commit `6444bf0`); confirm pushed/live before relying on it.
+  Agent-confirm + floating bounds/auto-pause are the live mitigations
+  (`SECURITY.md` §11).
+- **Privacy/retention undecided** (M8): completed-chat retention,
+  account deletion/export flow, in-app EN/Myanmar privacy notice,
+  account-image tracking. Gary decides; see `SECURITY.md` §9.
+  Dependency pins and the unpinned Flutter-stable Vercel build:
+  `SECURITY.md` §10.

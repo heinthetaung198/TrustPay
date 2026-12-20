@@ -32,6 +32,7 @@ import 'package:cloud_firestore/cloud_firestore.dart'
 import 'package:flutter/foundation.dart';
 
 import '../data.dart';
+import '../name_screening.dart';
 import 'auth_service.dart';
 import 'listings_service.dart';
 
@@ -101,9 +102,21 @@ class ListingsStore extends ChangeNotifier {
   /// file doc comment).
   Future<void> addListing(Listing listing) async {
     final uid = _uid;
-    final withAgent = uid.isEmpty || listing.agentId.isNotEmpty
+    var withAgent = uid.isEmpty || listing.agentId.isNotEmpty
         ? listing
         : listing.copyWith(agentId: uid);
+    // agentName is bound to the agent's OWN name by the rules
+    // (displayName ?? email ?? 'Agent') — override whatever the
+    // form carried (legacy post-listing typed name included)
+    // whenever we know who is signed in.
+    final user = _auth?.currentUser;
+    if (user != null) {
+      withAgent = withAgent.copyWith(
+          agentName: ownDisplayName(
+              displayName: user.displayName,
+              email: user.email,
+              fallback: 'Agent'));
+    }
     _listings.removeWhere((l) => l.id == withAgent.id);
     _listings.insert(0, withAgent);
     _sort();
@@ -124,6 +137,16 @@ class ListingsStore extends ChangeNotifier {
   /// editable fields to Firestore. A rejected write rolls the
   /// local entry back and rethrows (see [addListing]).
   Future<void> updateListing(Listing listing) async {
+    // Same own-name binding as addListing: editing a legacy
+    // listing rewrites agentName to the agent's own name.
+    final user = _auth?.currentUser;
+    if (user != null) {
+      listing = listing.copyWith(
+          agentName: ownDisplayName(
+              displayName: user.displayName,
+              email: user.email,
+              fallback: 'Agent'));
+    }
     final index = _listings.indexWhere((l) => l.id == listing.id);
     final previous = index >= 0 ? _listings[index] : null;
     if (index >= 0) {

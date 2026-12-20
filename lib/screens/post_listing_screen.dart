@@ -3,6 +3,7 @@ import 'package:provider/provider.dart';
 
 import '../data.dart';
 import '../l10n.dart';
+import '../name_screening.dart';
 import '../language_scope.dart';
 import '../listings_store.dart';
 import '../services/listings_service.dart';
@@ -77,7 +78,12 @@ class _PostListingScreenState extends State<PostListingScreen> {
     String? nameError;
     String? amountsError;
 
-    if (name.isEmpty) nameError = l10n('enterName');
+    if (name.isEmpty) {
+      nameError = l10n('enterName');
+    } else if (isReservedDisplayName(name)) {
+      // H4: agentName is public identity — no impersonation.
+      nameError = l10n('nameNotAllowed');
+    }
     if (min == null || max == null) {
       amountsError = l10n('enterNumber');
     } else if (min <= 0 || max <= min) {

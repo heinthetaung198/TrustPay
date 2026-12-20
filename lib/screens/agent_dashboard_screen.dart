@@ -5,6 +5,7 @@ import 'package:provider/provider.dart';
 
 import '../data.dart';
 import '../l10n.dart';
+import '../name_screening.dart';
 import '../language_scope.dart';
 import '../rates.dart';
 import '../rates_store.dart';
@@ -305,8 +306,13 @@ class _AgentDashboardScreenState extends State<AgentDashboardScreen> {
         l10n: l10n,
         existing: existing,
         agentId: uid,
-        agentName:
-            auth.currentUser?.displayName ?? existing?.agentName ?? 'Agent',
+        // Own name only (displayName ?? email ?? 'Agent'): a
+        // legacy typed shop name is NOT carried forward — the
+        // rules bind agentName to the agent's own name.
+        agentName: ownDisplayName(
+            displayName: auth.currentUser?.displayName,
+            email: auth.currentUser?.email,
+            fallback: 'Agent'),
       ),
     );
     if (result == null || !context.mounted) return;

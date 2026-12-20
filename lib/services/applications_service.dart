@@ -30,6 +30,7 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/foundation.dart';
 
 import '../data.dart';
+import '../name_screening.dart';
 import 'auth_service.dart';
 
 class ApplicationsService {
@@ -80,11 +81,25 @@ class ApplicationsService {
     if (name.trim().isEmpty) {
       throw ArgumentError('Name is empty.');
     }
+    // H4: an applicant name must not impersonate Admin/TrustPay
+    // (it becomes the agent's public identity). Rules mirror.
+    if (isReservedDisplayName(name)) {
+      throw ArgumentError('Name is not allowed.');
+    }
     if (contact.trim().isEmpty) {
       throw ArgumentError('Contact is empty.');
     }
+    // Rules caps (H3) mirrored for a fast, readable error.
+    if (contact.trim().length > 120) {
+      throw ArgumentError('Contact is too long.');
+    }
     if (currencies.isEmpty) {
       throw ArgumentError('Pick at least one currency.');
+    }
+    if (currencies.length > 5 ||
+        currencies.any((c) =>
+            !const ['USD', 'THB', 'KRW', 'MYR', 'SGD'].contains(c))) {
+      throw ArgumentError('Unknown currency.');
     }
     await collection.doc(uid).set({
       'applicantId': uid,
@@ -93,6 +108,7 @@ class ApplicationsService {
       'currencies': currencies,
       'status': 'pending',
       'createdAt': FieldValue.serverTimestamp(),
+      'updatedAt': FieldValue.serverTimestamp(),
     });
     // Mark the applicant as pending so the Dashboard shows the
     // "under review" state instead of the form again. The rules
@@ -100,6 +116,7 @@ class ApplicationsService {
     try {
       await _db?.collection('users').doc(uid).update({
         'role': 'agent-pending',
+        'updatedAt': FieldValue.serverTimestamp(),
       });
     } catch (e) {
       debugPrint('submitApplication: role flip failed: $e');
@@ -157,21 +174,34 @@ class ApplicationsService {
       throw StateError('Firestore is not available.');
     }
     final adminUid = _uid ?? '';
+    if (adminUid.isEmpty) {
+      throw StateError('Sign in as admin to decide applications.');
+    }
+    if (note != null && note.length > 500) {
+      throw ArgumentError('Note is too long.');
+    }
     final batch = db.batch();
     final appUpdate = <String, dynamic>{
       'status': approved ? 'approved' : 'rejected',
       'decidedAt': FieldValue.serverTimestamp(),
+      'updatedAt': FieldValue.serverTimestamp(),
       'decidedBy': adminUid,
     };
     if (note != null) appUpdate['note'] = note;
     batch.update(db.collection('agentApplications').doc(uid), appUpdate);
     if (approved) {
-      batch.update(db.collection('users').doc(uid), {'role': 'agent'});
+      batch.update(db.collection('users').doc(uid), {
+        'role': 'agent',
+        'updatedAt': FieldValue.serverTimestamp(),
+      });
     } else {
       // Rejection returns the applicant to plain 'user' so they
       // can re-apply (their next submit flips it to
       // 'agent-pending' again).
-      batch.update(db.collection('users').doc(uid), {'role': 'user'});
+      batch.update(db.collection('users').doc(uid), {
+        'role': 'user',
+        'updatedAt': FieldValue.serverTimestamp(),
+      });
     }
     await batch.commit();
   }

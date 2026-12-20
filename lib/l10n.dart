@@ -265,6 +265,16 @@ const Map<String, (String, String)> _strings = {
   'statusAgentSent': ('Agent sent', 'Agent ပို့ပြီး'),
   'statusCompleted': ('Completed', 'ပြီးစီးပြီး'),
   'statusDisputed': ('Disputed', 'အငြင်းပွားနေ'),
+  // Dispute path (audit M9): any participant can raise it from
+  // an open order; Admin Gary then resolves it.
+  'raiseDispute': ('Raise dispute', 'အငြင်းပွားမှု တင်ရန်'),
+  'disputeConfirmTitle': ('Raise a dispute?', 'အငြင်းပွားမှု တင်မလား?'),
+  'disputeConfirmBody': (
+    'Admin Gary will review this order and decide. The order will not auto-cancel while disputed. Explain the problem in the chat.',
+    'Admin Gary က ဒီအော်ဒါကို စစ်ပြီး ဆုံးဖြတ်ပေးပါမယ်။ အငြင်းပွားနေချိန် အော်ဒါ အလိုအလျောက် ပယ်ဖျက်မည် မဟုတ်ပါ။ ပြဿနာကို chat မှာ ရှင်းပြပေးပါ။'),
+  'disputeRaised': (
+    'Dispute raised. Admin Gary will review this order.',
+    'အငြင်းပွားမှု တင်ပြီးပါပြီ။ Admin Gary က ဒီအော်ဒါကို စစ်ပေးပါမယ်။'),
   'statusCancelled': ('Cancelled', 'ပယ်ဖျက်ပြီး'),
   'statusRefunded': ('Refunded', 'ငွေပြန်အမ်းပြီး'),
   // Chat participants & notification
@@ -539,8 +549,20 @@ const Map<String, (String, String)> _strings = {
   'enterTitle': ('Enter a title', 'ခေါင်းစဉ် ထည့်ပါ'),
   'enterDescription': ('Enter a description', 'အသေးစိတ် ထည့်ပါ'),
   'enterValidPrice': ('Enter a price above 0', '0 ထက် ကြီးသော ဈေး ထည့်ပါ'),
-  'invalidImageUrl': ('Image URL must start with https://',
-      'ပုံ URL က https:// နဲ့ စရမယ်'),
+  'invalidImageUrl': ('Image URL must be a valid https:// link',
+      'ပုံ URL က မှန်ကန်တဲ့ https:// လင့်ခ် ဖြစ်ရမယ်'),
+  // Report listing (audit M3)
+  'reportListing': ('Report listing', 'Listing ကို တိုင်ကြားရန်'),
+  'reportReasonHint': ('Why are you reporting this? (optional)',
+      'ဘာကြောင့် တိုင်ကြားတာလဲ? (မထည့်လည်း ရသည်)'),
+  'reportSent': ('Report sent. Admin Gary will review it.',
+      'တိုင်ကြားချက် ပို့ပြီးပါပြီ။ Admin Gary က စစ်ပေးပါမယ်။'),
+  'signInToReport': ('Sign in to report a listing',
+      'Listing တိုင်ကြားရန် ဝင်ရောက်ပေးပါ'),
+  // Reserved display names (audit H4)
+  'nameNotAllowed': (
+    'This name is not allowed — do not use Admin/TrustPay/Official names.',
+    'ဒီအမည် သုံးလို့ မရပါ — Admin/TrustPay/Official အမည်များ မသုံးပါနှင့်။'),
   'signInToSell': ('Sign in to sell an account',
       'အကောင့် ရောင်းရန် ဝင်ရောက်ပေးပါ'),
   'signInToBuy': ('Sign in to buy', 'ဝယ်ရန် ဝင်ရောက်ပေးပါ'),

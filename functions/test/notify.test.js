@@ -212,6 +212,25 @@ test("telegram link code expiry / used / missing", () => {
     ),
     "ok"
   );
+  // H1: expiry derives from server createdAt + 15m; a forged
+  // far-future expiresAt cannot extend an old code, and a
+  // skewed client expiresAt cannot kill a fresh one.
+  assert.equal(
+    logic.linkCodeStatus(
+      {uid: "u1", used: false, createdAt: now - logic.LINK_CODE_TTL_MS - 1,
+       expiresAt: now + 10 * 365 * 24 * 3600 * 1000},
+      now
+    ),
+    "expired"
+  );
+  assert.equal(
+    logic.linkCodeStatus(
+      {uid: "u1", used: false,
+       createdAt: {toMillis: () => now - 1000}, expiresAt: now - 1},
+      now
+    ),
+    "ok"
+  );
 });
 
 test("telegram targets map linked recipients only", () => {
@@ -352,4 +371,295 @@ test("window expiry cancel notifies everyone with expiry text", () => {
     to: "cancelled",
   });
   assert.match(rejected.title, /Order rejected/);
+});
+
+// ---------- Security fixes (audit 2026-12-19, area B) ----------
+
+test("H5: admin is email-only allowlist", () => {
+  assert.deepEqual([...logic.ADMIN_EMAILS], ["arn0ld190487@gmail.com"]);
+  assert.equal(logic.isAdminEmail("arn0ld190487@gmail.com"), true);
+  assert.equal(logic.isAdminEmail(" ARN0LD190487@gmail.com "), true);
+  assert.equal(logic.isAdminEmail("agent@example.com"), false);
+  assert.equal(logic.isAdminEmail(null), false);
+  assert.equal(logic.isAdminEmail(""), false);
+});
+
+test("H2: constant-time secret compare", () => {
+  assert.equal(logic.constantTimeEqual("s3cret-token", "s3cret-token"), true);
+  assert.equal(logic.constantTimeEqual("s3cret-token", "s3cret-tokem"), false);
+  assert.equal(logic.constantTimeEqual("short", "a-much-longer-secret"), false);
+  assert.equal(logic.constantTimeEqual("", "x"), false);
+  assert.equal(logic.constantTimeEqual(null, "x"), false);
+  assert.equal(logic.constantTimeEqual("x", undefined), false);
+});
+
+test("C2: account listing sync guard (seller + reserved + reserver)", () => {
+  const acctOrder = {
+    id: "ord1",
+    buyerId: "buyer1",
+    agentId: "seller1",
+    type: "account",
+    listingId: "lst1",
+  };
+  const reserved = {sellerId: "seller1", status: "reserved"};
+  assert.equal(logic.canSyncAccountListing(acctOrder, reserved), true);
+  // Someone else's reserved listing: crafted order flips nothing.
+  assert.equal(
+    logic.canSyncAccountListing(acctOrder, {...reserved, sellerId: "victim"}),
+    false
+  );
+  // Not reserved: never resurrect sold / re-sell active.
+  assert.equal(
+    logic.canSyncAccountListing(acctOrder, {...reserved, status: "sold"}),
+    false
+  );
+  assert.equal(
+    logic.canSyncAccountListing(acctOrder, {...reserved, status: "active"}),
+    false
+  );
+  // reservedBy / reservedOrderId checked when present.
+  assert.equal(
+    logic.canSyncAccountListing(acctOrder, {...reserved, reservedBy: "buyer1"}),
+    true
+  );
+  assert.equal(
+    logic.canSyncAccountListing(acctOrder, {...reserved, reservedBy: "other"}),
+    false
+  );
+  assert.equal(
+    logic.canSyncAccountListing(acctOrder, {...reserved, reservedOrderId: "ord1"}),
+    true
+  );
+  assert.equal(
+    logic.canSyncAccountListing(acctOrder, {...reserved, reservedOrderId: "ordX"}),
+    false
+  );
+  assert.equal(logic.canSyncAccountListing(acctOrder, null), false);
+  assert.equal(logic.canSyncAccountListing(null, reserved), false);
+});
+
+test("M1: claim decision — duplicate, stale takeover, legacy", () => {
+  const now = 10_000_000;
+  assert.equal(logic.claimDecision(null, now), "claim");
+  assert.equal(
+    logic.claimDecision({status: "completed", claimedAtMs: now}, now),
+    "duplicate"
+  );
+  assert.equal(
+    logic.claimDecision({status: "rate_limited", claimedAtMs: now}, now),
+    "duplicate"
+  );
+  // Fresh processing claim: another attempt is in flight.
+  assert.equal(
+    logic.claimDecision({status: "processing", claimedAtMs: now - 1000}, now),
+    "duplicate"
+  );
+  // Stale processing claim: sender died, redelivery takes over.
+  assert.equal(
+    logic.claimDecision(
+      {status: "processing", claimedAtMs: now - logic.CLAIM_STALE_MS},
+      now
+    ),
+    "takeover"
+  );
+  // Legacy claim doc without status stays a duplicate.
+  assert.equal(logic.claimDecision({}, now), "duplicate");
+  assert.ok(logic.CLAIM_TTL_MS >= 7 * 24 * 60 * 60 * 1000);
+});
+
+test("H3: hourly notification caps per sender", () => {
+  assert.equal(logic.hourBucketFor(0), 0);
+  assert.equal(logic.hourBucketFor(3_600_000), 1);
+  assert.equal(
+    logic.isOverRateLimit("new_order", logic.NOTIFY_RATE_LIMITS.new_order),
+    false
+  );
+  assert.equal(
+    logic.isOverRateLimit("new_order", logic.NOTIFY_RATE_LIMITS.new_order + 1),
+    true
+  );
+  assert.equal(
+    logic.isOverRateLimit("new_message", logic.NOTIFY_RATE_LIMITS.new_message + 1),
+    true
+  );
+  // Uncapped types / bad counts never throttle.
+  assert.equal(logic.isOverRateLimit("status", 99999), false);
+  assert.equal(logic.isOverRateLimit("new_order", NaN), false);
+});
+
+const thbBuy = {
+  buyerId: "buyer1",
+  agentId: "agent1",
+  listingId: "lst1",
+  type: "money",
+  currency: "THB",
+  direction: "buy",
+  price: 650, // baht per 100,000 MMK
+  amount: 643.565,
+  payMmk: 100000,
+  exchangeMmk: 99010,
+  feeMmk: 990,
+  totalMmk: 100000,
+};
+const thbListing = {
+  agentId: "agent1",
+  currency: "THB",
+  pricingMode: "fixed",
+  sellPrice: 650,
+  buyPrice: 620,
+  minAmount: 100,
+  maxAmount: 100000,
+};
+
+test("C2: valid money/account orders pass economics validation", () => {
+  assert.deepEqual(
+    logic.validateOrderEconomics(thbBuy, {
+      listing: thbListing,
+      agentUser: {role: "agent"},
+    }),
+    {ok: true, issues: []}
+  );
+  const usdSell = {
+    buyerId: "buyer1",
+    agentId: "agent1",
+    listingId: "lst2",
+    type: "money",
+    currency: "USD",
+    direction: "sell",
+    price: 5359,
+    amount: 100,
+    exchangeMmk: 535900,
+    feeMmk: 5359,
+    totalMmk: 530541, // sell: exchange - fee
+  };
+  assert.equal(
+    logic.validateOrderEconomics(usdSell, {
+      listing: {
+        agentId: "agent1",
+        currency: "USD",
+        pricingMode: "fixed",
+        sellPrice: 5400,
+        buyPrice: 5359,
+        minAmount: 10,
+        maxAmount: 1000,
+      },
+      agentUser: {role: "agent"},
+    }).ok,
+    true
+  );
+  const acct = {
+    buyerId: "buyer1",
+    agentId: "seller1",
+    listingId: "lst3",
+    type: "account",
+    title: "MLBB account",
+    direction: "buy",
+    price: 150000,
+    amount: 150000,
+    exchangeMmk: 150000,
+    feeMmk: 1500,
+    totalMmk: 151500,
+  };
+  assert.equal(
+    logic.validateOrderEconomics(acct, {
+      listing: {sellerId: "seller1", priceMmk: 150000, title: "MLBB account"},
+    }).ok,
+    true
+  );
+  // Floating listing: stored snapshot cannot verify locked
+  // price, so a moved price is not flagged.
+  assert.equal(
+    logic.validateOrderEconomics(
+      {...thbBuy, price: 640, amount: 633.664},
+      {listing: {...thbListing, pricingMode: "floating"},
+       agentUser: {role: "agent"}}
+    ).ok,
+    true
+  );
+  // Unchecked context (fetch failed) flags nothing by itself.
+  assert.equal(logic.validateOrderEconomics(thbBuy, {}).ok, true);
+});
+
+test("C2: fake totals / fee / listing mismatch are flagged", () => {
+  const ctx = {listing: thbListing, agentUser: {role: "agent"}};
+  // Zeroed economics (direct-API order).
+  let v = logic.validateOrderEconomics(
+    {...thbBuy, exchangeMmk: 0, feeMmk: 0, totalMmk: 0, payMmk: 0}, ctx);
+  assert.equal(v.ok, false);
+  assert.ok(v.issues.includes("bad_exchange"));
+  // Fee not 1%.
+  v = logic.validateOrderEconomics({...thbBuy, feeMmk: 0, totalMmk: 99010}, ctx);
+  assert.ok(v.issues.includes("fee_not_1pct"));
+  // Total not exchange+fee.
+  v = logic.validateOrderEconomics({...thbBuy, totalMmk: 50000}, ctx);
+  assert.ok(v.issues.includes("total_mismatch"));
+  // Internally consistent but exchange != amount x price.
+  v = logic.validateOrderEconomics(
+    {...thbBuy, exchangeMmk: 50000, feeMmk: 500, totalMmk: 50500,
+     payMmk: 50500},
+    ctx
+  );
+  assert.ok(v.issues.includes("exchange_mismatch"));
+  // Listing belongs to another agent / does not exist.
+  v = logic.validateOrderEconomics(thbBuy, {
+    listing: {...thbListing, agentId: "victim"},
+    agentUser: {role: "agent"},
+  });
+  assert.ok(v.issues.includes("listing_agent_mismatch"));
+  v = logic.validateOrderEconomics(thbBuy, {
+    listing: null,
+    agentUser: {role: "agent"},
+  });
+  assert.ok(v.issues.includes("listing_not_found"));
+  // Fixed listing price moved in the order.
+  v = logic.validateOrderEconomics(
+    {...thbBuy, price: 700, amount: 693.07}, ctx);
+  assert.ok(v.issues.includes("listing_price_mismatch"));
+  // Agent is not an approved agent; self-order; missing ids.
+  v = logic.validateOrderEconomics(thbBuy, {
+    listing: thbListing,
+    agentUser: {role: "user"},
+  });
+  assert.ok(v.issues.includes("agent_not_approved"));
+  v = logic.validateOrderEconomics(thbBuy, {
+    listing: thbListing,
+    agentUser: null,
+  });
+  assert.ok(v.issues.includes("agent_not_found"));
+  v = logic.validateOrderEconomics({...thbBuy, buyerId: "agent1"}, ctx);
+  assert.ok(v.issues.includes("self_order"));
+  // Account order naming someone else's listing / wrong price.
+  const acct = {
+    buyerId: "buyer1", agentId: "attacker", listingId: "lst3",
+    type: "account", title: "MLBB account", direction: "buy",
+    price: 1000, amount: 1000, exchangeMmk: 1000, feeMmk: 10,
+    totalMmk: 1010,
+  };
+  v = logic.validateOrderEconomics(acct, {
+    listing: {sellerId: "seller1", priceMmk: 150000, title: "MLBB account"},
+  });
+  assert.ok(v.issues.includes("listing_seller_mismatch"));
+  assert.ok(v.issues.includes("listing_price_mismatch"));
+  // Account order against a listing reserved by someone else.
+  v = logic.validateOrderEconomics(
+    {...acct, agentId: "seller1", price: 150000, amount: 150000,
+     exchangeMmk: 150000, feeMmk: 1500, totalMmk: 151500},
+    {listing: {sellerId: "seller1", priceMmk: 150000,
+               title: "MLBB account", status: "reserved",
+               reservedBy: "other-buyer"}}
+  );
+  assert.ok(v.issues.includes("listing_reserved_by_other"));
+});
+
+test("C2: warning is appended to admin notification copy only when passed", () => {
+  const clean = logic.notificationFor("new_order", order, {});
+  assert.doesNotMatch(clean.body, /Suspicious/);
+  const warned = logic.notificationFor("new_order", order, {
+    warning: "⚠️ Suspicious order (fee_not_1pct) — verify totals.",
+  });
+  assert.match(warned.body, /Suspicious order \(fee_not_1pct\)/);
+  const tg = logic.telegramMessageFor("new_order", "ord1", order, {
+    warning: "⚠️ Suspicious order (total_mismatch).",
+  });
+  assert.match(tg.text, /Suspicious order/);
 });

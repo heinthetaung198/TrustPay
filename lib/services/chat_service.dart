@@ -23,6 +23,7 @@ import 'dart:async';
 import 'package:cloud_firestore/cloud_firestore.dart';
 
 import '../data.dart';
+import '../name_screening.dart';
 
 class ChatService {
   final FirebaseFirestore? _firestoreOverride;
@@ -100,8 +101,11 @@ class ChatService {
   /// Sends one message. [senderRole] must be the sender's role in
   /// this trade ('buyer' | 'agent' | 'admin') — the rules reject
   /// anything else. Text is 1–2000 characters (rules-enforced).
-  /// Throws when Firestore is unusable or the arguments are
-  /// invalid.
+  /// [senderName] is the sender's profile name; it is capped and
+  /// screened here (audit C4/H4) so a non-admin can never post
+  /// under an "Admin Gary"-style label, and isSystem is ALWAYS
+  /// false — client messages are never system lines. Throws when
+  /// Firestore is unusable or the arguments are invalid.
   Future<void> sendMessage(
     String orderId, {
     required String senderId,
@@ -125,10 +129,14 @@ class ChatService {
     if (messages == null) {
       throw StateError('Firestore is not available.');
     }
+    final safeName = senderRole == 'admin'
+        ? 'Admin Gary'
+        : safeDisplayName(senderName,
+            fallback: senderRole == 'agent' ? 'Agent' : 'Buyer');
     await messages.add({
       'senderId': senderId,
       'senderRole': senderRole,
-      'senderName': senderName,
+      'senderName': safeName,
       'text': trimmed,
       'isSystem': false,
       'createdAt': FieldValue.serverTimestamp(),

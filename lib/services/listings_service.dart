@@ -36,6 +36,7 @@ import 'dart:async';
 import 'package:cloud_firestore/cloud_firestore.dart';
 
 import '../data.dart';
+import '../name_screening.dart';
 import '../rates.dart';
 
 class ListingsService {
@@ -131,7 +132,14 @@ class ListingsService {
     if (collection == null) {
       throw StateError('Firestore is not available.');
     }
-    await collection.doc(listing.id).set(listing.toMap());
+    if (!_validListingFields(listing)) {
+      throw ArgumentError('Listing fields are not valid.');
+    }
+    // toMap already stamps server timestamps; pin them here too
+    // so this write can never carry a client clock (audit H1).
+    await collection.doc(listing.id).set(listing.toMap()
+      ..['createdAt'] = FieldValue.serverTimestamp()
+      ..['updatedAt'] = FieldValue.serverTimestamp());
   }
 
   /// Updates a listing's editable fields. agentId and createdAt
@@ -141,6 +149,9 @@ class ListingsService {
     final collection = _collection;
     if (collection == null) {
       throw StateError('Firestore is not available.');
+    }
+    if (!_validListingFields(listing)) {
+      throw ArgumentError('Listing fields are not valid.');
     }
     await collection.doc(listing.id).update({
       'agentName': listing.agentName,
@@ -152,6 +163,10 @@ class ListingsService {
       'sellMarginPct': listing.sellMarginPct,
       'minAmount': listing.minAmount,
       'maxAmount': listing.maxAmount,
+      // Bounds must ride along or an edit could never set/clear
+      // them (the rules validate the merged doc either way).
+      'priceFloor': listing.priceFloor,
+      'priceCeiling': listing.priceCeiling,
       'active': listing.active,
       'updatedAt': FieldValue.serverTimestamp(),
     });
@@ -187,7 +202,7 @@ class ListingsService {
   }) {
     if (uid.isEmpty || (!isAgent && !isAdmin)) return false;
     if (listing.agentId != uid) return false;
-    return _validListingFields(listing);
+    return _validListingFields(listing, allowReservedName: isAdmin);
   }
 
   static bool canUpdateListing({
@@ -201,7 +216,7 @@ class ListingsService {
     if (existing.agentId != uid) return false;
     if (updated.agentId != existing.agentId) return false;
     if (updated.createdAt != existing.createdAt) return false;
-    return _validListingFields(updated);
+    return _validListingFields(updated, allowReservedName: isAdmin);
   }
 
   static bool canDeleteListing({
@@ -218,7 +233,14 @@ class ListingsService {
   /// minAmount > 0, maxAmount >= minAmount. (The rules' `is
   /// string` / `is number` / `is bool` / `is timestamp` checks are
   /// vacuous in Dart — the model is typed.)
-  static bool _validListingFields(Listing listing) {
+  static bool _validListingFields(Listing listing,
+      {bool allowReservedName = false}) {
+    // H4: agentName is public identity — no Admin/TrustPay
+    // impersonation (the admin's own listing is exempt).
+    if (!allowReservedName &&
+        isReservedDisplayName(listing.agentName)) {
+      return false;
+    }
     if (!kRateOrder.contains(listing.currency)) return false;
     // NaN/Infinity are numbers in Dart and Firestore, but NaN
     // fails every rules comparison (`sellPrice > 0` is false)
@@ -247,6 +269,14 @@ class ListingsService {
     }
     if (listing.minAmount <= 0) return false;
     if (listing.maxAmount < listing.minAmount) return false;
+    // Rules caps (H3): mirror so the UI fails fast, not rules.
+    if (listing.sellPrice > 10000000 || listing.buyPrice > 10000000) {
+      return false;
+    }
+    if (listing.maxAmount > 1000000000) return false;
+    if (listing.agentName.isEmpty || listing.agentName.length > 80) {
+      return false;
+    }
     return true;
   }
 

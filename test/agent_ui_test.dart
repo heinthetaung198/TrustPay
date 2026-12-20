@@ -1025,7 +1025,10 @@ class _FakeListingsDoc extends Fake
   @override
   String get id => _listing.id;
   @override
-  Map<String, dynamic> data() => _listing.toMap();
+  // Simulate the server resolving serverTimestamp() writes.
+  Map<String, dynamic> data() => _listing.toMap()
+    ..['createdAt'] = Timestamp.fromDate(_listing.createdAt)
+    ..['updatedAt'] = Timestamp.fromDate(_listing.createdAt);
 }
 
 // ignore: subtype_of_sealed_class

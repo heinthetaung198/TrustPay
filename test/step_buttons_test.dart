@@ -211,6 +211,48 @@ void main() {
         findsNothing);
   });
 
+  testWidgets('dispute: participant raises from paid, dialog first (M9)',
+      (tester) async {
+    final orders = _RecordingOrders();
+    await pump(tester, wrap(orders, _order('paid'), uid: 'buyer1'));
+    expect(find.byKey(const ValueKey('disputeButton')), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('disputeButton')));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+    // Cancel: nothing happens.
+    await tester.tap(find.byKey(const ValueKey('disputeCancel')));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+    expect(orders.updates, isEmpty);
+    // Confirm: disputed, button gone, no-auto-cancel note stays.
+    await tester.tap(find.byKey(const ValueKey('disputeButton')));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+    await tester.tap(find.byKey(const ValueKey('disputeConfirm')));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+    expect(orders.updates, [('order1', 'disputed')]);
+    expect(find.byKey(const ValueKey('disputeButton')), findsNothing);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('dispute: non-participant and disputed/final see none',
+      (tester) async {
+    final orders = _RecordingOrders();
+    await pump(tester, wrap(orders, _order('paid'), uid: 'stranger'));
+    expect(find.byKey(const ValueKey('disputeButton')), findsNothing);
+    await pump(tester, wrap(orders, _order('disputed'), uid: 'buyer1'));
+    expect(find.byKey(const ValueKey('disputeButton')), findsNothing);
+    await pump(
+        tester, wrap(orders, _order('completed'), uid: 'agent1'));
+    expect(find.byKey(const ValueKey('disputeButton')), findsNothing);
+    // Agent participant in an open status does see it.
+    await pump(
+        tester, wrap(orders, _order('confirmed'), uid: 'agent1'));
+    expect(find.byKey(const ValueKey('disputeButton')), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
   test('canTransition actor matrix for steps', () {
     bool can(String from, String to, String uid,
             {bool admin = false}) =>

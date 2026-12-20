@@ -8,6 +8,7 @@ import 'package:provider/provider.dart';
 import '../data.dart';
 import '../language_scope.dart';
 import '../l10n.dart';
+import '../name_screening.dart';
 import '../rates.dart';
 import '../rates_store.dart';
 import '../services/auth_service.dart';
@@ -358,12 +359,11 @@ class _EscrowScreenState extends State<EscrowScreen>
     if (cancelled) {
       setState(() {
         _statusOverride = 'cancelled';
-        _userMessages.add(ChatMessage(
+        _userMessages.add(_systemLine(
             _l10n(order.isAccount
                 ? 'orderExpiredAccount'
                 : 'orderExpired'),
-            false,
-            ''));
+            withActor: true));
       });
       ScaffoldMessenger.of(context).showSnackBar(SnackBar(
           content: Text(_l10n(order.isAccount
@@ -405,6 +405,20 @@ class _EscrowScreenState extends State<EscrowScreen>
   /// summary and the admin line. (No KPay number is invented —
   /// the admin line is a UI string; the number arrives in the
   /// chat from Admin Gary himself.)
+  /// An app-generated LOCAL system line (audit C4): marked
+  /// isSystem and stamped with the acting user's senderId, but
+  /// NEVER written to Firestore — client-written system lines
+  /// are exactly the impersonation vector, so the rules must
+  /// reject isSystem:true from clients and only server-written
+  /// lines may carry it in the database. These lines render
+  /// from local state only (empty time, no doc id).
+  ChatMessage _systemLine(String text,
+          {bool isAdmin = false, bool withActor = false}) =>
+      ChatMessage(text, false, '',
+          isAdmin: isAdmin,
+          isSystem: true,
+          senderId: withActor ? _myUid : null);
+
   List<ChatMessage> _systemMessages(CurrencyRate? rate) {
     final order = _order;
     // Agent-confirm step (Gary 2026-12-18): until the agent /
@@ -416,23 +430,21 @@ class _EscrowScreenState extends State<EscrowScreen>
       // buyer pays Admin, seller delivers after admin confirms
       // receipt, buyer secures the account, admin releases.
       return [
-        ChatMessage(_summaryLine(rate), false, ''),
+        _systemLine(_summaryLine(rate)),
         if (waiting)
-          ChatMessage(_l10n('waitingAgentConfirm'), false, '')
+          _systemLine(_l10n('waitingAgentConfirm'))
         else ...[
-          ChatMessage(_l10n('agentConfirmedPayNow'), false, '',
-              isAdmin: true),
-          ChatMessage(_l10n('accountEscrowNote'), false, ''),
+          _systemLine(_l10n('agentConfirmedPayNow'), isAdmin: true),
+          _systemLine(_l10n('accountEscrowNote')),
         ],
       ];
     }
     return [
-      ChatMessage(_summaryLine(rate), false, ''),
+      _systemLine(_summaryLine(rate)),
       if (waiting)
-        ChatMessage(_l10n('waitingAgentConfirm'), false, '')
+        _systemLine(_l10n('waitingAgentConfirm'))
       else
-        ChatMessage(_l10n('adminWillSendKpay'), false, '',
-            isAdmin: true),
+        _systemLine(_l10n('adminWillSendKpay'), isAdmin: true),
     ];
   }
 
@@ -461,12 +473,11 @@ class _EscrowScreenState extends State<EscrowScreen>
       setState(() {
         _statusOverride = confirm ? 'pending_payment' : 'cancelled';
         _acting = false;
-        _userMessages.add(ChatMessage(
+        _userMessages.add(_systemLine(
             confirm
                 ? l10n('agentConfirmedPayNow')
                 : l10n('orderRejected'),
-            false,
-            ''));
+            withActor: true));
       });
       ScaffoldMessenger.of(context).showSnackBar(SnackBar(
           content: Text(
@@ -582,7 +593,7 @@ class _EscrowScreenState extends State<EscrowScreen>
         _statusOverride = step.to;
         _acting = false;
         _userMessages
-            .add(ChatMessage(l10n(step.doneKey), false, ''));
+            .add(_systemLine(l10n(step.doneKey), withActor: true));
       });
       ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(content: Text(l10n(step.doneKey))));
@@ -689,6 +700,82 @@ class _EscrowScreenState extends State<EscrowScreen>
     }
   }
 
+  /// Dispute path (audit M9): any participant (buyer, agent /
+  /// seller, admin) may raise a dispute from an open status —
+  /// mirrors OrdersService.canTransition's disputed branch.
+  /// Hidden once disputed/final; Admin Gary resolves from
+  /// 'disputed' via Close (-> completed) or the admin
+  /// cancelled/refunded transitions.
+  bool get _canDispute {
+    final order = _order;
+    if (order == null || widget.orderId == null) return false;
+    const disputable = {
+      'pending_agent',
+      'pending_payment',
+      'paid',
+      'confirmed',
+      'agent_sent',
+    };
+    if (!disputable.contains(_status)) return false;
+    final uid = _myUid;
+    return _auth?.isAdmin == true ||
+        (uid != null &&
+            (uid == order.buyerId || uid == order.resolvedAgentId));
+  }
+
+  Future<void> _raiseDispute() async {
+    final orderId = widget.orderId;
+    if (orderId == null || _acting) return;
+    final l10n = _l10n;
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: Text(l10n('disputeConfirmTitle'),
+            style: const TextStyle(height: kMyLineHeight)),
+        content: Text(l10n('disputeConfirmBody'),
+            style: const TextStyle(height: kMyLineHeight)),
+        actions: [
+          TextButton(
+            key: const ValueKey('disputeCancel'),
+            onPressed: () => Navigator.of(dialogContext).pop(false),
+            child: Text(l10n('cancel')),
+          ),
+          FilledButton(
+            key: const ValueKey('disputeConfirm'),
+            style: FilledButton.styleFrom(
+                backgroundColor: TpColors.red),
+            onPressed: () => Navigator.of(dialogContext).pop(true),
+            child: Text(l10n('raiseDispute'),
+                style: const TextStyle(height: kMyLineHeight)),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true || !mounted) return;
+    setState(() => _acting = true);
+    try {
+      final orders = _ordersService;
+      if (orders == null) throw StateError('Orders are not available.');
+      await orders.updateOrderStatus(orderId, 'disputed');
+      if (!mounted) return;
+      setState(() {
+        _statusOverride = 'disputed';
+        _acting = false;
+        _userMessages
+            .add(_systemLine(l10n('disputeRaised'), withActor: true));
+      });
+      ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text(l10n('disputeRaised'))));
+    } catch (e) {
+      if (!mounted) return;
+      setState(() => _acting = false);
+      final code = e is FirebaseException ? ' (${e.code})' : '';
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('${l10n('somethingWentWrong')}$code')),
+      );
+    }
+  }
+
   /// My role in THIS trade: 'admin' for Gary, 'agent' when I am
   /// the agent on the order, 'buyer' otherwise. The rules check
   /// this against the parent order, so it must be derived, never
@@ -705,11 +792,16 @@ class _EscrowScreenState extends State<EscrowScreen>
   ChatMessage _displayMessage(ChatMessage msg, Order order) {
     final uid = _myUid;
     final fromMe = msg.senderId != null && msg.senderId == uid;
+    // Labels are derived from the sender's ROLE in this trade,
+    // never trusted from the stored name (audit C4): admin is
+    // always "Admin Gary", agent is the listing name, and a
+    // buyer name that impersonates Admin/TrustPay (forged via
+    // direct API) renders as plain "Buyer".
     final label = msg.senderRole == 'admin'
         ? _l10n('adminGary')
         : msg.senderRole == 'agent'
             ? order.listing.agentName
-            : (msg.senderName ?? _l10n('you'));
+            : safeDisplayName(msg.senderName, fallback: _l10n('buyer'));
     return ChatMessage(
       msg.text,
       fromMe,
@@ -720,6 +812,9 @@ class _EscrowScreenState extends State<EscrowScreen>
       senderRole: msg.senderRole,
       senderName: fromMe ? null : label,
       createdAt: msg.createdAt,
+      // A remote message NEVER renders as a system line, even
+      // if a forged doc carries isSystem:true (audit C4).
+      isSystem: false,
     );
   }
 
@@ -743,13 +838,23 @@ class _EscrowScreenState extends State<EscrowScreen>
           throw StateError('Chat is not available.');
         }
         final auth = _auth;
-        final name = auth?.currentUser?.displayName ??
-            auth?.currentUser?.email ??
-            _l10n('you');
+        // Own name only: displayName ?? email ?? generic label
+        // by trade role — exactly what the rules' isOwnName
+        // accepts (audit C4/H4). Never the listing's agentName
+        // (a legacy typed shop name would be denied) and never
+        // a localized label. ChatService re-screens and stamps
+        // the admin literal itself.
+        final role = _myTradeRole(order, uid);
+        final name = role == 'admin'
+            ? 'Admin Gary'
+            : ownDisplayName(
+                displayName: auth?.currentUser?.displayName,
+                email: auth?.currentUser?.email,
+                fallback: role == 'agent' ? 'Agent' : 'Buyer');
         await chat.sendMessage(
           orderId,
           senderId: uid,
-          senderRole: _myTradeRole(order, uid),
+          senderRole: role,
           senderName: name,
           text: text,
         );
@@ -809,7 +914,8 @@ class _EscrowScreenState extends State<EscrowScreen>
       }
       setState(() {
         _notified = true;
-        _userMessages.add(ChatMessage(_l10n('youNotified'), false, ''));
+        _userMessages
+            .add(_systemLine(_l10n('youNotified'), withActor: true));
       });
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(content: Text(_l10n('notiSent'))),
@@ -1164,7 +1270,10 @@ class _EscrowScreenState extends State<EscrowScreen>
 
   Widget _bubble(ChatMessage msg) {
     final isMe = msg.fromMe;
-    final isSystem = !isMe && msg.time.isEmpty;
+    // System style is for LOCAL app-generated lines only
+    // (isSystem + no timestamp); remote messages always render
+    // as ordinary bubbles (audit C4).
+    final isSystem = !isMe && msg.isSystem && msg.time.isEmpty;
     if (isSystem) {
       return Container(
         width: double.infinity,
@@ -1510,6 +1619,30 @@ class _EscrowScreenState extends State<EscrowScreen>
                   child: Text(l10n(_stepButton!.labelKey),
                       style: const TextStyle(
                           fontSize: 13.5,
+                          fontWeight: FontWeight.w700,
+                          height: kMyLineHeight)),
+                ),
+              ),
+            ],
+            // Dispute (audit M9) — participant-only, open
+            // statuses; hidden while the keyboard compacts the
+            // card so chat height is preserved.
+            if (!compact && _canDispute) ...[
+              const SizedBox(height: 8),
+              SizedBox(
+                width: double.infinity,
+                child: OutlinedButton.icon(
+                  key: const ValueKey('disputeButton'),
+                  onPressed: _acting ? null : _raiseDispute,
+                  style: OutlinedButton.styleFrom(
+                    foregroundColor: TpColors.red,
+                    side: const BorderSide(color: TpColors.red),
+                    minimumSize: const Size(0, 40),
+                  ),
+                  icon: const Icon(Icons.flag_outlined, size: 16),
+                  label: Text(l10n('raiseDispute'),
+                      style: const TextStyle(
+                          fontSize: 13,
                           fontWeight: FontWeight.w700,
                           height: kMyLineHeight)),
                 ),

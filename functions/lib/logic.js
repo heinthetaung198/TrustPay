@@ -127,6 +127,18 @@ const STATUS_TEXT = {
 };
 
 function notificationFor(type, order, extra) {
+  const note = notificationBase(type, order, extra);
+  // Defense-in-depth warning (suspicious order economics,
+  // audit C2): appended only when the caller passes it, which
+  // index.js does for the ADMIN copy of a new-order alert —
+  // the agent/seller copy stays clean.
+  if (extra && typeof extra.warning === "string" && extra.warning.trim()) {
+    return {...note, body: `${note.body} ${extra.warning.trim()}`};
+  }
+  return note;
+}
+
+function notificationBase(type, order, extra) {
   const summary = orderSummary(order);
   const suffix = summary ? ` (${summary})` : "";
   switch (type) {
@@ -297,20 +309,33 @@ function parseStartCode(text) {
   return m ? m[1] : null;
 }
 
+const LINK_CODE_TTL_MS = 15 * 60 * 1000;
+
+function toMillis(v) {
+  return v && typeof v.toMillis === "function"
+    ? v.toMillis()
+    : v instanceof Date
+      ? v.getTime()
+      : typeof v === "number"
+        ? v
+        : NaN;
+}
+
 /// Link-code verdict for the webhook. `doc` is the stored
-/// telegramLinkCodes data (or null), `nowMs` epoch millis;
-/// expiresAt may be a Firestore Timestamp, Date, or millis.
+/// telegramLinkCodes data (or null), `nowMs` epoch millis.
+/// Expiry is derived from the SERVER-stamped createdAt + 15m
+/// (audit H1): the client-written expiresAt is never trusted
+/// when createdAt exists, so a forged far-future expiresAt
+/// cannot extend a code and a skewed client clock cannot kill
+/// a fresh one. Legacy codes without createdAt fall back to
+/// expiresAt (Timestamp, Date, or millis).
 function linkCodeStatus(doc, nowMs) {
   if (!doc || typeof doc.uid !== "string" || !doc.uid) return "missing";
   if (doc.used === true) return "used";
-  const exp =
-    doc.expiresAt && typeof doc.expiresAt.toMillis === "function"
-      ? doc.expiresAt.toMillis()
-      : doc.expiresAt instanceof Date
-        ? doc.expiresAt.getTime()
-        : typeof doc.expiresAt === "number"
-          ? doc.expiresAt
-          : NaN;
+  const created = toMillis(doc.createdAt);
+  const exp = Number.isFinite(created)
+    ? created + LINK_CODE_TTL_MS
+    : toMillis(doc.expiresAt);
   if (!Number.isFinite(exp) || exp <= nowMs) return "expired";
   return "ok";
 }
@@ -378,6 +403,296 @@ function pingOnCooldown(previousMs, nowMs) {
   );
 }
 
+// ---------- Security fixes (audit 2026-12-19, area B) ----------
+
+const crypto = require("node:crypto");
+
+/// H5: admin identity is email-only. A `role:'admin'` user doc
+/// alone must never receive admin notifications (one wrong /
+/// forged role field would leak every order alert). index.js
+/// resolves these emails to uids via Firebase Auth
+/// (getUserByEmail), never via the users collection.
+const ADMIN_EMAILS = Object.freeze(["arn0ld190487@gmail.com"]);
+
+function isAdminEmail(email) {
+  return (
+    typeof email === "string" &&
+    ADMIN_EMAILS.includes(email.trim().toLowerCase())
+  );
+}
+
+/// H2: constant-time secret comparison for the Telegram
+/// webhook header. Both sides are hashed first so neither
+/// length nor content leaks through timing.
+function constantTimeEqual(a, b) {
+  if (typeof a !== "string" || typeof b !== "string" || !a || !b) {
+    return false;
+  }
+  const ha = crypto.createHash("sha256").update(a).digest();
+  const hb = crypto.createHash("sha256").update(b).digest();
+  return crypto.timingSafeEqual(ha, hb);
+}
+
+/// C2 guard: may notifyOrderStatus flip this account listing
+/// to sold / back to active for this order? Only when the
+/// listing is still reserved AND belongs to the order's
+/// seller (agentId slot) AND, when the listing records who
+/// reserved it (reservedBy, stamped by the reserve
+/// transaction; reservedOrderId checked if ever written), that
+/// reservation is this buyer / this order. A crafted order
+/// naming someone else's reserved listing must flip nothing.
+function canSyncAccountListing(order, listing) {
+  if (!order || !listing) return false;
+  if (listing.status !== "reserved") return false;
+  if (
+    typeof listing.sellerId !== "string" ||
+    !listing.sellerId ||
+    listing.sellerId !== order.agentId
+  ) {
+    return false;
+  }
+  if (
+    typeof listing.reservedBy === "string" &&
+    listing.reservedBy &&
+    listing.reservedBy !== order.buyerId
+  ) {
+    return false;
+  }
+  if (
+    typeof listing.reservedOrderId === "string" &&
+    listing.reservedOrderId &&
+    listing.reservedOrderId !== order.id
+  ) {
+    return false;
+  }
+  return true;
+}
+
+/// M1: claim lifecycle. A claim doc is created with
+/// status:'processing' + claimedAtMs + expiresAt (TTL). On
+/// send success it becomes 'completed' (or a suppression
+/// status); on send failure index.js DELETES it so the
+/// trigger redelivery can retry instead of the alert being
+/// lost forever. If the function died mid-send, a
+/// 'processing' claim older than CLAIM_STALE_MS (well past
+/// the 30s function timeout) may be taken over by a
+/// redelivery. Legacy claim docs (no status) stay duplicates,
+/// exactly as before.
+const CLAIM_STALE_MS = 5 * 60 * 1000;
+const CLAIM_TTL_MS = 30 * 24 * 60 * 60 * 1000;
+
+function claimDecision(existing, nowMs) {
+  if (!existing) return "claim";
+  if (existing.status !== "processing") return "duplicate";
+  const claimedAt = existing.claimedAtMs;
+  if (
+    Number.isFinite(claimedAt) &&
+    Number.isFinite(nowMs) &&
+    nowMs - claimedAt >= CLAIM_STALE_MS
+  ) {
+    return "takeover";
+  }
+  return "duplicate";
+}
+
+/// H3: per-sender hourly notification caps, counted over
+/// notificationEvents claim docs (senderId + type +
+/// hourBucket, all equality filters — no composite index).
+/// This throttles NOTIFICATIONS only: the order/message
+/// itself is already written and still shows in the app; it
+/// stops one farmed account flooding agent/admin phones
+/// (FCM + Telegram) and Blaze invocations. Caps are generous
+/// vs real use (a busy agent replying across chats) and the
+/// count includes the current event. Best-effort under
+/// concurrency: simultaneous events can overshoot slightly.
+const NOTIFY_RATE_LIMITS = Object.freeze({
+  new_order: 20, // per buyer per hour
+  new_message: 120, // per sender per hour
+});
+
+function hourBucketFor(nowMs) {
+  return Math.floor(nowMs / (60 * 60 * 1000));
+}
+
+function isOverRateLimit(type, countIncludingCurrent) {
+  const cap = NOTIFY_RATE_LIMITS[type];
+  if (!cap || !Number.isFinite(countIncludingCurrent)) return false;
+  return countIncludingCurrent > cap;
+}
+
+/// C2 defense-in-depth: validate a new order's economics and
+/// listing/agent linkage server-side. This does NOT block the
+/// order (rules are the enforcement layer); it flags
+/// suspicious orders (orderFlags doc + warning on the admin
+/// notification) so Gary verifies totals before money moves.
+///
+/// context.listing / context.agentUser: undefined = not
+/// checked (fetch failed — unknown, do not flag), null =
+/// checked and NOT FOUND (flag), object = the doc data.
+/// Money model (client data.dart): fee = 1% of exchangeMmk;
+/// buy/account total = exchange + fee (buy payMmk = total);
+/// sell total = exchange - fee. Exchange = amount x MMK-per-
+/// unit, where THB price is baht per 100,000 MMK (inverted)
+/// and other currencies are MMK per 1 unit.
+function validateOrderEconomics(order, context) {
+  const issues = [];
+  const ctx = context || {};
+  if (!order || typeof order !== "object") {
+    return {ok: false, issues: ["missing_order"]};
+  }
+  const num = (v) =>
+    typeof v === "number" && Number.isFinite(v) ? v : null;
+  const buyerId = typeof order.buyerId === "string" ? order.buyerId : "";
+  const agentId = typeof order.agentId === "string" ? order.agentId : "";
+  if (!buyerId) issues.push("missing_buyer");
+  if (!agentId) issues.push("missing_agent");
+  if (buyerId && buyerId === agentId) issues.push("self_order");
+
+  const isAccount = order.type === "account";
+  if (!isAccount && order.direction !== "buy" &&
+      order.direction !== "sell") {
+    issues.push("bad_direction");
+  }
+  const amount = num(order.amount);
+  const price = num(order.price);
+  const exchange = num(order.exchangeMmk);
+  const fee = num(order.feeMmk);
+  const total = num(order.totalMmk);
+  if (amount === null || amount <= 0) issues.push("bad_amount");
+  if (price === null || price <= 0) issues.push("bad_price");
+  if (exchange === null || fee === null || total === null) {
+    issues.push("missing_economics");
+  } else {
+    if (exchange <= 0) issues.push("bad_exchange");
+    if (fee < 0 || total < 0) issues.push("negative_money");
+    // 1% fee, tolerance for client rounding (buy fee is
+    // pay - round(pay/1.01), within ~1 MMK of exact 1%).
+    if (exchange > 0 &&
+        Math.abs(fee - exchange * 0.01) >
+          Math.max(2, exchange * 0.001)) {
+      issues.push("fee_not_1pct");
+    }
+    const expectedTotal =
+      isAccount || order.direction !== "sell"
+        ? exchange + fee
+        : exchange - fee;
+    if (Math.abs(total - expectedTotal) > 2) {
+      issues.push("total_mismatch");
+    }
+    const pay = num(order.payMmk);
+    if (!isAccount && order.direction === "buy" && pay !== null &&
+        Math.abs(pay - total) > 2) {
+      issues.push("pay_mismatch");
+    }
+    // Exchange vs amount x price (catches fake totals whose
+    // fee/total math is internally consistent).
+    if (amount !== null && amount > 0 && price !== null && price > 0 &&
+        exchange > 0) {
+      let expectedExchange = null;
+      if (isAccount) {
+        expectedExchange = amount; // amount = priceMmk
+        if (Math.abs(price - amount) > 2) {
+          issues.push("account_price_mismatch");
+        }
+      } else if (order.currency === "THB") {
+        expectedExchange = amount * (100000 / price);
+      } else if (["USD", "KRW", "MYR", "SGD"].includes(order.currency)) {
+        expectedExchange = amount * price;
+      } else {
+        issues.push("unknown_currency");
+      }
+      if (expectedExchange !== null &&
+          Math.abs(exchange - expectedExchange) >
+            Math.max(2, expectedExchange * 0.005)) {
+        issues.push("exchange_mismatch");
+      }
+    }
+  }
+
+  // Listing linkage.
+  const listingId =
+    typeof order.listingId === "string" ? order.listingId : "";
+  if (!listingId) {
+    issues.push("missing_listing_id");
+  } else if (ctx.listing === null) {
+    issues.push("listing_not_found");
+  } else if (ctx.listing && typeof ctx.listing === "object") {
+    const listing = ctx.listing;
+    if (isAccount) {
+      if (listing.sellerId !== agentId) {
+        issues.push("listing_seller_mismatch");
+      }
+      const priceMmk = num(listing.priceMmk);
+      if (priceMmk !== null && exchange !== null &&
+          Math.abs(priceMmk - exchange) > 2) {
+        issues.push("listing_price_mismatch");
+      }
+      if (typeof listing.title === "string" && listing.title &&
+          typeof order.title === "string" &&
+          order.title !== listing.title) {
+        issues.push("listing_title_mismatch");
+      }
+      // The reserve transaction stamps reservedBy == buyer;
+      // a reserved listing held for somebody else means this
+      // order did not reserve it (crafted / pre-rules order).
+      if (listing.status === "reserved" &&
+          typeof listing.reservedBy === "string" &&
+          listing.reservedBy &&
+          listing.reservedBy !== buyerId) {
+        issues.push("listing_reserved_by_other");
+      }
+    } else {
+      if (listing.agentId !== agentId) {
+        issues.push("listing_agent_mismatch");
+      }
+      if (typeof listing.currency === "string" && listing.currency &&
+          listing.currency !== order.currency) {
+        issues.push("listing_currency_mismatch");
+      }
+      // Fixed listings: order price must be the listing's
+      // price for that direction. Floating listings move
+      // with the reference rate, so the stored snapshot
+      // cannot verify the locked price — skip those.
+      if (listing.pricingMode !== "floating" && price !== null) {
+        const listingPrice = num(
+          order.direction === "sell"
+            ? listing.buyPrice
+            : listing.sellPrice
+        );
+        if (listingPrice !== null && listingPrice > 0 &&
+            Math.abs(price - listingPrice) >
+              Math.max(0.01, listingPrice * 0.001)) {
+          issues.push("listing_price_mismatch");
+        }
+      }
+      const min = num(listing.minAmount);
+      const max = num(listing.maxAmount);
+      if (amount !== null && amount > 0) {
+        if ((min !== null && min > 0 && amount < min * 0.99) ||
+            (max !== null && max > 0 && amount > max * 1.01)) {
+          issues.push("amount_out_of_listing_range");
+        }
+      }
+    }
+  }
+
+  // Money orders must name a real approved agent (or admin).
+  // Account sellers are any signed-in user — no check.
+  if (!isAccount && ctx.agentUser !== undefined) {
+    if (ctx.agentUser === null) {
+      issues.push("agent_not_found");
+    } else if (
+      ctx.agentUser.role !== "agent" &&
+      ctx.agentUser.role !== "admin" &&
+      !isAdminEmail(ctx.agentUser.email)
+    ) {
+      issues.push("agent_not_approved");
+    }
+  }
+
+  return {ok: issues.length === 0, issues};
+}
+
 module.exports = {
   uniqUids,
   participants,
@@ -395,10 +710,22 @@ module.exports = {
   shouldPrune,
   parseStartCode,
   linkCodeStatus,
+  LINK_CODE_TTL_MS,
   telegramMessageFor,
   telegramTargets,
   shouldRemoveTelegramLink,
   pingRecipients,
   pingOnCooldown,
   PING_COOLDOWN_MS,
+  ADMIN_EMAILS,
+  isAdminEmail,
+  constantTimeEqual,
+  canSyncAccountListing,
+  CLAIM_STALE_MS,
+  CLAIM_TTL_MS,
+  claimDecision,
+  NOTIFY_RATE_LIMITS,
+  hourBucketFor,
+  isOverRateLimit,
+  validateOrderEconomics,
 };

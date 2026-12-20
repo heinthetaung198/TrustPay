@@ -33,6 +33,7 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/foundation.dart';
 import 'package:google_sign_in/google_sign_in.dart';
+import '../name_screening.dart';
 
 /// The only admin account (Gary). The Firestore rules gate admin on
 /// this exact Google email; [AuthService.isAdmin] mirrors it.
@@ -278,10 +279,30 @@ class AuthService extends ChangeNotifier {
       final ref = db.collection('users').doc(user.uid);
       final snap = await ref.get();
       if (!snap.exists) {
+        // Rules bind email to the token and screen/cap
+        // displayName + photoURL (H4/H3): sanitize here so a
+        // reserved/over-long Google name or a non-https photo
+        // cannot make the whole user-doc create fail (which
+        // would strand the role at 'user' with no visible
+        // error). No email = no doc; Google sign-in has one.
+        final email = user.email ?? '';
+        if (email.isEmpty) return;
+        final displayName = user.displayName?.trim();
+        final photoURL = user.photoURL;
         await ref.set({
-          'displayName': user.displayName,
-          'email': user.email ?? '',
-          'photoURL': user.photoURL,
+          'displayName': (displayName == null ||
+                  displayName.isEmpty ||
+                  displayName.length > 80 ||
+                  (email != kAdminEmail &&
+                      isReservedDisplayName(displayName)))
+              ? null
+              : displayName,
+          'email': email,
+          'photoURL': (photoURL != null &&
+                  photoURL.length <= 500 &&
+                  photoURL.startsWith('https://'))
+              ? photoURL
+              : null,
           'role': 'user',
           'createdAt': FieldValue.serverTimestamp(),
           'updatedAt': FieldValue.serverTimestamp(),
@@ -294,7 +315,10 @@ class AuthService extends ChangeNotifier {
       // write happens. (snap was read before the set above, so a
       // just-created doc still takes this branch — intended.)
       if (user.email == kAdminEmail && snap.data()?['role'] != 'admin') {
-        await ref.update({'role': 'admin'});
+        await ref.update({
+          'role': 'admin',
+          'updatedAt': FieldValue.serverTimestamp(),
+        });
       }
     } catch (e) {
       debugPrint('TrustPay AuthService: could not ensure user doc: $e');

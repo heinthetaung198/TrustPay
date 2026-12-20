@@ -37,7 +37,14 @@ void main() {
   group('Listing toMap/fromMap', () {
     test('round-trips through Firestore maps', () {
       final listing = usdListing();
-      final restored = Listing.fromMap(listing.toMap(), docId: 'listing-1');
+      // H1: createdAt/updatedAt are server timestamps, never the
+      // client clock — simulate the server resolving them.
+      final map = listing.toMap();
+      expect(map['createdAt'], isA<FieldValue>());
+      expect(map['updatedAt'], isA<FieldValue>());
+      map['createdAt'] = Timestamp.fromDate(createdAt);
+      map['updatedAt'] = Timestamp.fromDate(createdAt);
+      final restored = Listing.fromMap(map, docId: 'listing-1');
       expect(restored.id, 'listing-1');
       expect(restored.agentId, 'agent-uid');
       expect(restored.agentName, 'Test Agent');
@@ -197,7 +204,13 @@ void main() {
         senderName: 'Buyer',
         createdAt: createdAt,
       );
-      final restored = ChatMessage.fromMap(msg.toMap(), docId: 'msg-1');
+      // H1/C4: toMap stamps a server timestamp and forces
+      // isSystem false; simulate the server resolving it.
+      final map = msg.toMap();
+      expect(map['createdAt'], isA<FieldValue>());
+      expect(map['isSystem'], isFalse);
+      map['createdAt'] = Timestamp.fromDate(createdAt);
+      final restored = ChatMessage.fromMap(map, docId: 'msg-1');
       expect(restored.id, 'msg-1');
       expect(restored.senderId, 'buyer-uid');
       expect(restored.senderRole, 'buyer');
@@ -732,7 +745,8 @@ void main() {
       );
       authChanges.add(admin);
       await Future<void>.delayed(const Duration(milliseconds: 100));
-      expect(docRef.updated, {'role': 'admin'});
+      expect(docRef.updated?['role'], 'admin');
+      expect(docRef.updated?['updatedAt'], isA<FieldValue>());
       expect(auth.currentRole, 'admin');
       auth.dispose();
       await authChanges.close();
@@ -885,7 +899,10 @@ class _FakeListingsDoc extends Fake
   @override
   String get id => _listing.id;
   @override
-  Map<String, dynamic> data() => _listing.toMap();
+  // Simulate the server resolving serverTimestamp() writes.
+  Map<String, dynamic> data() => _listing.toMap()
+    ..['createdAt'] = Timestamp.fromDate(_listing.createdAt)
+    ..['updatedAt'] = Timestamp.fromDate(_listing.createdAt);
 }
 
 // ignore: subtype_of_sealed_class
