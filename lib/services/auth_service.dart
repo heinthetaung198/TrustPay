@@ -292,7 +292,7 @@ class AuthService extends ChangeNotifier {
         await ref.set({
           'displayName': (displayName == null ||
                   displayName.isEmpty ||
-                  displayName.length > 80 ||
+                  displayName.length > kMaxDisplayNameLength ||
                   (email != kAdminEmail &&
                       isReservedDisplayName(displayName)))
               ? null

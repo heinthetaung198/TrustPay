@@ -106,7 +106,7 @@ class ListingsStore extends ChangeNotifier {
         ? listing
         : listing.copyWith(agentId: uid);
     // agentName is bound to the agent's OWN name by the rules
-    // (displayName ?? email ?? 'Agent') — override whatever the
+    // (displayName ?? 'Agent' (never email)) — override whatever the
     // form carried (legacy post-listing typed name included)
     // whenever we know who is signed in.
     final user = _auth?.currentUser;
@@ -114,7 +114,6 @@ class ListingsStore extends ChangeNotifier {
       withAgent = withAgent.copyWith(
           agentName: ownDisplayName(
               displayName: user.displayName,
-              email: user.email,
               fallback: 'Agent'));
     }
     _listings.removeWhere((l) => l.id == withAgent.id);
@@ -144,7 +143,6 @@ class ListingsStore extends ChangeNotifier {
       listing = listing.copyWith(
           agentName: ownDisplayName(
               displayName: user.displayName,
-              email: user.email,
               fallback: 'Agent'));
     }
     final index = _listings.indexWhere((l) => l.id == listing.id);

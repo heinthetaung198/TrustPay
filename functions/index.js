@@ -32,6 +32,27 @@
 // cannot); per-sender hourly notification caps counted over
 // claim docs (H3); new-order economics validated and
 // suspicious orders flagged to admin (C2 defense-in-depth).
+//
+// Re-audit 2026-12-20 residuals: reserveAccountOrder is the
+// only account reserve/order-create path (bare reserve
+// closed, reservedOrderId binding everywhere, legacy
+// reservations never auto-flip); dispute freeze is rules-side
+// (paid onward only) and disputed orders flip no listing;
+// Telegram linking is private-chat only with no silent link
+// overwrite; ping cooldown reads the latest claim (ordered
+// query + composite index, SECURITY.md); notification
+// senderName is screened (never a stored "Admin Gary" from a
+// non-admin); the suspicious-order admin warning is exempt
+// from the notification rate cap.
+//
+// Logging / monitoring (docs/monitoring.md): structured
+// logger.* only, never console.*, never secrets/tokens/chat
+// ids/message text. Severity contract: logger.error = a
+// user-visible failure or a trigger that will redeliver
+// (alert policy fires on severity>=ERROR); logger.warn = a
+// degraded-but-handled path (fallback taken, cap hit, dead
+// token); logger.info = normal outcome counts. Keep new log
+// lines inside that contract or the alert policy lies.
 
 "use strict";
 
@@ -44,6 +65,7 @@ const {onRequest} = require("firebase-functions/v2/https");
 const {defineSecret} = require("firebase-functions/params");
 const admin = require("firebase-admin");
 const logic = require("./lib/logic");
+const reserve = require("./lib/reserve");
 
 // Telegram bot secrets (Secret Manager, set at go-live —
 // never in code/repo): the BotFather token and the webhook
@@ -77,7 +99,13 @@ async function adminUids() {
   for (const email of logic.ADMIN_EMAILS) {
     try {
       const user = await admin.auth().getUserByEmail(email);
-      if (user && user.uid) uids.push(user.uid);
+      // Re-audit2 H5: mirror the rules isAdmin() gate — an
+      // unverified registration of the admin address (if
+      // email/password were ever enabled) must not receive
+      // admin alerts / order-chat snippets.
+      if (user && user.uid && user.emailVerified === true) {
+        uids.push(user.uid);
+      }
     } catch (err) {
       logger.warn("admin lookup failed", {code: err && err.code});
     }
@@ -193,6 +221,13 @@ async function withClaim(eventId, meta, fn) {
     await completeClaim(claim, status);
     return true;
   } catch (err) {
+    // ERROR severity: the trigger failed and will redeliver;
+    // this is what the monitoring alert policy counts.
+    logger.error("trigger handler failed, releasing claim for retry", {
+      type: meta && meta.type,
+      orderId: meta && meta.orderId,
+      code: err && err.code,
+    });
     await releaseClaim(claim);
     throw err;
   }
@@ -404,7 +439,7 @@ async function notify(recipientUids, type, orderId, order, extra) {
 /// for money orders) and validate economics/linkage. A fetch
 /// ERROR leaves that side unchecked (undefined) rather than
 /// flagging a possibly-legit order; a missing doc flags.
-async function validateNewOrder(order) {
+async function validateNewOrder(orderId, order) {
   const context = {};
   const listingId =
     typeof order.listingId === "string" ? order.listingId : "";
@@ -434,7 +469,36 @@ async function validateNewOrder(order) {
       });
     }
   }
-  return logic.validateOrderEconomics(order, context);
+  const verdict =
+    logic.validateOrderEconomics({...order, id: orderId}, context);
+  // Write-flood mitigation (final audit High): rules cannot
+  // count, so flag buyers holding many open orders for admin
+  // review (warning exempt from noti cap). App Check +
+  // per-uid quota remain the full fix (SECURITY.md).
+  if (typeof order.buyerId === "string" && order.buyerId) {
+    try {
+      const open = await db.collection("orders")
+        .where("buyerId", "==", order.buyerId)
+        .where("status", "in", [
+          "pending_agent", "pending_payment", "paid",
+          "confirmed", "agent_sent", "disputed",
+        ])
+        .limit(12)
+        .select()
+        .get();
+      if (open.size > 10) {
+        verdict.ok = false;
+        verdict.issues.push("buyer_many_open_orders");
+      }
+    } catch (err) {
+      logger.warn("open-order flood check failed", {
+        code: err && err.code,
+      });
+    }
+  }
+  // The doc id is authoritative for the reservedOrderId
+  // binding check, not any client-written id field.
+  return verdict;
 }
 
 /// Persist a suspicious-order flag for admin review. Never
@@ -452,6 +516,11 @@ async function flagOrder(orderId, order, issues) {
         // Accumulate across flags (creation + later sync
         // block) instead of overwriting the first verdict.
         issues: admin.firestore.FieldValue.arrayUnion(...issues),
+        // A fresh flag re-surfaces in the admin queue even if
+        // an earlier flag on this order was acknowledged
+        // (orderFlags.acknowledged, admin-only update in
+        // rules; see backend-schema.md).
+        acknowledged: false,
         exchangeMmk: order.exchangeMmk ?? null,
         feeMmk: order.feeMmk ?? null,
         totalMmk: order.totalMmk ?? null,
@@ -477,7 +546,7 @@ exports.notifyNewOrder = onDocumentCreated(
       event.id,
       {type: "new_order", senderId: order.buyerId, orderId},
       async () => {
-        const verdict = await validateNewOrder(order);
+        const verdict = await validateNewOrder(orderId, order);
         if (!verdict.ok) {
           logger.warn("suspicious new order", {
             orderId,
@@ -485,9 +554,18 @@ exports.notifyNewOrder = onDocumentCreated(
           });
           await flagOrder(orderId, order, verdict.issues);
         }
-        if (await overRateLimit("new_order", order.buyerId)) {
+        const overLimit = await overRateLimit("new_order", order.buyerId);
+        // Re-audit C2 residual: the suspicious-order admin
+        // warning is exempt from the rate cap — it must never
+        // be the alert the cap eats. Over cap + suspicious =
+        // admin warning only; over cap + clean = suppressed.
+        const plan = logic.newOrderNotifyPlan({
+          verdictOk: verdict.ok,
+          overLimit,
+        });
+        if (!plan.sendOthers && !plan.sendAdminWarning) {
           logger.warn("new-order notifications rate limited", {orderId});
-          return "rate_limited";
+          return plan.status;
         }
         const admins = await adminUids();
         const recipients = logic.newOrderRecipients(order, admins);
@@ -507,19 +585,19 @@ exports.notifyNewOrder = onDocumentCreated(
           const otherRecipients = recipients.filter(
             (uid) => !admins.includes(uid)
           );
-          if (otherRecipients.length > 0) {
+          if (plan.sendOthers && otherRecipients.length > 0) {
             await notify(otherRecipients, "new_order", orderId, order, {
               eventId: event.id,
             });
           }
-          if (adminRecipients.length > 0) {
+          if (plan.sendAdminWarning && adminRecipients.length > 0) {
             await notify(adminRecipients, "new_order", orderId, order, {
               eventId: event.id,
               warning,
             });
           }
         }
-        return "completed";
+        return plan.status;
       }
     );
   }
@@ -545,13 +623,19 @@ exports.notifyNewMessage = onDocumentCreated(
           return "rate_limited";
         }
         const order = orderSnap.data();
+        const admins = await adminUids();
         const recipients = logic.messageRecipients(
           order,
-          await adminUids(),
+          admins,
           msg.senderId
         );
+        // senderName is screened in logic.safeSenderName:
+        // only an admin senderId may be labelled Admin Gary,
+        // whatever the stored message claims (re-audit C4).
         await notify(recipients, "new_message", orderId, order, {
           senderName: msg.senderName,
+          senderId: msg.senderId,
+          adminUids: admins,
           text: msg.text,
           eventId: event.params.messageId,
         });
@@ -561,23 +645,24 @@ exports.notifyNewMessage = onDocumentCreated(
   }
 );
 
-/// C2 guard: account order completed -> listing sold;
-/// cancelled/refunded -> listing back to active. In a
-/// transaction, and ONLY when logic.canSyncAccountListing
-/// passes (listing still reserved, sellerId == order.agentId,
-/// reservedBy/reservedOrderId match when present) — a crafted
-/// order naming someone else's reserved listing flips
-/// nothing and is flagged. Never resurrects a sold listing.
+/// C2 + re-audit High 1/2 guard: account order completed ->
+/// listing sold; cancelled/refunded -> listing back to
+/// active; disputed (and every non-terminal status) flips
+/// nothing — the reservation stays frozen while Gary
+/// resolves the dispute, and his resolution choice is what
+/// decides sold vs active (admin Close to completed is the
+/// explicit sold choice). In a transaction, and ONLY when
+/// logic.canSyncAccountListing passes (listing still
+/// reserved, sellerId == order.agentId, reservedBy ==
+/// buyerId AND reservedOrderId == this order, both present)
+/// — a crafted/second order flips nothing and is flagged.
+/// Legacy reservations without reservedOrderId never
+/// auto-flip: blocked + flagged, Gary releases manually.
+/// Never resurrects a sold listing.
 async function syncAccountListing(orderId, order) {
-  const toStatus =
-    order.status === "completed"
-      ? "sold"
-      : order.status === "cancelled" || order.status === "refunded"
-        ? "active"
-        : null;
+  const toStatus = logic.accountListingSyncTarget(order);
   if (
     !toStatus ||
-    order.type !== "account" ||
     typeof order.listingId !== "string" ||
     !order.listingId
   ) {
@@ -589,12 +674,17 @@ async function syncAccountListing(orderId, order) {
       const snap = await tx.get(listingRef);
       if (!snap.exists) return "missing";
       const listing = snap.data();
-      if (!logic.canSyncAccountListing({id: orderId, ...order}, listing)) {
-        // Already in the target state (a redelivered event, or
-        // a pre-hardening client batch sync) is benign;
-        // anything else is a blocked flip.
+      if (!logic.canSyncAccountListing({...order, id: orderId}, listing)) {
+        // Already in the target state with the reserve stamps
+        // cleared (a redelivered event after a successful
+        // sync, or Gary's manual release) is benign; anything
+        // else — including a legacy reservation with no
+        // reservedOrderId — is a blocked flip for manual
+        // resolution, and is flagged below.
         return listing.status === toStatus &&
-            listing.sellerId === order.agentId
+            listing.sellerId === order.agentId &&
+            !listing.reservedBy &&
+            !listing.reservedOrderId
           ? "already"
           : "blocked";
       }
@@ -676,30 +766,51 @@ exports.notifyPing = onDocumentCreated(
           ping.senderId
         );
         if (recipients.length === 0) return "completed";
-        // Cooldown (H3/M1): earlier ping claims from the same
-        // sender on the same order, server-timed (claimedAtMs)
-        // instead of the client-written ping.createdAt, which
-        // a direct-API user could forge to bypass the cooldown
-        // (audit H1). Equality filters + limit(50): bounded
-        // read, no composite index, no unbounded pings scan.
-        // Suppressed pings keep their claim, so the window
-        // runs from the last attempt, as before.
+        // Cooldown (H3/M1 + re-audit Medium 6): earlier ping
+        // claims from the same sender on the same order,
+        // server-timed (claimedAtMs) instead of the
+        // client-written ping.createdAt, which a direct-API
+        // user could forge to bypass the cooldown (audit H1).
+        // ORDER BY createdAt DESC LIMIT 5: the decision is
+        // always made from the LATEST earlier ping. The old
+        // unordered limit(50) could return 50 old claims and
+        // miss the recent one once history grew. This needs
+        // the composite index notificationEvents(senderId ASC,
+        // type ASC, orderId ASC, createdAt DESC) — console
+        // step in SECURITY.md; until it is Enabled the query
+        // fails FAILED_PRECONDITION and we fall back to the
+        // old bounded unordered read (decision still sorted
+        // by logic.pingCooldownDecision) rather than dropping
+        // the cooldown entirely. Suppressed pings keep their
+        // claim, so the window runs from the last attempt.
         try {
-          const earlier = await db
+          const base = db
             .collection("notificationEvents")
             .where("senderId", "==", ping.senderId)
             .where("type", "==", "ping")
             .where("orderId", "==", ping.orderId)
-            .select("claimedAtMs")
-            .limit(50)
-            .get();
+            .select("claimedAtMs", "createdAt");
+          let earlier;
+          try {
+            earlier = await base.orderBy("createdAt", "desc").limit(5).get();
+          } catch (indexErr) {
+            logger.warn(
+              "ping cooldown ordered query failed (index?), " +
+                "falling back to bounded unordered read",
+              {code: indexErr && indexErr.code}
+            );
+            earlier = await base.limit(50).get();
+          }
           const previousMs = [];
           earlier.forEach((doc) => {
             if (doc.id === String(event.id)) return;
             const ms = doc.get("claimedAtMs");
             if (Number.isFinite(ms)) previousMs.push(ms);
           });
-          if (logic.pingOnCooldown(previousMs, Date.now())) {
+          if (
+            logic.pingCooldownDecision(previousMs, Date.now()) ===
+            "cooldown"
+          ) {
             logger.info("ping suppressed by cooldown", {
               orderId: ping.orderId,
             });
@@ -752,6 +863,33 @@ exports.telegramWebhook = onRequest(
     const reply = (text) =>
       telegramApi("sendMessage", {chat_id: chatId, text});
     const code = logic.parseStartCode(message.text);
+    // Re-audit Medium 5: private chat only. Redeeming in a
+    // group would send every order alert to the whole group.
+    // A code sent in a group is rejected WITHOUT being
+    // consumed (the same link works privately); non-code
+    // group chatter is ignored silently.
+    const chatDecision = logic.telegramChatDecision(
+      message.chat && message.chat.type,
+      Boolean(code)
+    );
+    if (chatDecision === "ignore") {
+      res.status(200).send("ok");
+      return;
+    }
+    if (chatDecision === "reject_group_code") {
+      await reply(
+        "TrustPay ချိတ်ဆက်မှုကို ဒီ bot နဲ့ private chat မှာပဲ " +
+          "လုပ်ရပါမယ် — group ထဲမှာ ချိတ်လို့ မရပါ (အော်ဒါ " +
+          "အကြောင်းကြားချက်တွေ group တစ်ခုလုံး မြင်ရနိုင်လို့ပါ)။ " +
+          "App Profile က link ကို private chat မှာ ပြန်နှိပ်ပါ။ / " +
+          "Link TrustPay in a private chat with this bot, not in " +
+          "a group — order alerts would be visible to everyone " +
+          "here. Tap the Connect Telegram link again and choose " +
+          "the private chat. Your link code was not used."
+      );
+      res.status(200).send("ok");
+      return;
+    }
     if (!code) {
       await reply(
         "TrustPay ချိတ်ရန် App ရဲ့ Profile ထဲက Connect Telegram ကို " +
@@ -770,10 +908,13 @@ exports.telegramWebhook = onRequest(
     // write the link, mark used. Concurrent replay of the
     // same code serializes: the loser re-reads used:true and
     // links nothing (previously get-then-set could link two
-    // chats to one code).
-    let redeemedUid = null;
+    // chats to one code). Re-audit Medium 5b: if the uid is
+    // already linked to a DIFFERENT chat, the link is NOT
+    // silently moved and the code is NOT consumed — the user
+    // disconnects in Profile first, then links again.
+    let outcome = null; // {uid} | {blocked: true} | null
     try {
-      redeemedUid = await db.runTransaction(async (tx) => {
+      outcome = await db.runTransaction(async (tx) => {
         const snap = await tx.get(codeRef);
         const status = logic.linkCodeStatus(
           snap.exists ? snap.data() : null,
@@ -781,7 +922,16 @@ exports.telegramWebhook = onRequest(
         );
         if (status !== "ok") return null;
         const uid = snap.get("uid");
-        tx.set(db.collection("telegramLinks").doc(uid), {
+        const linkRef = db.collection("telegramLinks").doc(uid);
+        const existing = await tx.get(linkRef);
+        if (
+          existing.exists &&
+          logic.linkOverwriteDecision(existing.get("chatId"), chatId) ===
+            "overwrite_blocked"
+        ) {
+          return {blocked: true};
+        }
+        tx.set(linkRef, {
           chatId,
           username,
           linkedAt: admin.firestore.FieldValue.serverTimestamp(),
@@ -790,18 +940,32 @@ exports.telegramWebhook = onRequest(
           used: true,
           usedAt: admin.firestore.FieldValue.serverTimestamp(),
         });
-        return uid;
+        return {uid};
       });
     } catch (err) {
       // Transient failure: 500 so Telegram retries the update
       // instead of the user losing the link silently.
-      logger.warn("telegram code redemption failed", {
+      logger.error("telegram code redemption failed", {
         code: err && err.code,
       });
       res.status(500).send("error");
       return;
     }
-    if (!redeemedUid) {
+    if (outcome && outcome.blocked) {
+      await reply(
+        "ဒီ TrustPay account က အခြား Telegram chat တစ်ခုနဲ့ " +
+          "ချိတ်ထားပြီးသား ဖြစ်နေပါတယ်။ အသစ် ချိတ်ချင်ရင် " +
+          "TrustPay Profile ထဲမှာ အရင် Disconnect လုပ်ပြီး " +
+          "Connect Telegram ကို ပြန်နှိပ်ပါ။ / This TrustPay " +
+          "account is already linked to a different Telegram " +
+          "chat. To move alerts here, disconnect Telegram in " +
+          "your TrustPay Profile first, then connect again. " +
+          "Your link code was not used."
+      );
+      res.status(200).send("ok");
+      return;
+    }
+    if (!outcome || !outcome.uid) {
       await reply(
         "ဒီ link က သက်တမ်းကုန်/သုံးပြီးသား ဖြစ်နေပါပြီ။ " +
           "TrustPay Profile ကနေ အသစ် ပြန်ချိတ်ပါ။ / This link " +
@@ -811,7 +975,7 @@ exports.telegramWebhook = onRequest(
       res.status(200).send("ok");
       return;
     }
-    logger.info("telegram linked", {uid: redeemedUid});
+    logger.info("telegram linked", {uid: outcome.uid});
     await reply(
       "TrustPay ချိတ်ဆက်ပြီးပါပြီ ✅ အော်ဒါ အကြောင်းကြားချက်တွေ " +
         "ဒီမှာ ရောက်လာပါမယ်။ / TrustPay connected ✅ Order " +
@@ -820,3 +984,206 @@ exports.telegramWebhook = onRequest(
     res.status(200).send("ok");
   }
 );
+
+/// Account reserve (re-audit C3 residual — bare reserve):
+/// the ONLY way an account listing becomes reserved or an
+/// account order is created. Rules deny both direct client
+/// writes; this function (Admin SDK) does them atomically:
+/// verify the Firebase ID token, build the order FROM the
+/// listing server-side, stamp reservedBy/reservedAt/
+/// reservedOrderId on the listing, create the order — one
+/// transaction, so reserve-without-order and
+/// order-without-reserve are both impossible.
+///
+/// Contract: POST JSON {listingId, requestId} with
+/// Authorization: Bearer <Firebase ID token>.
+/// 200 {orderId}; errors {error} with 400/401/403/404/409/
+/// 429 (see lib/reserve.js). requestId is the client's
+/// idempotency key: the order id is derived from
+/// (uid, requestId), a retry returns the same orderId, and
+/// reusing a requestId for a different listing is a 409.
+/// Caps: max 5 open account orders per buyer, max 20 reserve
+/// attempts per buyer per clock hour (reserveAttempts/{uid},
+/// Admin-SDK-only collection, rules default-deny).
+/// CORS: production PWA origin + localhost dev only.
+exports.reserveAccountOrder = onRequest(async (req, res) => {
+  const sendJson = (status, payload) => {
+    res.status(status).json(payload);
+  };
+  res.set("Cache-Control", "no-store");
+  res.set("Vary", "Origin");
+  const origin = req.get("origin");
+  const allowedOrigin = reserve.corsAllowedOrigin(origin);
+  if (origin && !allowedOrigin) {
+    sendJson(403, {error: "Origin not allowed."});
+    return;
+  }
+  if (allowedOrigin) {
+    res.set("Access-Control-Allow-Origin", allowedOrigin);
+    res.set("Access-Control-Allow-Methods", "POST, OPTIONS");
+    res.set("Access-Control-Allow-Headers", "Authorization, Content-Type");
+    res.set("Access-Control-Max-Age", "3600");
+  }
+  if (req.method === "OPTIONS") {
+    res.status(204).send("");
+    return;
+  }
+  if (req.method !== "POST") {
+    sendJson(405, {error: "POST required."});
+    return;
+  }
+  const contentLength = Number(req.get("content-length") || 0);
+  if (contentLength > 4096) {
+    sendJson(400, {error: "Request too large."});
+    return;
+  }
+  let body = req.body;
+  if (typeof body === "string") {
+    try {
+      body = JSON.parse(body);
+    } catch (_) {
+      body = null;
+    }
+  }
+  const validated = reserve.validateReserveRequest(body);
+  if (!validated.ok) {
+    sendJson(validated.status, {error: validated.error});
+    return;
+  }
+  const authHeader = req.get("authorization") || "";
+  const tokenMatch = authHeader.match(/^Bearer\s+(.+)$/i);
+  if (!tokenMatch) {
+    sendJson(401, {error: "Sign in required."});
+    return;
+  }
+  let decoded;
+  try {
+    decoded = await admin.auth().verifyIdToken(tokenMatch[1].trim(), true);
+  } catch (err) {
+    logger.warn("reserve token verification failed", {
+      code: err && err.code,
+    });
+    sendJson(401, {error: "Sign in required."});
+    return;
+  }
+  const buyerId = decoded.uid;
+  if (!decoded.email || decoded.email_verified !== true) {
+    sendJson(403, {error: "A verified email is required."});
+    return;
+  }
+  const {listingId, requestId, expectedPriceMmk} = validated;
+  const orderId = reserve.reserveOrderId(buyerId, requestId);
+  const listingRef = db.collection("accountListings").doc(listingId);
+  const orderRef = db.collection("orders").doc(orderId);
+  const userRef = db.collection("users").doc(buyerId);
+  const counterRef = db.collection("reserveAttempts").doc(buyerId);
+  try {
+    const outcome = await db.runTransaction(async (tx) => {
+      const userSnap = await tx.get(userRef);
+      if (!userSnap.exists) {
+        return {status: 403, error: "Complete sign-up before ordering."};
+      }
+      const orderSnap = await tx.get(orderRef);
+      const idem = reserve.idempotencyDecision(
+        orderSnap.exists ? orderSnap.data() : null,
+        {buyerId, listingId}
+      );
+      if (idem === "return_existing") return {orderId};
+      if (idem === "conflict") {
+        return {
+          status: 409,
+          error: "requestId was already used for a different order.",
+        };
+      }
+      // ALL reads before ANY write (Firestore transaction
+      // rule): counter, listing, and the buyer's OPEN
+      // account orders for the cap. Re-audit2: query the
+      // open statuses directly (equality + status-in merge
+      // on single-field indexes, no composite index needed)
+      // and stop at the cap — the old buyerId scan capped
+      // at 500 let a buyer with >500 history orders bypass
+      // the cap and cost 500 reads per attempt.
+      const counterSnap = await tx.get(counterRef);
+      const listingSnap = await tx.get(listingRef);
+      const buyerOrders = await tx.get(
+        db
+          .collection("orders")
+          .where("buyerId", "==", buyerId)
+          .where("type", "==", "account")
+          .where("status", "in", reserve.OPEN_ORDER_STATUSES)
+          .select("type", "status")
+          .limit(reserve.MAX_OPEN_ACCOUNT_ORDERS)
+      );
+      // Hourly attempt cap, counted transactionally. Failed
+      // attempts below still commit this increment (the
+      // callback returns an error outcome instead of
+      // throwing), so probing/griefing burns the budget.
+      const attempt = reserve.attemptDecision(
+        counterSnap.exists ? counterSnap.data() : null,
+        Date.now()
+      );
+      if (!attempt.allowed) {
+        return {
+          status: 429,
+          error: "Too many reserve attempts. Try again later.",
+        };
+      }
+      tx.set(counterRef, {
+        hourBucket: attempt.hourBucket,
+        count: attempt.nextCount,
+        updatedAt: admin.firestore.FieldValue.serverTimestamp(),
+        expiresAt: admin.firestore.Timestamp.fromMillis(
+          Date.now() + 48 * 60 * 60 * 1000
+        ),
+      });
+      const listing = listingSnap.exists ? listingSnap.data() : null;
+      const listingCheck = reserve.validateListingForReserve(
+        listing,
+        buyerId,
+        expectedPriceMmk
+      );
+      if (!listingCheck.ok) {
+        return {status: listingCheck.status, error: listingCheck.error};
+      }
+      const openCount = reserve.countOpenAccountOrders(
+        buyerOrders.docs.map((doc) => doc.data())
+      );
+      if (openCount >= reserve.MAX_OPEN_ACCOUNT_ORDERS) {
+        return {
+          status: 429,
+          error:
+            "You already have 5 open account orders. " +
+            "Finish or cancel one first.",
+        };
+      }
+      const now = admin.firestore.FieldValue.serverTimestamp();
+      tx.set(
+        orderRef,
+        reserve.buildAccountOrder({
+          orderId,
+          listingId,
+          listing,
+          buyerId,
+          now,
+        })
+      );
+      tx.update(listingRef, {
+        status: "reserved",
+        reservedBy: buyerId,
+        reservedAt: now,
+        reservedOrderId: orderId,
+        updatedAt: now,
+      });
+      return {orderId};
+    });
+    if (outcome.orderId) {
+      logger.info("account reserved", {orderId: outcome.orderId, listingId});
+      sendJson(200, {orderId: outcome.orderId});
+    } else {
+      sendJson(outcome.status || 400, {error: outcome.error || "Failed."});
+    }
+  } catch (err) {
+    logger.error("reserveAccountOrder failed", {code: err && err.code});
+    sendJson(500, {error: "Could not reserve. Please try again."});
+  }
+});

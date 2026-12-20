@@ -46,6 +46,22 @@ firebase.initializeApp({
 
 const messaging = firebase.messaging();
 
+// Same-origin allowlist for notification click URLs (re-audit
+// FCM SW): a payload URL must never open an external site
+// (phishing via a forged/compromised sender). Relative paths
+// and absolute URLs on THIS origin pass (path+query+hash
+// only); everything else — external, protocol-relative,
+// javascript:/data:, backslash tricks — falls back to '/'.
+function safeNotificationUrl(raw) {
+  try {
+    const url = new URL(raw || '/', self.location.origin);
+    if (url.origin !== self.location.origin) return '/';
+    return url.pathname + url.search + url.hash;
+  } catch (e) {
+    return '/';
+  }
+}
+
 // Take over promptly when a fixed worker ships, instead of
 // waiting for every tab to close (a stale worker can keep
 // swallowing notifications). Compat SDK stays 10.13.2: it is
@@ -89,7 +105,7 @@ messaging.onBackgroundMessage((payload) => {
     requireInteraction: true,
     tag: data.tag || 'trustpay-update',
     data: {
-      url: data.url || '/',
+      url: safeNotificationUrl(data.url),
     },
   };
   return self.registration.showNotification(title, options).catch(() =>
@@ -108,8 +124,11 @@ messaging.onBackgroundMessage((payload) => {
 // otherwise open the app (at data.url when the sender provided one).
 self.addEventListener('notificationclick', (event) => {
   event.notification.close();
-  const url =
-    (event.notification.data && event.notification.data.url) || '/';
+  // Re-validate at click time too: notifications stored by an
+  // older worker may carry an unchecked URL.
+  const url = safeNotificationUrl(
+    event.notification.data && event.notification.data.url
+  );
   event.waitUntil(
     self.clients
       .matchAll({ type: 'window', includeUncontrolled: true })

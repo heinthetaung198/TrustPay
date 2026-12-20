@@ -119,61 +119,49 @@ void main() {
       }
     });
 
-    test('ordinary names pass, including Gary alone', () {
+    test('ordinary names pass; Gary alone is reserved (re-audit)', () {
       for (final name in [
         'Ko Zaw',
-        'Gary',
         'Ma Thida',
         'Aung Khant',
         'အောင်ခန့်',
+        'Arnold 77',
         '',
       ]) {
         expect(isReservedDisplayName(name), isFalse, reason: name);
       }
+      // A seller/agent called just "Gary" reads as Admin Gary
+      // in the escrow chat.
+      expect(isReservedDisplayName('Gary'), isTrue);
     });
 
-    test('safeDisplayName falls back for reserved/empty', () {
+    test('safeDisplayName falls back for reserved/empty/email', () {
       expect(safeDisplayName('Admin Gary', fallback: 'Buyer'), 'Buyer');
       expect(safeDisplayName(null, fallback: 'Buyer'), 'Buyer');
       expect(safeDisplayName('  Ko Zaw ', fallback: 'Buyer'), 'Ko Zaw');
+      expect(safeDisplayName('ko@example.com', fallback: 'Buyer'),
+          'Buyer');
     });
 
-    test('ownDisplayName: displayName ?? email ?? label (rules sync)',
-        () {
-      // Exactly what firestore.rules isOwnName accepts.
-      expect(
-          ownDisplayName(
-              displayName: 'Ko Zaw',
-              email: 'ko@example.com',
-              fallback: 'Agent'),
+    test('ownDisplayName: displayName ?? label, NEVER email', () {
+      expect(ownDisplayName(displayName: 'Ko Zaw', fallback: 'Agent'),
           'Ko Zaw');
+      // No email parameter exists anymore: a missing/reserved/
+      // over-long/email-shaped display name gets the generic
+      // role label, never the address or its local-part.
+      expect(ownDisplayName(displayName: null, fallback: 'Agent'),
+          'Agent');
       expect(
-          ownDisplayName(
-              displayName: null,
-              email: 'ko@example.com',
-              fallback: 'Agent'),
-          'ko@example.com');
-      expect(
-          ownDisplayName(
-              displayName: 'Admin Gary',
-              email: 'ko@example.com',
-              fallback: 'Seller'),
-          'ko@example.com');
-      expect(
-          ownDisplayName(
-              displayName: 'x' * 61,
-              email: 'ko@example.com',
-              fallback: 'Buyer'),
-          'ko@example.com');
-      expect(ownDisplayName(fallback: 'Seller'), 'Seller');
-      expect(
-          ownDisplayName(
-              displayName: 'Admin Gary',
-              email: 'admin@example.com',
-              fallback: 'Buyer'),
+          ownDisplayName(displayName: 'Admin Gary', fallback: 'Seller'),
+          'Seller');
+      expect(ownDisplayName(displayName: 'x' * 61, fallback: 'Buyer'),
           'Buyer');
-      // Never a localized fallback from this helper's callers.
-      expect(ownDisplayName(displayName: '', email: '', fallback: 'Agent'),
+      expect(
+          ownDisplayName(
+              displayName: 'ko@example.com', fallback: 'Buyer'),
+          'Buyer');
+      expect(ownDisplayName(fallback: 'Seller'), 'Seller');
+      expect(ownDisplayName(displayName: '', fallback: 'Agent'),
           'Agent');
     });
 

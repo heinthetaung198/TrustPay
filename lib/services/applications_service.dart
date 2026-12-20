@@ -32,6 +32,7 @@ import 'package:flutter/foundation.dart';
 import '../data.dart';
 import '../name_screening.dart';
 import 'auth_service.dart';
+import 'stream_limits.dart';
 
 class ApplicationsService {
   final FirebaseFirestore? _firestoreOverride;
@@ -135,6 +136,7 @@ class ApplicationsService {
       yield* collection
           .where('status', isEqualTo: 'pending')
           .orderBy('createdAt', descending: true)
+          .limit(kPendingApplicationsLimit)
           .snapshots()
           .map((snap) => snap.docs
               .map((d) {

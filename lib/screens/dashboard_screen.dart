@@ -3,6 +3,7 @@ import 'package:provider/provider.dart';
 
 import '../l10n.dart';
 import '../language_scope.dart';
+import '../name_screening.dart';
 import '../services/auth_service.dart';
 import '../tp_app_bar.dart';
 import '../widgets.dart';
@@ -146,9 +147,9 @@ class DashboardScreen extends StatelessWidget {
   /// details cannot be shown here — only the state + note.
   Widget _pendingState(BuildContext context, AuthService auth) {
     final l10n = LanguageScope.l10nOf(context, this.l10n);
-    final name = auth.currentUser?.displayName ??
-        auth.currentUser?.email ??
-        '';
+    // Never the email as a display name (re-audit H4).
+    final name = safeDisplayName(auth.currentUser?.displayName,
+        fallback: l10n('trustPayUser'));
     return Center(
       child: Padding(
         padding: const EdgeInsets.all(24),

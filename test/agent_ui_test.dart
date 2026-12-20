@@ -1041,7 +1041,7 @@ class _FakeListingsSnapshot extends Fake
       _listings.map(_FakeListingsDoc.new).toList();
 }
 
-// ignore: subtype_of_sealed_class
+// ignore: subtype_of_sealed_class, must_be_immutable
 class _FakeListingsQuery extends Fake
     implements CollectionReference<Map<String, dynamic>> {
   _FakeListingsQuery({List<Listing>? listings, Object? error})
@@ -1050,6 +1050,9 @@ class _FakeListingsQuery extends Fake
 
   final List<Listing> _listings;
   final Object? _error;
+
+  /// Stream cap from stream_limits.dart; snapshots truncate.
+  int? limitValue;
 
   @override
   Query<Map<String, dynamic>> where(
@@ -1078,6 +1081,12 @@ class _FakeListingsQuery extends Fake
   }
 
   @override
+  Query<Map<String, dynamic>> limit(int limit) {
+    limitValue = limit;
+    return this;
+  }
+
+  @override
   Stream<QuerySnapshot<Map<String, dynamic>>> snapshots({
     bool includeMetadataChanges = false,
     ListenSource source = ListenSource.defaultSource,
@@ -1085,7 +1094,9 @@ class _FakeListingsQuery extends Fake
     if (_error != null) {
       return Stream<QuerySnapshot<Map<String, dynamic>>>.error(_error);
     }
-    return Stream.value(_FakeListingsSnapshot(_listings));
+    final cap = limitValue;
+    return Stream.value(_FakeListingsSnapshot(
+        cap == null ? _listings : _listings.take(cap).toList()));
   }
 }
 

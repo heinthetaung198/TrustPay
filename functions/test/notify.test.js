@@ -393,15 +393,21 @@ test("H2: constant-time secret compare", () => {
   assert.equal(logic.constantTimeEqual("x", undefined), false);
 });
 
-test("C2: account listing sync guard (seller + reserved + reserver)", () => {
+test("re-audit: account listing sync needs exact reservedOrderId binding", () => {
   const acctOrder = {
     id: "ord1",
     buyerId: "buyer1",
     agentId: "seller1",
     type: "account",
     listingId: "lst1",
+    status: "completed",
   };
-  const reserved = {sellerId: "seller1", status: "reserved"};
+  const reserved = {
+    sellerId: "seller1",
+    status: "reserved",
+    reservedBy: "buyer1",
+    reservedOrderId: "ord1",
+  };
   assert.equal(logic.canSyncAccountListing(acctOrder, reserved), true);
   // Someone else's reserved listing: crafted order flips nothing.
   assert.equal(
@@ -417,25 +423,47 @@ test("C2: account listing sync guard (seller + reserved + reserver)", () => {
     logic.canSyncAccountListing(acctOrder, {...reserved, status: "active"}),
     false
   );
-  // reservedBy / reservedOrderId checked when present.
+  // Same buyer, SECOND order: reservedOrderId binds to ord1 only.
   assert.equal(
-    logic.canSyncAccountListing(acctOrder, {...reserved, reservedBy: "buyer1"}),
-    true
+    logic.canSyncAccountListing({...acctOrder, id: "ord2"}, reserved),
+    false
   );
   assert.equal(
     logic.canSyncAccountListing(acctOrder, {...reserved, reservedBy: "other"}),
     false
   );
+  // Legacy reservation without reservedOrderId: NEVER auto-flip
+  // (admin releases manually), even for the right buyer/seller.
+  const legacy = {sellerId: "seller1", status: "reserved", reservedBy: "buyer1"};
+  assert.equal(logic.canSyncAccountListing(acctOrder, legacy), false);
   assert.equal(
-    logic.canSyncAccountListing(acctOrder, {...reserved, reservedOrderId: "ord1"}),
-    true
+    logic.canSyncAccountListing(acctOrder, {...legacy, reservedOrderId: ""}),
+    false
   );
   assert.equal(
-    logic.canSyncAccountListing(acctOrder, {...reserved, reservedOrderId: "ordX"}),
+    logic.canSyncAccountListing(acctOrder, {sellerId: "seller1", status: "reserved"}),
     false
   );
   assert.equal(logic.canSyncAccountListing(acctOrder, null), false);
   assert.equal(logic.canSyncAccountListing(null, reserved), false);
+});
+
+test("re-audit: listing sync target — completed sold, cancel/refund active, disputed frozen", () => {
+  const base = {type: "account", listingId: "lst1"};
+  assert.equal(logic.accountListingSyncTarget({...base, status: "completed"}), "sold");
+  assert.equal(logic.accountListingSyncTarget({...base, status: "cancelled"}), "active");
+  assert.equal(logic.accountListingSyncTarget({...base, status: "refunded"}), "active");
+  // Dispute freeze: no flip while disputed, whatever the stage.
+  for (const status of ["disputed", "pending_agent", "pending_payment",
+                        "paid", "confirmed", "agent_sent"]) {
+    assert.equal(logic.accountListingSyncTarget({...base, status}), null, status);
+  }
+  // Money orders never sync an account listing.
+  assert.equal(
+    logic.accountListingSyncTarget({type: "money", status: "completed"}),
+    null
+  );
+  assert.equal(logic.accountListingSyncTarget(null), null);
 });
 
 test("M1: claim decision — duplicate, stale takeover, legacy", () => {
@@ -548,6 +576,7 @@ test("C2: valid money/account orders pass economics validation", () => {
     true
   );
   const acct = {
+    id: "accOrd1",
     buyerId: "buyer1",
     agentId: "seller1",
     listingId: "lst3",
@@ -562,10 +591,32 @@ test("C2: valid money/account orders pass economics validation", () => {
   };
   assert.equal(
     logic.validateOrderEconomics(acct, {
-      listing: {sellerId: "seller1", priceMmk: 150000, title: "MLBB account"},
+      listing: {
+        sellerId: "seller1", priceMmk: 150000, title: "MLBB account",
+        status: "reserved", reservedBy: "buyer1",
+        reservedOrderId: "accOrd1",
+      },
     }).ok,
     true
   );
+  // Unbound account orders are flagged: listing not reserved,
+  // legacy reservation without reservedOrderId, or reserved
+  // for a different order.
+  for (const [listing, issue] of [
+    [{sellerId: "seller1", priceMmk: 150000, title: "MLBB account",
+      status: "active"}, "listing_not_reserved"],
+    [{sellerId: "seller1", priceMmk: 150000, title: "MLBB account",
+      status: "reserved", reservedBy: "buyer1"},
+     "listing_reserved_without_order_id"],
+    [{sellerId: "seller1", priceMmk: 150000, title: "MLBB account",
+      status: "reserved", reservedBy: "buyer1",
+      reservedOrderId: "otherOrder"},
+     "listing_reserved_for_other_order"],
+  ]) {
+    const v = logic.validateOrderEconomics(acct, {listing});
+    assert.equal(v.ok, false, issue);
+    assert.ok(v.issues.includes(issue), issue);
+  }
   // Floating listing: stored snapshot cannot verify locked
   // price, so a moved price is not flagged.
   assert.equal(
@@ -662,4 +713,133 @@ test("C2: warning is appended to admin notification copy only when passed", () =
     warning: "⚠️ Suspicious order (total_mismatch).",
   });
   assert.match(tg.text, /Suspicious order/);
+});
+
+test("re-audit C4: notification senderName screening", () => {
+  const acct = {buyerId: "buyer1", agentId: "agent1"};
+  // Only an admin senderId may be labelled Admin Gary.
+  assert.equal(
+    logic.safeSenderName({
+      senderName: "Arnold 77", senderId: "admin1",
+      order: acct, adminUids: ["admin1"],
+    }),
+    "Admin Gary"
+  );
+  // Stored "Admin Gary" from a non-admin (legacy/forged doc)
+  // becomes the role label, in every spelling trick.
+  for (const name of ["Admin Gary", "Adm1n Gary", "ADMIN", "Trust-Pay",
+                      "TrustPay Official", "support team", "escrow desk",
+                      "အက်ဒမင် Gary",
+                      // Re-audit2 exotic lookalikes (NFKC + small caps).
+                      "Ⓐⓓⓜⓘⓝ", "ᴀᴅᴍɪɴ", "𝗔𝗱𝗺𝗶𝗻", "𝒜𝒹𝓂𝒾𝓃",
+                      "𝔄𝔡𝔪𝔦𝔫", "Ａｄｍｉｎ", "օfficial", "ᵃᵈᵐⁱⁿ",
+                      "Gary", "KPay Official"]) {
+    assert.equal(
+      logic.safeSenderName({
+        senderName: name, senderId: "buyer1",
+        order: acct, adminUids: ["admin1"],
+      }),
+      "Buyer",
+      name
+    );
+    assert.equal(
+      logic.safeSenderName({
+        senderName: name, senderId: "agent1",
+        order: acct, adminUids: ["admin1"],
+      }),
+      "Agent",
+      name
+    );
+  }
+  // Unknown sender + reserved name: generic label, never Admin.
+  assert.equal(
+    logic.safeSenderName({senderName: "Admin Gary", senderId: "x9"}),
+    "TrustPay user"
+  );
+  // Ordinary names pass through, capped and cleaned.
+  assert.equal(
+    logic.safeSenderName({
+      senderName: "  Aung\nMin  ", senderId: "agent1",
+      order: acct, adminUids: ["admin1"],
+    }),
+    "Aung Min"
+  );
+  assert.equal(
+    logic.safeSenderName({senderName: "", senderId: "buyer1", order: acct}),
+    "Buyer"
+  );
+  // End to end through notificationFor / telegram text.
+  const note = logic.notificationFor("new_message", acct, {
+    senderName: "Admin Gary", senderId: "buyer1",
+    adminUids: ["admin1"], text: "send KPay to 09...",
+  });
+  assert.match(note.body, /^Buyer: /);
+  assert.doesNotMatch(note.body, /Admin Gary/);
+  const adminNote = logic.notificationFor("new_message", acct, {
+    senderName: "whatever", senderId: "admin1",
+    adminUids: ["admin1"], text: "hello",
+  });
+  assert.match(adminNote.body, /^Admin Gary: /);
+});
+
+test("re-audit: telegram private-chat only + link overwrite", () => {
+  assert.equal(logic.telegramChatDecision("private", true), "private");
+  assert.equal(logic.telegramChatDecision("private", false), "private");
+  for (const type of ["group", "supergroup", "channel", undefined]) {
+    assert.equal(
+      logic.telegramChatDecision(type, true), "reject_group_code", String(type));
+    assert.equal(logic.telegramChatDecision(type, false), "ignore", String(type));
+  }
+  // No existing link, or same chat re-linking: allowed.
+  assert.equal(logic.linkOverwriteDecision(null, 123), "link");
+  assert.equal(logic.linkOverwriteDecision(undefined, 123), "link");
+  assert.equal(logic.linkOverwriteDecision(123, 123), "link");
+  assert.equal(logic.linkOverwriteDecision("123", 123), "link");
+  // Different chat: blocked until disconnect in Profile.
+  assert.equal(logic.linkOverwriteDecision(123, 456), "overwrite_blocked");
+  assert.equal(logic.linkOverwriteDecision(-100123, 456), "overwrite_blocked");
+});
+
+test("re-audit: ping cooldown decided from the latest ping", () => {
+  const now = 10_000_000;
+  // Unordered history (fallback query): the recent ping is
+  // buried among old ones and must still trigger cooldown.
+  const buried = [
+    now - 60 * 60 * 1000, now - 30 * 60 * 1000,
+    now - 60 * 1000, // 1 minute ago — inside cooldown
+    now - 2 * 60 * 60 * 1000,
+  ];
+  assert.equal(logic.latestPingMs(buried), now - 60 * 1000);
+  assert.equal(logic.pingCooldownDecision(buried, now), "cooldown");
+  // Ordered desc (the real query shape): same decision.
+  const ordered = [...buried].sort((a, b) => b - a);
+  assert.equal(logic.pingCooldownDecision(ordered, now), "cooldown");
+  // Latest ping older than the window: send.
+  assert.equal(
+    logic.pingCooldownDecision([now - logic.PING_COOLDOWN_MS - 1], now),
+    "send"
+  );
+  assert.equal(logic.pingCooldownDecision([], now), "send");
+  assert.equal(logic.pingCooldownDecision([NaN, "x", null], now), "send");
+  assert.equal(logic.latestPingMs([]), null);
+});
+
+test("re-audit C2: suspicious-order admin warning survives the rate cap", () => {
+  assert.deepEqual(
+    logic.newOrderNotifyPlan({verdictOk: true, overLimit: false}),
+    {sendOthers: true, sendAdminWarning: false, status: "completed"}
+  );
+  assert.deepEqual(
+    logic.newOrderNotifyPlan({verdictOk: true, overLimit: true}),
+    {sendOthers: false, sendAdminWarning: false, status: "rate_limited"}
+  );
+  assert.deepEqual(
+    logic.newOrderNotifyPlan({verdictOk: false, overLimit: false}),
+    {sendOthers: true, sendAdminWarning: true, status: "completed"}
+  );
+  // The residual: over cap + suspicious still warns the admin.
+  assert.deepEqual(
+    logic.newOrderNotifyPlan({verdictOk: false, overLimit: true}),
+    {sendOthers: false, sendAdminWarning: true, status: "completed"}
+  );
 });

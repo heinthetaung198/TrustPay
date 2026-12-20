@@ -19,7 +19,8 @@ import '../widgets.dart';
 /// agent/admin when they posted. Buying opens the same escrow
 /// chat as money trades (Buyer / Seller / Admin Gary, 1% fee):
 /// the order lands via [onOpenEscrow], which reserves the
-/// listing + creates the order in one transaction.
+/// listing + creates the order server-side (reserveAccountOrder
+/// function — no client reserve write).
 class AccountMarketScreen extends StatefulWidget {
   final L10n l10n;
   final bool myanmar;
@@ -527,6 +528,12 @@ class AccountListingCard extends StatelessWidget {
   /// (sell-form preview); never shown on your own listing.
   final VoidCallback? onReport;
 
+  /// Load the seller image immediately (sell-form preview of
+  /// your OWN url). In the market list this stays false: a
+  /// seller-controlled URL must not auto-load on every
+  /// viewer's device (tracking, re-audit M3) — tap to view.
+  final bool autoLoadImage;
+
   const AccountListingCard({
     required this.l10n,
     required this.listing,
@@ -536,6 +543,7 @@ class AccountListingCard extends StatelessWidget {
     required this.onDelete,
     required this.onMarkSold,
     this.onReport,
+    this.autoLoadImage = false,
     super.key,
   });
 
@@ -560,7 +568,8 @@ class AccountListingCard extends StatelessWidget {
         child: Row(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            _thumb(),
+            _ListingThumb(l10n: l10n, listing: listing,
+                autoLoad: autoLoadImage),
             const SizedBox(width: 12),
             Expanded(
               child: Column(
@@ -735,7 +744,35 @@ class AccountListingCard extends StatelessWidget {
     );
   }
 
-  Widget _thumb() {
+}
+
+/// Listing thumbnail. A seller-supplied https image is NEVER
+/// auto-loaded in the market list (re-audit M3): the host
+/// would learn every viewer's IP/UA/timing just for scrolling
+/// past. The placeholder shows an eye badge; tapping loads
+/// the image (that one request is then the viewer's choice).
+/// Invalid/empty URLs keep the plain placeholder. The
+/// sell-form preview of your own URL auto-loads.
+class _ListingThumb extends StatefulWidget {
+  final L10n l10n;
+  final AccountListing listing;
+  final bool autoLoad;
+  const _ListingThumb({
+    required this.l10n,
+    required this.listing,
+    this.autoLoad = false,
+  });
+
+  @override
+  State<_ListingThumb> createState() => _ListingThumbState();
+}
+
+class _ListingThumbState extends State<_ListingThumb> {
+  bool _revealed = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final listing = widget.listing;
     final placeholder = Container(
       width: 64,
       height: 64,
@@ -751,13 +788,39 @@ class AccountListingCard extends StatelessWidget {
         color: TpColors.blue,
       ),
     );
-    // Never auto-load a URL that fails the https/host sanity
-    // check (audit M3) — a direct-API listing could otherwise
-    // track every viewer's device.
     if (!FirestoreAccountListingsService.isValidImageUrl(
             listing.imageUrl) ||
         listing.imageUrl.trim().isEmpty) {
       return placeholder;
+    }
+    if (!widget.autoLoad && !_revealed) {
+      return Semantics(
+        button: true,
+        label: widget.l10n('tapToViewImage'),
+        child: InkWell(
+          key: ValueKey('accountThumbTap_${listing.id}'),
+          borderRadius: BorderRadius.circular(12),
+          onTap: () => setState(() => _revealed = true),
+          child: Stack(
+            children: [
+              placeholder,
+              Positioned(
+                right: 4,
+                bottom: 4,
+                child: Container(
+                  padding: const EdgeInsets.all(3),
+                  decoration: BoxDecoration(
+                    color: TpColors.blue,
+                    borderRadius: BorderRadius.circular(8),
+                  ),
+                  child: const Icon(Icons.visibility_outlined,
+                      size: 13, color: Colors.white),
+                ),
+              ),
+            ],
+          ),
+        ),
+      );
     }
     return ClipRRect(
       borderRadius: BorderRadius.circular(12),
@@ -830,6 +893,11 @@ class _SellAccountScreenState extends State<SellAccountScreen> {
       return l10n('enterDescription');
     }
     if (_priceValue == null) return l10n('enterValidPrice');
+    if (isImpersonatingListingTitle(_title.text) ||
+        isImpersonatingListingTitle(_platform.text) ||
+        isImpersonatingListingDescription(_description.text)) {
+      return l10n('listingTextNotAllowed');
+    }
     final url = _imageUrl.text.trim();
     if (!FirestoreAccountListingsService.isValidImageUrl(url)) {
       return l10n('invalidImageUrl');
@@ -864,11 +932,10 @@ class _SellAccountScreenState extends State<SellAccountScreen> {
     final listing = AccountListing(
       id: '',
       sellerId: uid,
-      // Own name: displayName ?? email ?? 'Seller' — exactly
+      // Own name: displayName ?? 'Seller' (never email) — exactly
       // what the rules accept; never the localized label.
       sellerName: ownDisplayName(
           displayName: auth.currentUser?.displayName,
-          email: auth.currentUser?.email,
           fallback: 'Seller'),
       // Verified = approved agent or admin at post time; the
       // rules re-check this against the caller's real role.
@@ -1052,6 +1119,7 @@ class _SellAccountScreenState extends State<SellAccountScreen> {
                 l10n: l10n,
                 listing: _preview,
                 isMine: true,
+                autoLoadImage: true,
                 canDelete: false,
                 onBuy: () {},
                 onDelete: () {},

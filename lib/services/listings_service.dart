@@ -38,6 +38,7 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 import '../data.dart';
 import '../name_screening.dart';
 import '../rates.dart';
+import 'stream_limits.dart';
 
 class ListingsService {
   final FirebaseFirestore? _firestoreOverride;
@@ -84,7 +85,10 @@ class ListingsService {
     }
     try {
       await for (final snap
-          in collection.where('active', isEqualTo: true).snapshots()) {
+          in collection
+              .where('active', isEqualTo: true)
+              .limit(kPublicListingsLimit)
+              .snapshots()) {
         yield _sortedNewestFirst(_fromSnapshot(snap));
       }
     } catch (_) {
@@ -104,7 +108,10 @@ class ListingsService {
     }
     try {
       await for (final snap
-          in collection.where('agentId', isEqualTo: uid).snapshots()) {
+          in collection
+              .where('agentId', isEqualTo: uid)
+              .limit(kMyListingsLimit)
+              .snapshots()) {
         yield _sortedNewestFirst(_fromSnapshot(snap));
       }
     } catch (_) {

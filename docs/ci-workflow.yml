@@ -1,0 +1,121 @@
+# TrustPay CI — NOT ACTIVE YET. This file lives in docs/ because
+# Muse's GitHub snapshot push cannot create .github/workflows/*
+# files. To activate (Gary, once, ~2 minutes in the GitHub web UI):
+#
+#   1. Open https://github.com/heinthetaung198/TrustPay
+#   2. "Add file" -> "Create new file"
+#   3. Name it exactly:  .github/workflows/ci.yml
+#      (typing the slashes creates the folders)
+#   4. Paste the ENTIRE contents of this file, commit to main.
+#   5. Open the Actions tab: "TrustPay CI" should run on that
+#      commit. Green = active. If the Flutter job fails only on
+#      golden-image tests, see the golden note in that job.
+#
+# After activation this docs/ copy is the reference; keep the two
+# in sync when editing (edit here, re-paste there).
+#
+# Cost: public repo, GitHub Actions minutes are free. No secrets
+# are used or needed — CI never deploys anything. Deploys stay
+# manual and in the README order (indexes -> functions by name ->
+# rules -> client); CI only proves the code passes its tests.
+
+name: TrustPay CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  flutter:
+    name: Flutter analyze + test
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      # Pinned to the dev VM's Flutter (pubspec.yaml: deps are
+      # capped for Dart 3.9 / Flutter 3.35.7). Bump this and
+      # vercel-build.sh together, deliberately — never float on
+      # stable (SECURITY.md section 10).
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: "3.35.7"
+          channel: stable
+          cache: true
+
+      - name: Dependencies
+        run: flutter pub get
+
+      - name: Analyze
+        run: flutter analyze
+
+      # Includes golden-image tests (test/goldens/, 390px EN +
+      # Myanmar). Goldens were rendered on the dev VM; font
+      # rasterisation can differ on the CI runner. If ONLY
+      # goldens fail on the first CI run, regenerate them on CI
+      # (flutter test --update-goldens in a throwaway branch,
+      # eyeball the diffs at phone width, commit) — do not just
+      # delete or skip them, they are the phone-width Myanmar
+      # truncation guard.
+      - name: Test
+        run: flutter test
+
+  functions:
+    name: Functions test + syntax
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      # No npm install: the tests import only functions/lib/*
+      # (pure logic, node builtins). index.js itself needs
+      # firebase-admin/firebase-functions, which are not
+      # installed here — node --check parses it without running
+      # it, catching syntax errors only. There is no
+      # package-lock.json yet (README "Develop"); when one
+      # lands, add `npm ci` + a require smoke test here.
+      - name: Syntax check
+        run: |
+          node --check functions/index.js
+          node --check functions/lib/logic.js
+          node --check functions/lib/reserve.js
+
+      - name: Unit tests
+        working-directory: functions
+        run: npm test
+
+  rules:
+    name: Firestore rules sanity
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      # Offline sanity only (balanced delimiters, audit clauses
+      # present). The real emulator suite (rules-tests/,
+      # npm test) needs Java + firebase-tools and a lockfile;
+      # add it as its own job once rules-tests has one — until
+      # then emulator runs stay a pre-publish manual step
+      # (SECURITY.md section 7).
+      - name: Rules sanity check
+        run: node rules-tests/sanity-check.mjs
+
+      - name: JSON config parses
+        run: |
+          python3 -m json.tool firebase.json > /dev/null
+          python3 -m json.tool firestore.indexes.json > /dev/null
+          python3 -m json.tool functions/package.json > /dev/null

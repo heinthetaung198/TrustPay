@@ -34,7 +34,7 @@ rules_version = '2';
 //  - Chat clients can never write system lines (C4): isSystem
 //    must be false, the key set is closed, and senderName must
 //    be the caller's own name (users doc displayName, Google
-//    token name, or own email). The app's system lines are
+//    token name, never email). The app's system lines are
 //    local UI strings only; nothing writes isSystem:true.
 //  - Every client-written createdAt/updatedAt must be the
 //    server time (H1: == request.time, i.e. the client must use
@@ -55,6 +55,34 @@ rules_version = '2';
 //  - FCM tokens and Telegram links are readable by their OWNER
 //    only (M2/H5); Cloud Functions use the Admin SDK and bypass
 //    rules, so notifications do not need admin client reads.
+//  - Re-audit 2026-12-20 residuals:
+//    * isAdmin() also requires email_verified == true, so an
+//      unverified email/password registration of the admin
+//      address (if that provider is ever enabled) gains
+//      nothing.
+//    * Disputes open ONLY from paid/confirmed/agent_sent. A
+//      pre-payment dispute froze the order (no expiry
+//      auto-cancel) and an account listing reserved forever,
+//      and admin Close then marked it sold instead of
+//      refunded. Before payment the exits are reject /
+//      buyer-cancel / expiry-cancel, which release cleanly.
+//    * Account reserve + account-order creation are
+//      FUNCTION-ONLY (reserveAccountOrder, Admin SDK): no
+//      client may create an account order or move a listing
+//      active -> reserved, so bare reserve and
+//      order-without-reserve are both impossible. The
+//      function stamps reservedBy + reservedAt +
+//      reservedOrderId atomically with the order; the status
+//      function flips a listing only for that exact order.
+//      Legacy reservations without reservedOrderId never
+//      auto-flip — admin releases/marks them manually below.
+//    * Reserve stamps can never be forged by seller/admin
+//      client writes: they may only stay unchanged or be
+//      cleared while moving a listing to active/sold.
+//    * pings/reports carry a bounded expiresAt (~30 days)
+//      for Firestore TTL; reports have an admin-resolvable
+//      status, orderFlags an admin acknowledgement — admin
+//      update only, never client create/delete.
 
 service cloud.firestore {
   match /databases/{database}/documents {
@@ -65,13 +93,19 @@ service cloud.firestore {
       return request.auth != null;
     }
 
-    // The single admin, gated on the signed-in Google account's
-    // email. The admin must sign in with Google as
+    // The single admin, gated on the signed-in account's
+    // VERIFIED email. The admin must sign in with Google as
     // arn0ld190487@gmail.com; no users/{uid}.role value alone
-    // makes anyone an admin.
+    // makes anyone an admin. email_verified is required
+    // (re-audit conditional-critical): if the email/password
+    // provider were ever enabled, registering the admin
+    // address without verifying it must gain nothing. .get()
+    // with a default so a token without the claim denies
+    // cleanly instead of erroring.
     function isAdmin() {
       return isSignedIn()
-        && request.auth.token.email == 'arn0ld190487@gmail.com';
+        && request.auth.token.email == 'arn0ld190487@gmail.com'
+        && request.auth.token.get('email_verified', false) == true;
     }
 
     // The caller's user doc data, or {} when it does not exist.
@@ -101,12 +135,93 @@ service cloud.firestore {
       return c in ['USD', 'THB', 'KRW', 'MYR', 'SGD'];
     }
 
-    // H4: a display name may not impersonate the platform.
-    // Substring match on the lower-cased name; the admin (Gary)
-    // is exempt so he may call himself "Admin Gary" if he wants.
+    // H4 + re-audit lookalikes: a display name may not
+    // impersonate the platform. Patterns tolerate separators
+    // and common Cyrillic/Greek/leet confusables between the
+    // letters (Аdmin, Adm1n, Trust-Pay, 7rustPay, G4ry), and
+    // any '@' is rejected so an email can never be a public
+    // name. This mirrors lib/name_screening.dart as closely
+    // as rules regex allows; exotic confusables beyond these
+    // classes remain a documented residual. The admin (Gary)
+    // is exempt so he may call himself "Admin Gary".
+    // Exotic lookalike alphabets (re-audit2): circled /
+    // parenthesized letters, small caps, modifier letters,
+    // mathematical alphanumeric (bold/script/fraktur/sans/
+    // monospace), fullwidth, small-cap IPA letters and
+    // Armenian օ. Rules regex cannot NFKC-fold, so any of
+    // these in a name/title is rejected outright — no
+    // legitimate TrustPay name needs them. The client
+    // (lib/name_screening.dart) folds them instead.
+    function hasExoticLookalikes(text) {
+      return text.matches(
+        '.*[⒜-ⓩᴀ-ᴥᴬ-ᵚ𝐀-𝚥Ａ-Ｚａ-ｚ０-９ɪɴʙʀʏɢʜʟꜰꜱօɐ-ɏᎠ-Ᏼ᐀-ᙿᚠ-ᛪꙀ-꙯].*');
+    }
+
     function isReservedName(name) {
-      return name.lower().matches(
-        '.*(admin|trustpay|trust pay|official|support|moderator|system|escrow).*');
+      let n = name.lower();
+      let sep = '[^a-z0-9]*';
+      return hasExoticLookalikes(name)
+        || n.matches('.*@.*')
+        || n.matches('.*[aаαàáâä@4]' + sep + '[dдԁ]' + sep
+            + '[mмμ]' + sep + '[iіιí1!|]' + sep + '[nпηñ].*')
+        || n.matches('.*[tтτ7+]' + sep + '[rгρ]' + sep
+            + '[uυùúûü]' + sep + '[sѕσ5$]' + sep + '[tтτ7+]'
+            + sep + '[pрρ]' + sep + '[aаαàáâä@4]' + sep
+            + '[yуýÿ].*')
+        || n.matches('.*[g6]' + sep + '[aаαàáâä@4]' + sep
+            + '[rгρ]' + sep + '[yуýÿ].*')
+        || n.matches('.*(official|support|moderator|system|escrow|staff|helpdesk|customer' + sep + 'service|k' + sep + 'pay|kbz' + sep + 'pay).*')
+        || n.matches('.*(အက်ဒမင်|အက်မင်|တရားဝင်).*');
+    }
+
+    // Listing description impersonation (re-audit2 Medium):
+    // payment-redirection subset only. A monetized account
+    // legitimately says "admin role included", but nobody
+    // legitimately writes TrustPay / KPay / KBZPay /
+    // "Admin Gary" / escrow-support claims or links in a
+    // description. Title/platform use the full
+    // isReservedName screen (validAccountFields below).
+    // Client mirror: isImpersonatingListingDescription in
+    // lib/name_screening.dart.
+    function isImpersonatingListingText(text) {
+      let n = text.lower();
+      let sep = '[^a-z0-9]*';
+      return hasExoticLookalikes(text)
+        || n.matches('.*(http|www[.]).*')
+        || n.matches('.*[tтτ7+]' + sep + '[rгρ]' + sep
+            + '[uυùúûü]' + sep + '[sѕσ5$]' + sep + '[tтτ7+]'
+            + sep + '[pрρ]' + sep + '[aаαàáâä@4]' + sep
+            + '[yуýÿ].*')
+        || n.matches('.*[aаαàáâä@4]' + sep + '[dдԁ]' + sep
+            + '[mмμ]' + sep + '[iіιí1!|]' + sep + '[nпηñ]'
+            + sep + '[g6]' + sep + '[aаαàáâä@4]' + sep
+            + '[rгρ]' + sep + '[yуýÿ].*')
+        || n.matches('.*(k' + sep + 'pay|kbz' + sep + 'pay'
+            + '|wave' + sep + 'pay|aya' + sep + 'pay'
+            + '|telegram|whatsapp|viber|escrow' + sep + 'support'
+            + '|official' + sep + 'support|customer' + sep
+            + 'service).*')
+        || n.matches('.*(t[.]me|telegram[.]me|wa[.]me|m[.]me'
+            + '|bit[.]ly|tinyurl).*')
+        // Phone numbers move payment outside escrow:
+        // Myanmar 09xxxxxxxxx / +95 9..., separators allowed.
+        || text.matches('.*(\\+?95|0)9[0-9 .\\-]{7,12}.*')
+        || text.matches('.*[0-9]{9,}.*');
+    }
+
+    // Listing title impersonation: like the description
+    // subset plus bare Gary/official/escrow/support claims.
+    // A bare "admin" stays allowed ("admin role included"
+    // is a legit monetized listing); "Admin Gary" is not.
+    function isImpersonatingListingTitle(text) {
+      let n = text.lower();
+      let sep = '[^a-z0-9]*';
+      return isImpersonatingListingText(text)
+        || n.matches('.*@.*')
+        || n.matches('.*[g6]' + sep + '[aаαàáâä@4]' + sep
+            + '[rгρ]' + sep + '[yуýÿ].*')
+        || n.matches('.*(official|support|moderator|escrow'
+            + '|helpdesk|တရားဝင်).*');
     }
 
     function isValidDisplayName(name) {
@@ -117,24 +232,21 @@ service cloud.firestore {
     }
 
     // H4/C4: `name` must be the CALLER's own name — the display
-    // name on their users doc, their Google token name, or their
-    // own email. The client sends exactly
-    // displayName ?? email ?? generic label (ownDisplayName in
-    // lib/name_screening.dart, screened + capped at 60): the
-    // label fires when the display name is missing/reserved/
-    // over-long AND the email is missing/reserved/over-long, a
-    // state rules cannot fully re-derive (client screening folds
-    // leetspeak), so each call site allows its ONE generic label
-    // ('Agent' listings, 'Seller' account listings, 'Agent'/
-    // 'Buyer' chat by trade role). Nobody can sign a listing or
-    // a chat message with somebody else's name, let alone
-    // "Admin Gary" — that literal is admin-only (chat below).
+    // name on their users doc or their Google token name. An
+    // email is NEVER a public name (re-audit email-as-name
+    // leak): the client sends displayName ?? generic label
+    // (ownDisplayName in lib/name_screening.dart, screened +
+    // capped at 60), and each call site allows its ONE generic
+    // label ('Agent' listings, 'Seller' account listings,
+    // 'Agent'/'Buyer' chat by trade role). Nobody can sign a
+    // listing or a chat message with somebody else's name, let
+    // alone "Admin Gary" — that literal is admin-only (chat
+    // below).
     function isOwnName(name) {
       return isValidDisplayName(name)
         && (name == myUserData().get('displayName', '')
           || ('name' in request.auth.token
-              && name == request.auth.token.name)
-          || name == request.auth.token.email);
+              && name == request.auth.token.name));
     }
 
     function isOwnNameOrFallback(name, fallback) {
@@ -455,9 +567,16 @@ service cloud.firestore {
         || (from in ['pending_agent', 'pending_payment', 'paid',
                      'confirmed', 'agent_sent', 'disputed']
             && to == 'completed' && isAdmin())
-        // any participant may open a dispute while the trade is open
-        || (from in ['pending_agent', 'pending_payment', 'paid',
-                     'confirmed', 'agent_sent']
+        // Any participant may open a dispute ONLY once money
+        // has moved (paid/confirmed/agent_sent). Pre-payment
+        // dispute is denied (re-audit High 1, dispute freeze):
+        // disputed never auto-cancels, so a pre-payment dispute
+        // froze the order and, for accounts, the reserved
+        // listing forever — and admin Close to completed then
+        // marked a refund-owed listing sold. Before payment
+        // the exits are agent reject, buyer/admin cancel and
+        // expiry cancel, all of which release the listing.
+        || (from in ['paid', 'confirmed', 'agent_sent']
             && to == 'disputed'
             && (uid == buyerId || uid == agentId || isAdmin()))
         // admin resolves a dispute
@@ -519,33 +638,14 @@ service cloud.firestore {
              && d.totalMmk == d.exchangeMmk - d.feeMmk));
     }
 
-    // C2: an account order must agree with the account listing
-    // doc: seller in the agentId slot, title/category/platform
-    // snapshotted exactly, price/amount/exchange all equal to
-    // priceMmk, fee 1%, total = exchange + fee. The listing must
-    // be active (the normal reserve transaction: rules read the
-    // pre-transaction state) or already reserved BY THIS buyer.
-    // A crafted order against somebody else's reserved listing
-    // is rejected here; the status function must additionally
-    // only flip a listing whose reservedBy is the order buyer.
-    function validAccountOrder(d) {
-      let l = get(/databases/$(database)/documents/accountListings/$(d.listingId)).data;
-      return (l.status == 'active'
-          || (l.status == 'reserved'
-            && l.get('reservedBy', '') == d.buyerId))
-        && l.sellerId == d.agentId
-        && l.sellerName == d.agentName
-        && l.title == d.title
-        && l.category == d.category
-        && l.platform == d.platform
-        && d.direction == 'buy'
-        && !('payMmk' in d)
-        && d.price == l.priceMmk
-        && d.amount == l.priceMmk
-        && d.exchangeMmk == l.priceMmk
-        && feeOk(d.exchangeMmk, d.feeMmk)
-        && d.totalMmk == d.exchangeMmk + d.feeMmk;
-    }
+    // Account orders have NO client-create validation here on
+    // purpose (re-audit C3): they are created ONLY by the
+    // reserveAccountOrder Cloud Function (Admin SDK, bypasses
+    // rules), which builds the order from the listing
+    // server-side and stamps reservedOrderId atomically. The
+    // create clause below therefore accepts money orders only;
+    // any type == 'account' client create is denied, closing
+    // both bare reserve and order-without-reserve.
 
     // Readable by the buyer, the agent on the trade, and the admin.
     // Creatable by a signed-in buyer (buyerId == their uid) whose
@@ -557,11 +657,17 @@ service cloud.firestore {
     // prices after the order exists. updatedAt must be server
     // time. Which transitions each party may make:
     //   buyer : pending_payment -> paid, agent_sent -> completed,
-    //           pending_payment -> cancelled, any open -> disputed
-    //   agent : confirmed -> agent_sent, any open -> disputed
+    //           pending_payment -> cancelled,
+    //           paid/confirmed/agent_sent -> disputed
+    //   agent : confirmed -> agent_sent,
+    //           paid/confirmed/agent_sent -> disputed
     //   admin : paid -> confirmed, any open -> completed (close
-    //           after the trade is done), disputed -> completed /
-    //           cancelled / refunded
+    //           after the trade is done — for accounts this is
+    //           the explicit 'sold' choice), disputed ->
+    //           completed (sold) / cancelled / refunded (both
+    //           release an account listing back to active).
+    //           Dispute from pending_agent/pending_payment is
+    //           denied for everyone (dispute freeze, above).
     //   expiry: buyer/agent/admin cancel expirable statuses
     //           after money 30m / account 2h; paid/disputed
     //           never auto-cancel (admin close only)
@@ -609,31 +715,17 @@ service cloud.firestore {
         && request.resource.data.status == 'pending_agent'
         && request.resource.data.createdAt == request.time
         && request.resource.data.updatedAt == request.time
-        && (
-          // Money order: foreign currency vs MMK, validated
-          // against listings/{listingId}. No account fields.
-          (request.resource.data.get('type', 'money') == 'money'
-            && isValidCurrency(request.resource.data.currency)
-            && !('title' in request.resource.data)
-            && !('category' in request.resource.data)
-            && !('platform' in request.resource.data)
-            && exists(/databases/$(database)/documents/listings/$(request.resource.data.listingId))
-            && validMoneyOrder(request.resource.data))
-          // Account order: game/monetized account priced in MMK,
-          // seller in the agentId slot, validated against
-          // accountListings/{listingId}.
-          || (request.resource.data.type == 'account'
-            && request.resource.data.currency == 'MMK'
-            && request.resource.data.category in ['game', 'monetized']
-            && request.resource.data.title is string
-            && request.resource.data.title.size() > 0
-            && request.resource.data.title.size() <= 120
-            && request.resource.data.platform is string
-            && request.resource.data.platform.size() > 0
-            && request.resource.data.platform.size() <= 60
-            && exists(/databases/$(database)/documents/accountListings/$(request.resource.data.listingId))
-            && validAccountOrder(request.resource.data))
-        );
+        // Money orders ONLY. Account orders (type == 'account')
+        // are created exclusively by reserveAccountOrder via
+        // the Admin SDK; a direct client account-order create
+        // is denied even if every field is perfect.
+        && request.resource.data.get('type', 'money') == 'money'
+        && isValidCurrency(request.resource.data.currency)
+        && !('title' in request.resource.data)
+        && !('category' in request.resource.data)
+        && !('platform' in request.resource.data)
+        && exists(/databases/$(database)/documents/listings/$(request.resource.data.listingId))
+        && validMoneyOrder(request.resource.data);
       allow update: if isSignedIn()
         && (request.auth.uid == resource.data.buyerId
           || request.auth.uid == resource.data.agentId
@@ -677,16 +769,20 @@ service cloud.firestore {
     // name (H4). imageUrl is an optional external https URL only
     // (no Storage upload — $0 rule).
     //
-    // C3: reserving stamps reservedBy == the buyer and
-    // reservedAt == server time, so a reserve is attributable
-    // and the matching order can be validated against it.
-    // Rules still cannot see the sibling order write, so a
-    // determined account can reserve without ordering — but
-    // while reserved the seller cannot edit, reprice, move or
-    // delete the listing at all, delete is active-only for the
-    // seller, and only the admin (or the order-status function,
-    // Admin SDK) can move a reserved listing. Full prevention
-    // needs reserve+order in a callable function.
+    // C3 closed (re-audit): active -> reserved is FUNCTION-ONLY.
+    // reserveAccountOrder (Admin SDK) creates the account
+    // order and stamps reservedBy / reservedAt /
+    // reservedOrderId in one transaction; NO client — buyer,
+    // seller or admin — may move a listing to 'reserved' or
+    // write a reserve stamp. Bare reserve and
+    // order-without-reserve are both impossible. While
+    // reserved the seller cannot edit, reprice, move or
+    // delete the listing; the order-status function flips it
+    // sold/active only for the exact reservedOrderId order.
+    // Legacy reservations without reservedOrderId never
+    // auto-flip: the admin releases (to active) or marks sold
+    // manually with the admin clause below, after checking
+    // the trade — stamps may only be cleared, never forged.
     // Client queries: public where('status','==','active'),
     // mine where('sellerId','==',uid) — single filter, no
     // composite index.
@@ -696,7 +792,7 @@ service cloud.firestore {
              ['sellerId', 'sellerName', 'sellerVerified', 'category',
               'platform', 'title', 'description', 'priceMmk',
               'imageUrl', 'status', 'createdAt', 'updatedAt',
-              'reservedBy', 'reservedAt'])
+              'reservedBy', 'reservedAt', 'reservedOrderId'])
           && isOwnNameOrFallback(request.resource.data.sellerName, 'Seller')
           && request.resource.data.sellerVerified is bool
           && request.resource.data.category in ['game', 'monetized']
@@ -706,6 +802,18 @@ service cloud.firestore {
           && request.resource.data.title is string
           && request.resource.data.title.size() > 0
           && request.resource.data.title.size() <= 120
+          // Re-audit2: listing free text may not impersonate
+          // Admin/TrustPay or redirect payment. Title and
+          // platform get the full reserved-name screen,
+          // description the payment-redirection subset.
+          && (isAdmin()
+            || !isImpersonatingListingTitle(
+                 request.resource.data.title))
+          && (isAdmin()
+            || !isReservedName(request.resource.data.platform))
+          && (isAdmin()
+            || !isImpersonatingListingText(
+                 request.resource.data.description))
           && request.resource.data.description is string
           && request.resource.data.description.size() > 0
           && request.resource.data.description.size() <= 2000
@@ -718,6 +826,26 @@ service cloud.firestore {
             || request.resource.data.imageUrl.matches('https://.*'))
           && request.resource.data.updatedAt == request.time;
       }
+      // Reserve stamps are function-written only. A client
+      // update may leave each stamp exactly as it was or
+      // DELETE it (clearing a finished/legacy reservation
+      // while moving to active/sold) — never set a new value.
+      // This closes the seller fake-stamp hole (re-audit
+      // Medium 4: reservedBy/reservedAt were freely writable
+      // in the seller status clause) and binds admin manual
+      // release the same way. Setting a stamp to null is not
+      // clearing; clients must use FieldValue.delete().
+      function reserveStampsGuarded() {
+        return (!('reservedBy' in request.resource.data)
+            || request.resource.data.reservedBy
+                 == resource.data.get('reservedBy', null))
+          && (!('reservedAt' in request.resource.data)
+            || request.resource.data.reservedAt
+                 == resource.data.get('reservedAt', null))
+          && (!('reservedOrderId' in request.resource.data)
+            || request.resource.data.reservedOrderId
+                 == resource.data.get('reservedOrderId', null));
+      }
       allow read: if resource.data.status == 'active'
         || (isSignedIn() && resource.data.sellerId == request.auth.uid)
         || (isSignedIn()
@@ -728,6 +856,7 @@ service cloud.firestore {
         && request.resource.data.status == 'active'
         && !('reservedBy' in request.resource.data)
         && !('reservedAt' in request.resource.data)
+        && !('reservedOrderId' in request.resource.data)
         && request.resource.data.sellerVerified
              == (isAgent() || isAdmin())
         && validAccountFields()
@@ -746,42 +875,41 @@ service cloud.firestore {
              .hasOnly(['sellerName', 'category', 'platform', 'title',
                        'description', 'priceMmk', 'imageUrl',
                        'status', 'updatedAt'])
+        && reserveStampsGuarded()
         && validAccountFields();
       // Seller status-only move (mark sold / back to active):
       // same legacy-name tolerance as listings pause/resume — a
       // pre-hardening sellerName (e.g. the localized fallback)
       // must not strand the seller unable to mark sold. Nothing
-      // but status/updatedAt/reserve-stamps may move, and never
-      // while reserved.
+      // but status/updatedAt may move, reserve stamps may only
+      // be cleared (reserveStampsGuarded), and never while
+      // reserved.
       allow update: if isSignedIn()
         && resource.data.sellerId == request.auth.uid
         && resource.data.status != 'reserved'
         && request.resource.data.status in ['active', 'sold']
         && request.resource.data.updatedAt == request.time
+        && reserveStampsGuarded()
         && request.resource.data.diff(resource.data).affectedKeys()
              .hasOnly(['status', 'updatedAt', 'reservedBy',
-                       'reservedAt']);
-      // Buyer reserve: active -> reserved by a signed-in
-      // non-seller, stamping reservedBy/reservedAt, in the same
-      // transaction that creates their escrow order.
-      allow update: if isSignedIn()
-        && resource.data.sellerId != request.auth.uid
-        && resource.data.status == 'active'
-        && request.resource.data.status == 'reserved'
-        && request.resource.data.reservedBy == request.auth.uid
-        && request.resource.data.reservedAt == request.time
-        && request.resource.data.updatedAt == request.time
-        && request.resource.data.diff(resource.data).affectedKeys()
-             .hasOnly(['status', 'updatedAt', 'reservedBy',
-                       'reservedAt']);
-      // Admin moves any listing (close -> sold, cancel/refund
-      // -> active, moderation), status/reserve-stamps only.
+                       'reservedAt', 'reservedOrderId']);
+      // NO buyer-reserve clause: active -> reserved is
+      // reserveAccountOrder-only (Admin SDK). Any client
+      // attempt to set status 'reserved' matches no clause
+      // and is denied.
+      // Admin manual move: release a reserved listing back to
+      // active or mark it sold (incl. LEGACY reservations
+      // without reservedOrderId, which the status function
+      // refuses to auto-flip), or moderate active/sold.
+      // Status + stamp-clearing only; the admin client can
+      // never set 'reserved' or forge a stamp either.
       allow update: if isAdmin()
-        && request.resource.data.status in ['active', 'reserved', 'sold']
+        && request.resource.data.status in ['active', 'sold']
         && request.resource.data.updatedAt == request.time
+        && reserveStampsGuarded()
         && request.resource.data.diff(resource.data).affectedKeys()
              .hasOnly(['status', 'updatedAt', 'reservedBy',
-                       'reservedAt']);
+                       'reservedAt', 'reservedOrderId']);
       // Delete: seller only while active (never while reserved
       // or after a sale); admin any non-reserved listing.
       allow delete: if (isAdmin() && resource.data.status != 'reserved')
@@ -851,14 +979,17 @@ service cloud.firestore {
     // ---------- chat pings ----------
 
     // Real bell ping (Gary 2026-12-19): a participant writes
-    // pings/{id} {orderId, senderId, createdAt}; the notifyPing
-    // Cloud Function (Admin SDK) sends FCM + Telegram to the
-    // other participants with a 5-minute cooldown. Only the
-    // order's participants (buyer/agent/admin) may create or
-    // read, only while the order is open; senderId must be the
-    // caller and createdAt must be server time (H1/H3 — the
-    // cooldown reads createdAt, so it cannot be forged).
-    // Immutable.
+    // pings/{id} {orderId, senderId, createdAt, expiresAt};
+    // the notifyPing Cloud Function (Admin SDK) sends FCM +
+    // Telegram to the other participants with a 5-minute
+    // cooldown. Only the order's participants
+    // (buyer/agent/admin) may create or read, only while the
+    // order is open; senderId must be the caller and
+    // createdAt must be server time (H1/H3). expiresAt is
+    // REQUIRED and bounded to ~30 days (7–35 days from server
+    // time, tolerating client clock skew) so a Firestore TTL
+    // policy on pings.expiresAt can clean the collection up
+    // (re-audit M1; client writes now + 30 days). Immutable.
     match /pings/{pingId} {
       function pingOrder() {
         return get(/databases/$(database)/documents/orders/$(request.resource.data.orderId));
@@ -873,7 +1004,12 @@ service cloud.firestore {
           || isAdmin());
       allow create: if isSignedIn()
         && request.resource.data.keys()
-             .hasOnly(['orderId', 'senderId', 'createdAt'])
+             .hasOnly(['orderId', 'senderId', 'createdAt', 'expiresAt'])
+        && request.resource.data.expiresAt is timestamp
+        && request.resource.data.expiresAt
+             > request.time + duration.value(7, 'd')
+        && request.resource.data.expiresAt
+             < request.time + duration.value(35, 'd')
         && request.resource.data.senderId == request.auth.uid
         && request.resource.data.orderId is string
         && request.resource.data.orderId.size() > 0
@@ -894,8 +1030,9 @@ service cloud.firestore {
     // M2: only the OWNER may read or write their token — the
     // sender runs with the Admin SDK and bypasses rules, so no
     // client (not even the admin's) needs to read other users'
-    // tokens. Token size capped, closed key set, server
-    // updatedAt (H1/H3).
+    // tokens. Token length capped at 512 (real FCM tokens are
+    // ~150–200 chars; the cap stops junk-storage abuse),
+    // closed key set, server updatedAt (H1/H3).
     match /fcmTokens/{uid} {
       allow read: if isSignedIn() && request.auth.uid == uid;
       allow create, update: if isSignedIn() && request.auth.uid == uid
@@ -903,7 +1040,7 @@ service cloud.firestore {
              .hasOnly(['token', 'platform', 'updatedAt'])
         && request.resource.data.token is string
         && request.resource.data.token.size() > 0
-        && request.resource.data.token.size() <= 1000
+        && request.resource.data.token.size() <= 512
         && request.resource.data.platform in ['web', 'android', 'ios']
         && request.resource.data.updatedAt == request.time;
       allow delete: if isSignedIn() && request.auth.uid == uid;
@@ -918,7 +1055,7 @@ service cloud.firestore {
           && request.auth.uid == uid
           && request.resource.data.token is string
           && request.resource.data.token.size() > 0
-          && request.resource.data.token.size() <= 1000
+          && request.resource.data.token.size() <= 512
           && request.resource.data.platform in ['web', 'android', 'ios']
           && request.resource.data.standalone is bool
           && request.resource.data.userAgent is string
@@ -970,16 +1107,33 @@ service cloud.firestore {
 
     // ---------- listing reports ----------
 
-    // Audit M3: a signed-in user reports an account listing for
-    // admin review. Closed key set, reporter is the caller,
-    // reason capped, server timestamp, listing must exist and
-    // not be the reporter's own. Read is admin-only; reports are
-    // immutable (no update/delete from any client).
+    // Audit M3 + re-audit Medium 8: a signed-in user reports
+    // an account listing for admin review. Closed key set,
+    // reporter is the caller, reason capped, server
+    // timestamp, listing must exist and not be the reporter's
+    // own. Create carries status == 'open' when present
+    // (missing reads as open, matching legacy docs) and a bounded
+    // expiresAt (~30 days, 7–35 day window) for Firestore
+    // TTL. Read is admin-only. The ONLY update is the admin
+    // resolving/reopening: status ('open' | 'resolved') +
+    // resolvedAt (server time) + resolvedBy (the admin) +
+    // updatedAt — reporter/listing/reason/createdAt can never
+    // be rewritten, and no client (admin included) may create
+    // a pre-resolved report or delete one. Legacy reports
+    // without status read as 'open' in the admin queue and
+    // gain the fields on first resolve.
     match /reports/{reportId} {
       allow read: if isAdmin();
       allow create: if isSignedIn()
         && request.resource.data.keys().hasOnly(
-             ['reporterId', 'listingId', 'reason', 'createdAt'])
+             ['reporterId', 'listingId', 'reason', 'createdAt',
+              'status', 'expiresAt'])
+        && request.resource.data.get('status', 'open') == 'open'
+        && request.resource.data.expiresAt is timestamp
+        && request.resource.data.expiresAt
+             > request.time + duration.value(7, 'd')
+        && request.resource.data.expiresAt
+             < request.time + duration.value(35, 'd')
         && request.resource.data.reporterId == request.auth.uid
         && request.resource.data.listingId is string
         && request.resource.data.listingId.size() > 0
@@ -990,18 +1144,62 @@ service cloud.firestore {
         && request.resource.data.reason is string
         && request.resource.data.reason.size() <= 500
         && request.resource.data.createdAt == request.time;
-      allow update, delete: if false;
+      allow update: if isAdmin()
+        && request.resource.data.diff(resource.data).affectedKeys()
+             .hasOnly(['status', 'resolvedAt', 'resolvedBy',
+                       'updatedAt'])
+        && request.resource.data.get('status', 'open')
+             in ['open', 'resolved']
+        && (!request.resource.data.diff(resource.data).affectedKeys()
+              .hasAny(['updatedAt'])
+          || request.resource.data.updatedAt == request.time)
+        && (!('resolvedAt' in request.resource.data)
+          || request.resource.data.resolvedAt == null
+          || request.resource.data.resolvedAt == request.time
+          || request.resource.data.resolvedAt
+               == resource.data.get('resolvedAt', null))
+        && (!('resolvedBy' in request.resource.data)
+          || request.resource.data.resolvedBy == null
+          || request.resource.data.resolvedBy == request.auth.uid
+          || request.resource.data.resolvedBy
+               == resource.data.get('resolvedBy', null));
+      allow delete: if false;
     }
 
     // ---------- order flags (function-written) ----------
 
     // Suspicious-order flags written ONLY by notifyNewOrder /
     // notifyOrderStatus via the Admin SDK (C2 defense-in-depth).
-    // Admin may read them for review; no client may write, so a
-    // flagged buyer/agent cannot clear their own flag.
+    // Admin may read them for review. The ONLY client write is
+    // the admin acknowledgement (re-audit Medium 8):
+    // acknowledged (bool) + acknowledgedAt (server time) +
+    // acknowledgedBy (the admin) + updatedAt. Issues/totals
+    // can never be edited or deleted from a client, a flagged
+    // buyer/agent cannot clear their own flag, and a fresh
+    // function flag resets acknowledged to false so it
+    // re-surfaces in the queue.
     match /orderFlags/{orderId} {
       allow read: if isAdmin();
-      allow create, update, delete: if false;
+      allow create, delete: if false;
+      allow update: if isAdmin()
+        && request.resource.data.diff(resource.data).affectedKeys()
+             .hasOnly(['acknowledged', 'acknowledgedAt',
+                       'acknowledgedBy', 'updatedAt'])
+        && request.resource.data.get('acknowledged', false) is bool
+        && (!request.resource.data.diff(resource.data).affectedKeys()
+              .hasAny(['updatedAt'])
+          || request.resource.data.updatedAt == request.time)
+        && (!('acknowledgedAt' in request.resource.data)
+          || request.resource.data.acknowledgedAt == null
+          || request.resource.data.acknowledgedAt == request.time
+          || request.resource.data.acknowledgedAt
+               == resource.data.get('acknowledgedAt', null))
+        && (!('acknowledgedBy' in request.resource.data)
+          || request.resource.data.acknowledgedBy == null
+          || request.resource.data.acknowledgedBy
+               == request.auth.uid
+          || request.resource.data.acknowledgedBy
+               == resource.data.get('acknowledgedBy', null));
     }
 
     // ---------- default deny ----------

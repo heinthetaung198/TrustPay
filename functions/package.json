@@ -3,7 +3,7 @@
     "firebase-admin": "^12.0.0",
     "firebase-functions": "^5.0.0"
   },
-  "description": "TrustPay automated order notifications (FCM sender)",
+  "description": "TrustPay automated order notifications + account reserve (FCM/Telegram sender, reserveAccountOrder)",
   "engines": {
     "node": "22"
   },
@@ -11,7 +11,7 @@
   "name": "trustpay-functions",
   "private": true,
   "scripts": {
-    "deploy": "firebase deploy --only functions --project monaddailynews",
-    "test": "node --test test/notify.test.js"
+    "deploy": "firebase deploy --only functions:notifyNewOrder,functions:notifyNewMessage,functions:notifyOrderStatus,functions:notifyPing,functions:telegramWebhook,functions:reserveAccountOrder --project monaddailynews",
+    "test": "node --test test/*.test.js"
   }
 }

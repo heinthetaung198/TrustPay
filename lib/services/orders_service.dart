@@ -27,7 +27,16 @@
 //   confirmed -> agent_sent       (agent)
 //   agent_sent -> completed       (buyer)
 //   any open -> completed         (admin close, after trade done)
-//   any open -> disputed          (buyer, agent or admin)
+//   paid/confirmed/agent_sent -> disputed
+//                                 (buyer, agent or admin —
+//                                  only AFTER payment; a
+//                                  pre-payment dispute froze
+//                                  auto-cancel and could pin
+//                                  an account listing reserved
+//                                  forever, re-audit 2026-12-20.
+//                                  Before payment the exits are
+//                                  agent reject / buyer cancel /
+//                                  expiry.)
 //   disputed -> completed/cancelled/refunded (admin)
 //   paid/confirmed -> cancelled   (admin)
 // completed / cancelled / refunded are terminal.
@@ -47,6 +56,8 @@ import 'package:cloud_firestore/cloud_firestore.dart' hide Order;
 
 import '../data.dart';
 import 'auth_service.dart';
+import 'stream_limits.dart';
+import 'ttl.dart';
 
 class OrdersService {
   final FirebaseFirestore? _firestoreOverride;
@@ -115,7 +126,11 @@ class OrdersService {
   // provable for exactly the roles that use them.
   Stream<List<Order>> _watchQuery(Query<Map<String, dynamic>>? query) {
     if (query == null) return Stream.value(const <Order>[]);
-    return query.snapshots().map((snap) => snap.docs
+    // Cap: newest kOrdersLimit orders (queries orderBy
+    // createdAt desc). Older orders leave Orders/History,
+    // Profile totals and badge listeners — see
+    // stream_limits.dart. No pagination yet.
+    return query.limit(kOrdersLimit).snapshots().map((snap) => snap.docs
         .map((d) {
           try {
             return Order.fromMap(d.data(), docId: d.id);
@@ -351,6 +366,7 @@ class OrdersService {
     final recent = await db
         .collection('pings')
         .where('orderId', isEqualTo: orderId)
+        .limit(kPingLookupLimit)
         .get();
     for (final doc in recent.docs) {
       if (doc.data()['senderId'] != uid) continue;
@@ -361,10 +377,13 @@ class OrdersService {
         return 'cooldown';
       }
     }
+    // Exactly these four keys (rules hasOnly): expiresAt is
+    // the ~30d TTL stamp so ping docs self-delete (M1).
     await db.collection('pings').add({
       'orderId': orderId,
       'senderId': uid,
       'createdAt': FieldValue.serverTimestamp(),
+      'expiresAt': ttlExpiresAt(),
     });
     return 'sent';
   }
@@ -437,10 +456,11 @@ class OrdersService {
     // straight to completed (the Close button in the escrow
     // chat). Terminal states were rejected above.
     if (to == 'completed' && isAdmin) return true;
-    // Any participant may open a dispute while the trade is open.
-    if ((from == 'pending_agent' ||
-            from == 'pending_payment' ||
-            from == 'paid' ||
+    // Any participant may open a dispute only AFTER payment
+    // (paid/confirmed/agent_sent). Pre-payment there is
+    // nothing to dispute yet and disputing froze expiry
+    // auto-cancel (re-audit dispute freeze).
+    if ((from == 'paid' ||
             from == 'confirmed' ||
             from == 'agent_sent') &&
         to == 'disputed' &&

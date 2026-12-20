@@ -26,6 +26,121 @@ merchants only, and Gary manually verifies every order total in chat.
 
 ---
 
+## Re-audit residuals (2026-12-20) — code done, deploy in THIS order
+
+Backend + client fixes for every code-fixable residual in
+`~/workspace/your_files/trustpay-security-reaudit-my.md`. **Nothing
+in this section is live until the deploy below runs.** What changed:
+
+- **Dispute freeze closed:** dispute only from
+  `paid`/`confirmed`/`agent_sent` (rules). Admin resolves
+  disputed → completed (account listing **sold**) / cancelled /
+  refunded (listing **back to active**). Generic admin Close to
+  completed is the explicit sold choice — never use it when a
+  refund is owed. Disputed orders flip no listing while frozen.
+- **Bare reserve closed:** account orders are created ONLY by the
+  new `reserveAccountOrder` HTTPS function (asia-southeast1,
+  Node 22). Rules deny direct client account-order create and any
+  client move to `reserved`. The function verifies the Firebase
+  ID token (verified email required, user doc must exist, not own
+  listing), builds the order from the listing server-side
+  (1% fee, `pending_agent`), and stamps
+  `reservedBy`/`reservedAt`/`reservedOrderId` atomically.
+  Interface: `POST {listingId, requestId}` +
+  `Authorization: Bearer <ID token>` → `200 {orderId}`, errors
+  `{error}` 400/401/403/404/409/429. `requestId` (16–128 chars)
+  is the idempotency key: retry returns the same `orderId`,
+  reuse for a different listing is 409, retrying a cancelled
+  order's requestId returns that cancelled order (mint a fresh
+  requestId for a fresh attempt). Caps: **5 open account orders
+  per buyer**, **20 reserve attempts per buyer per clock hour**
+  (`reserveAttempts/{uid}`, function-only). CORS:
+  `https://trustpay-ashen.vercel.app` + localhost dev only.
+- **`reservedOrderId` binding everywhere:** the status function
+  flips a listing only when seller, `reservedBy` **and**
+  `reservedOrderId` all match that exact order. **Legacy
+  reservations without `reservedOrderId` never auto-flip** —
+  they are flagged (`listing_sync_blocked`) and Gary releases
+  (→ active) or marks sold manually in the app after checking
+  the trade. Seller/admin clients can clear reserve stamps,
+  never forge them.
+- **Admin gate:** rules `isAdmin()` now also requires
+  `email_verified == true`. Console check (Gary/Muse, 1 minute):
+  Firebase console → Authentication → Sign-in method — confirm
+  only Google is enabled; if Email/Password is on and unused,
+  disable it.
+- **Telegram:** linking is private-chat only (group redemption
+  rejected, code not consumed) and a link is never silently
+  moved to a different chat — disconnect in Profile first, then
+  reconnect. **Token rotation (§1) is still Gary's open step.**
+- **Ping cooldown:** ordered query (`createdAt` desc, limit 5).
+  Create the composite index **before or with** the functions
+  deploy: Firestore → Indexes → Add index, collection
+  `notificationEvents`, fields `senderId` Asc, `type` Asc,
+  `orderId` Asc, `createdAt` Desc, scope Collection. Until it is
+  Enabled the function falls back to a bounded unordered read
+  (cooldown still applied, just less airtight) and logs a warning.
+- **Notification senderName screened:** only an admin sender is
+  ever labelled "Admin Gary" in push/Telegram; reserved-looking
+  stored names become Buyer/Agent labels.
+- **Suspicious-order admin warning** is exempt from the
+  notification rate cap (admin copy always sent).
+- **FCM token length cap** 512 in rules.
+- **TTL fields:** `pings`/`reports` now carry `expiresAt`
+  (~30 days, rules-bounded) — add TTL policies for them (§6).
+  `reserveAttempts.expiresAt` (+48h) too.
+- **Admin queues:** `reports.status` `open|resolved`
+  (missing on create/legacy = open) +
+  `resolvedAt`/`resolvedBy`; `orderFlags.acknowledged` (bool) +
+  `acknowledgedAt`/`acknowledgedBy`. Admin update only; no
+  client create/delete. A fresh flag resets `acknowledged`.
+
+### Deploy order — CRITICAL, do not reorder
+
+Quiet time, all three steps back-to-back, Gary phone ready:
+
+1. **Functions first, by name only** (never blanket; the five
+   pre-existing us-central1 v1 functions must not be touched):
+   `firebase deploy --only functions:notifyNewOrder,functions:notifyNewMessage,functions:notifyOrderStatus,functions:notifyPing,functions:telegramWebhook,functions:reserveAccountOrder --project monaddailynews`
+   Confirm all six ACTIVE, asia-southeast1, Node 22. Create the
+   ping composite index above (can be done any time before).
+   The old client still works against the new functions.
+2. **Rules second:** publish the full repo `firestore.rules`
+   (back up the currently deployed rules first, §7 step 1).
+   From this moment the OLD client cannot reserve accounts,
+   ping, or report (new required fields / function-only
+   reserve) — that window is why step 3 follows immediately.
+   Money orders, chat and sign-in are unaffected.
+3. **Client third:** deploy the client that calls
+   `reserveAccountOrder` and writes `expiresAt`/`status`.
+   Then Gary phone-tests: account reserve end-to-end (buy →
+   seller confirm → paid → dispute denied before paid, allowed
+   after → admin resolve refunded → listing active again; and
+   a completed account order → listing sold), ping, report,
+   Telegram private link + group rejection, money order.
+
+**Rollback:** rules are the risky step — re-publish the backed-up
+rules to restore old-client behaviour instantly (the new function
+keeps working; direct reserve becomes possible again, so treat
+rollback as temporary). Functions roll back by redeploying the
+previous code by name; do NOT delete `reserveAccountOrder` while
+the new client is live or account buying breaks. Client rolls
+back via Vercel's previous deployment. If only the client is
+rolled back, also roll rules back, or reserve/ping/report stay
+broken for the old client.
+
+**Still not code-fixable / still open after this:** bot-token
+rotation and admin 2FA (Gary, §1–§2), App Check (§4, monitor
+first), TTL policy switches (§6), CSP enforcing flip (§8),
+`functions/package-lock.json` could not be generated offline
+(npm cache had no registry metadata — generate it on a machine
+with network, without changing dependency versions, and commit
+it), money-order floating ±15% band (agent-confirm is the
+control), write rate limits beyond reserve/ping/notification
+caps, rates single-source (§11). No system is ever "100%
+secure" — soft launch with known merchants until Gary's phone
+tests above pass, then decide on public launch.
+
 ## 1. Rotate the Telegram bot token (audit H2)
 
 The current token was sent in chat on 2026-12-16 and Gary authorised
@@ -49,7 +164,7 @@ Muse's steps (after receiving the new token securely):
    `firebase functions:secrets:set TELEGRAM_BOT_TOKEN --project monaddailynews`
 5. Redeploy **by name only** (never a blanket deploy; the five
    pre-existing us-central1 v1 functions must not be touched):
-   `firebase deploy --only functions:notifyNewOrder,functions:notifyNewMessage,functions:notifyOrderStatus,functions:notifyPing,functions:telegramWebhook --project monaddailynews`
+   `firebase deploy --only functions:notifyNewOrder,functions:notifyNewMessage,functions:notifyOrderStatus,functions:notifyPing,functions:telegramWebhook,functions:reserveAccountOrder --project monaddailynews`
    (region asia-southeast1, Node 22 — confirm ACTIVE in console.)
 6. Re-register the webhook with the existing webhook secret (the
    `TELEGRAM_WEBHOOK_SECRET` secret does not need rotating unless it
@@ -192,10 +307,13 @@ dedupe/cooldown records. Do it properly:
      (created + 180 days). TTL policy on `expiresAt`.
    - `telegramLinkCodes/{code}` → TTL on the existing `expiresAt`
      (codes already expire in 15 minutes; TTL just cleans up).
-   - `pings/{id}` and `reports/{id}` → no expiry field yet
-     (client writes are closed-key-set in the rules; adding
-     `expireAt` needs a rules + client change together).
-     Until then they grow slowly and need manual cleanup.
+   - `pings/{id}` and `reports/{id}` → now write `expiresAt`
+     (created + ~30 days, rules-bounded 7–35 days; re-audit
+     pass). TTL policy on `expiresAt` for both. Note: a report
+     Gary has not resolved within ~30 days is TTL-deleted —
+     resolve or accept that retention.
+   - `reserveAttempts/{uid}` → function-written `expiresAt`
+     (+48h). TTL policy on `expiresAt`.
 2. Firebase console → **Firestore Database → TTL** (or Google Cloud
    console → Firestore → TTL policies) → create one policy per
    collection group on its `expiresAt` field.

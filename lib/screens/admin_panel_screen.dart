@@ -5,9 +5,12 @@ import 'package:provider/provider.dart';
 import '../data.dart';
 import '../l10n.dart';
 import '../language_scope.dart';
+import '../name_screening.dart';
+import '../services/admin_queues_service.dart';
 import '../services/applications_service.dart';
 import '../services/auth_service.dart';
 import '../services/orders_service.dart';
+import '../services/stream_limits.dart';
 import '../widgets.dart';
 import 'escrow_screen.dart';
 import 'orders_screen.dart';
@@ -43,6 +46,15 @@ class AdminPanelScreen extends StatefulWidget {
 class _AdminPanelScreenState extends State<AdminPanelScreen> {
   String? _lastDecision;
 
+  /// Fallback when no provider is registered (isolated tests
+  /// inject a fake via Provider; production registers the
+  /// real service in main.dart).
+  late final AdminQueuesService _fallbackQueues =
+      FirestoreAdminQueuesService();
+
+  AdminQueuesService get _queues =>
+      context.watch<AdminQueuesService?>() ?? _fallbackQueues;
+
   L10n get l10n => LanguageScope.l10nOf(context, widget.l10n);
 
   /// Direct Firestore query for approved agents — no service
@@ -54,6 +66,7 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
       return FirebaseFirestore.instance
           .collection('users')
           .where('role', isEqualTo: 'agent')
+          .limit(kApprovedAgentsLimit)
           .snapshots();
     } catch (_) {
       return null;
@@ -96,6 +109,8 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
                     height: kMyLineHeight)),
           ),
         _allOrders(),
+        _reportsQueue(),
+        _orderFlagsQueue(),
         StreamBuilder<List<AgentApplication>>(
           stream: service.watchPendingApplications(),
           builder: (context, snapshot) {
@@ -223,6 +238,336 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
     );
   }
 
+  /// Listing reports queue (re-audit: reports were write-only).
+  /// Open reports only; resolving writes status/resolvedAt/
+  /// resolvedBy and the card leaves the queue via the stream.
+  Widget _reportsQueue() {
+    final queues = _queues;
+    return StreamBuilder<List<ListingReport>>(
+      stream: queues.watchReports(),
+      builder: (context, snapshot) {
+        final open = (snapshot.data ?? const <ListingReport>[])
+            .where((r) => r.isOpen)
+            .toList();
+        final title =
+            SectionTitle(l10n('reportsQueue'), badgeCount: open.length);
+        if (snapshot.hasError) {
+          return Column(children: [
+            title,
+            _centered(Text(l10n('somethingWentWrong'),
+                key: const ValueKey('reportsError'),
+                style: const TextStyle(
+                    fontSize: 13,
+                    color: TpColors.red,
+                    height: kMyLineHeight))),
+          ]);
+        }
+        if (snapshot.connectionState == ConnectionState.waiting &&
+            !snapshot.hasData) {
+          return Column(children: [
+            title,
+            const Center(
+                child: Padding(
+                    padding: EdgeInsets.all(16),
+                    child: CircularProgressIndicator())),
+          ]);
+        }
+        if (open.isEmpty) {
+          return Column(children: [
+            title,
+            _centered(Text(l10n('noReports'),
+                key: const ValueKey('noReports'),
+                style: const TextStyle(
+                    fontSize: 13,
+                    color: TpColors.muted,
+                    height: kMyLineHeight))),
+          ]);
+        }
+        return Column(
+          children: [
+            title,
+            ...open.map((r) => _reportCard(r, queues)),
+          ],
+        );
+      },
+    );
+  }
+
+  Widget _reportCard(ListingReport report, AdminQueuesService queues) {
+    return Card(
+      key: ValueKey('report_${report.id}'),
+      margin: const EdgeInsets.only(bottom: 8),
+      elevation: 0,
+      color: TpColors.card,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(12),
+        side: const BorderSide(color: TpColors.border),
+      ),
+      child: Padding(
+        padding: const EdgeInsets.all(12),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                const Icon(Icons.flag_outlined,
+                    size: 16, color: TpColors.red),
+                const SizedBox(width: 6),
+                Expanded(
+                  child: Text(
+                      '${l10n('listingIdLabel')}: ${report.listingId}',
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                          fontSize: 13,
+                          fontWeight: FontWeight.w700,
+                          height: kMyLineHeight)),
+                ),
+              ],
+            ),
+            const SizedBox(height: 4),
+            Text(
+                '${l10n('reason')}: '
+                '${report.reason.trim().isEmpty ? l10n('noReasonGiven') : report.reason.trim()}',
+                style: const TextStyle(
+                    fontSize: 13, height: kMyLineHeight)),
+            const SizedBox(height: 2),
+            Text(
+                '${l10n('reporter')}: ${report.reporterId}'
+                '${report.createdAt == null ? '' : ' · ${_formatDateTime(report.createdAt!)}'}',
+                style: const TextStyle(
+                    fontSize: 12,
+                    color: TpColors.muted,
+                    height: kMyLineHeight)),
+            const SizedBox(height: 8),
+            SizedBox(
+              height: 38,
+              child: OutlinedButton.icon(
+                key: ValueKey('reportResolve_${report.id}'),
+                onPressed: () => _resolveReport(queues, report),
+                style: OutlinedButton.styleFrom(
+                  foregroundColor: TpColors.green,
+                  side: const BorderSide(color: TpColors.green),
+                ),
+                icon: const Icon(Icons.check_circle_outline, size: 16),
+                label: Text(l10n('markResolved'),
+                    style: const TextStyle(
+                        fontSize: 13,
+                        fontWeight: FontWeight.w700,
+                        height: kMyLineHeight)),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Future<void> _resolveReport(
+      AdminQueuesService queues, ListingReport report) async {
+    final uid = context.read<AuthService?>()?.uid ?? '';
+    try {
+      await queues.markReportResolved(report.id, adminUid: uid);
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(content: Text(l10n('reportResolved'))));
+      }
+    } catch (_) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(content: Text(l10n('somethingWentWrong'))));
+      }
+    }
+  }
+
+  /// Order flags queue (re-audit: orderFlags were write-only).
+  /// Unacknowledged only; tap a card to open that order's
+  /// escrow chat, acknowledge to clear it from the queue.
+  Widget _orderFlagsQueue() {
+    final queues = _queues;
+    return StreamBuilder<List<OrderFlag>>(
+      stream: queues.watchOrderFlags(),
+      builder: (context, snapshot) {
+        final open = (snapshot.data ?? const <OrderFlag>[])
+            .where((f) => f.isOpen)
+            .toList();
+        final title = SectionTitle(l10n('orderFlagsQueue'),
+            badgeCount: open.length);
+        if (snapshot.hasError) {
+          return Column(children: [
+            title,
+            _centered(Text(l10n('somethingWentWrong'),
+                key: const ValueKey('orderFlagsError'),
+                style: const TextStyle(
+                    fontSize: 13,
+                    color: TpColors.red,
+                    height: kMyLineHeight))),
+          ]);
+        }
+        if (snapshot.connectionState == ConnectionState.waiting &&
+            !snapshot.hasData) {
+          return Column(children: [
+            title,
+            const Center(
+                child: Padding(
+                    padding: EdgeInsets.all(16),
+                    child: CircularProgressIndicator())),
+          ]);
+        }
+        if (open.isEmpty) {
+          return Column(children: [
+            title,
+            _centered(Text(l10n('noOrderFlags'),
+                key: const ValueKey('noOrderFlags'),
+                style: const TextStyle(
+                    fontSize: 13,
+                    color: TpColors.muted,
+                    height: kMyLineHeight))),
+          ]);
+        }
+        return Column(
+          children: [
+            title,
+            ...open.map((f) => _orderFlagCard(f, queues)),
+          ],
+        );
+      },
+    );
+  }
+
+  Widget _orderFlagCard(OrderFlag flag, AdminQueuesService queues) {
+    return Card(
+      key: ValueKey('orderFlag_${flag.id}'),
+      margin: const EdgeInsets.only(bottom: 8),
+      elevation: 0,
+      color: TpColors.card,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(12),
+        side: const BorderSide(color: TpColors.border),
+      ),
+      child: InkWell(
+        key: ValueKey('orderFlagOpen_${flag.id}'),
+        borderRadius: BorderRadius.circular(12),
+        onTap: () => _openFlaggedOrder(flag),
+        child: Padding(
+          padding: const EdgeInsets.all(12),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                children: [
+                  const Icon(Icons.warning_amber_outlined,
+                      size: 16, color: TpColors.gold),
+                  const SizedBox(width: 6),
+                  Expanded(
+                    child: Text(
+                        '${l10n('orderIdLabel')}: ${flag.orderId}',
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
+                            fontSize: 13,
+                            fontWeight: FontWeight.w700,
+                            height: kMyLineHeight)),
+                  ),
+                  Text(l10n('openOrder'),
+                      style: const TextStyle(
+                          fontSize: 12,
+                          fontWeight: FontWeight.w700,
+                          color: TpColors.blue,
+                          height: kMyLineHeight)),
+                ],
+              ),
+              const SizedBox(height: 4),
+              Text(
+                  flag.reasons.isEmpty
+                      ? l10n('noReasonGiven')
+                      : flag.reasons.join(' · '),
+                  style: const TextStyle(
+                      fontSize: 13, height: kMyLineHeight)),
+              if (flag.createdAt != null) ...[
+                const SizedBox(height: 2),
+                Text(_formatDateTime(flag.createdAt!),
+                    style: const TextStyle(
+                        fontSize: 12,
+                        color: TpColors.muted,
+                        height: kMyLineHeight)),
+              ],
+              const SizedBox(height: 8),
+              SizedBox(
+                height: 38,
+                child: OutlinedButton.icon(
+                  key: ValueKey('flagAck_${flag.id}'),
+                  onPressed: () => _acknowledgeFlag(queues, flag),
+                  style: OutlinedButton.styleFrom(
+                    foregroundColor: TpColors.green,
+                    side: const BorderSide(color: TpColors.green),
+                  ),
+                  icon: const Icon(Icons.done_all_outlined, size: 16),
+                  label: Text(l10n('acknowledge'),
+                      style: const TextStyle(
+                          fontSize: 13,
+                          fontWeight: FontWeight.w700,
+                          height: kMyLineHeight)),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Future<void> _acknowledgeFlag(
+      AdminQueuesService queues, OrderFlag flag) async {
+    final uid = context.read<AuthService?>()?.uid ?? '';
+    try {
+      await queues.acknowledgeOrderFlag(flag.id, adminUid: uid);
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(content: Text(l10n('flagAcknowledged'))));
+      }
+    } catch (_) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(content: Text(l10n('somethingWentWrong'))));
+      }
+    }
+  }
+
+  /// Tap a flag: fetch the order and open its escrow chat.
+  /// A missing/failed fetch says so — never a dead tap.
+  Future<void> _openFlaggedOrder(OrderFlag flag) async {
+    final orders = context.read<OrdersService?>();
+    Order? order;
+    try {
+      order = orders == null
+          ? null
+          : await orders.watchOrder(flag.orderId).first;
+    } catch (_) {
+      order = null;
+    }
+    if (!mounted) return;
+    if (order == null) {
+      ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text(l10n('somethingWentWrong'))));
+      return;
+    }
+    await Navigator.of(context).push(
+      MaterialPageRoute(
+        builder: (_) => PushedEscrowScreen(
+          l10n: l10n,
+          order: order!,
+          orderId: order.id.isEmpty ? flag.orderId : order.id,
+          myanmar: l10n.my,
+          onLanguageChanged: widget.onLanguageChanged ?? (_) {},
+        ),
+      ),
+    );
+  }
+
+  String _formatDateTime(DateTime date) =>
+      '${_formatDate(date)} '
+      '${date.hour.toString().padLeft(2, '0')}:'
+      '${date.minute.toString().padLeft(2, '0')}';
+
   Widget _approvedAgents() {
     final stream = _approvedAgentsStream;
     if (stream == null) {
@@ -258,9 +603,11 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
         return Column(
           children: docs.map((d) {
             final data = d.data();
-            final name = (data['displayName'] as String?) ??
-                (data['email'] as String?) ??
-                d.id;
+            // Never the email as the name (re-audit H4); the
+            // email stays as the admin-only subtitle below.
+            final name = safeDisplayName(
+                data['displayName'] as String?,
+                fallback: l10n('trustPayUser'));
             return Card(
               margin: const EdgeInsets.only(bottom: 8),
               elevation: 0,

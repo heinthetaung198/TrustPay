@@ -1,9 +1,12 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
 import '../data.dart';
 import '../l10n.dart';
 import '../language_scope.dart';
+import '../name_screening.dart';
 import '../open_url.dart';
 import '../services/auth_service.dart';
 import '../services/orders_service.dart';
@@ -14,6 +17,7 @@ import 'boost_screen.dart';
 import 'dashboard_screen.dart';
 import 'escrow_screen.dart';
 import 'help_screen.dart';
+import 'legal_screen.dart';
 import 'orders_screen.dart';
 import 'settings_screen.dart';
 import 'wallet_screen.dart';
@@ -89,7 +93,10 @@ class ProfileScreen extends StatelessWidget {
     final l10n = LanguageScope.l10nOf(context, this.l10n);
     final user = auth?.currentUser;
     final signedIn = auth != null && auth.isSignedIn;
-    final name = user?.displayName ?? user?.email;
+    // Never the email as a public name (re-audit H4): a missing
+    // or impersonating Google name shows the generic label.
+    final name = safeDisplayName(user?.displayName,
+        fallback: l10n('trustPayUser'));
     final photoUrl = user?.photoURL;
     return Container(
       color: Colors.white,
@@ -118,7 +125,7 @@ class ProfileScreen extends StatelessWidget {
                         Expanded(
                           child: Text(
                             signedIn
-                                ? (name ?? l10n('signedInAs'))
+                                ? name
                                 : l10n('signInToContinue'),
                             style: const TextStyle(
                                 fontSize: 16,
@@ -200,6 +207,40 @@ class ProfileScreen extends StatelessWidget {
                           },
                   ),
           ),
+          // Legal links at the sign-in point: readable before
+          // signing in (also in the Profile menu below).
+          if (!signedIn)
+            Row(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                TextButton(
+                  key: const ValueKey('signInPrivacyLink'),
+                  onPressed: () => _openScreen(
+                      context,
+                      PrivacyScreen(
+                          l10n: l10n,
+                          myanmar: l10n.my,
+                          onLanguageChanged: onLanguageChanged)),
+                  child: Text(l10n('privacyPolicy'),
+                      style: const TextStyle(
+                          fontSize: 12.5, height: kMyLineHeight)),
+                ),
+                const Text('·',
+                    style: TextStyle(color: TpColors.muted)),
+                TextButton(
+                  key: const ValueKey('signInTermsLink'),
+                  onPressed: () => _openScreen(
+                      context,
+                      TermsScreen(
+                          l10n: l10n,
+                          myanmar: l10n.my,
+                          onLanguageChanged: onLanguageChanged)),
+                  child: Text(l10n('termsOfUse'),
+                      style: const TextStyle(
+                          fontSize: 12.5, height: kMyLineHeight)),
+                ),
+              ],
+            ),
         ],
       ),
     );
@@ -211,8 +252,8 @@ class ProfileScreen extends StatelessWidget {
   /// that case shows the plain user state.
   Widget _statusCard(BuildContext context, AuthService auth) {
     final l10n = LanguageScope.l10nOf(context, this.l10n);
-    return StreamBuilder<String>(
-      stream: auth.roleStream,
+    return _LiveStream<String>(
+      streamFactory: () => auth.roleStream,
       initialData: auth.currentRole,
       builder: (context, snapshot) {
         final role = snapshot.data ?? auth.currentRole;
@@ -276,8 +317,10 @@ class ProfileScreen extends StatelessWidget {
     final l10n = LanguageScope.l10nOf(context, this.l10n);
     final telegram = context.watch<TelegramService?>();
     if (telegram == null) return const SizedBox.shrink();
-    return StreamBuilder<TelegramLink?>(
-      stream: telegram.watchLink(uid),
+    return _LiveStream<TelegramLink?>(
+      // Keyed by uid: a different account must resubscribe.
+      key: ValueKey('telegramLink-$uid'),
+      streamFactory: () => telegram.watchLink(uid),
       builder: (context, snapshot) {
         final link = snapshot.data;
         final connected = link != null;
@@ -461,6 +504,26 @@ class ProfileScreen extends StatelessWidget {
                 myanmar: l10n.my,
                 onLanguageChanged: onLanguageChanged)),
       ),
+      (
+        Icons.privacy_tip_outlined,
+        l10n('privacyPolicy'),
+        () => _openScreen(
+            context,
+            PrivacyScreen(
+                l10n: l10n,
+                myanmar: l10n.my,
+                onLanguageChanged: onLanguageChanged)),
+      ),
+      (
+        Icons.description_outlined,
+        l10n('termsOfUse'),
+        () => _openScreen(
+            context,
+            TermsScreen(
+                l10n: l10n,
+                myanmar: l10n.my,
+                onLanguageChanged: onLanguageChanged)),
+      ),
     ];
     return Card(
       margin: const EdgeInsets.symmetric(horizontal: 16),
@@ -497,8 +560,8 @@ class ProfileScreen extends StatelessWidget {
 
   Widget _agentMenuEntry(BuildContext context, AuthService auth) {
     final l10n = LanguageScope.l10nOf(context, this.l10n);
-    return StreamBuilder<String>(
-      stream: auth.roleStream,
+    return _LiveStream<String>(
+      streamFactory: () => auth.roleStream,
       initialData: auth.currentRole,
       builder: (context, snapshot) {
         final role = snapshot.data ?? auth.currentRole;
@@ -688,8 +751,55 @@ class _ProfileStatsSection extends StatefulWidget {
 
 class _ProfileStatsSectionState extends State<_ProfileStatsSection> {
   String? _key;
-  Stream<List<Order>>? _stream;
   Stream<List<Order>> Function()? _factory;
+
+  // The orders subscription is owned here, NOT handed to a
+  // StreamBuilder: the stream is single-subscription, and
+  // the Profile ListView disposes + remounts this section
+  // while scrolling (taller menu, 2026-12-20) — a remounted
+  // StreamBuilder re-listening to a cached stream throws
+  // 'Stream has already been listened to' and breaks the
+  // sliver. Owning it means dispose cancels and a remount
+  // (new State) creates a fresh stream via _factory.
+  StreamSubscription<List<Order>>? _sub;
+  List<Order> _orders = const [];
+  bool _ordersError = false;
+  String? _pendingKey;
+
+  @override
+  void dispose() {
+    _sub?.cancel();
+    super.dispose();
+  }
+
+  void _subscribe(String key) {
+    if (_pendingKey == key) return;
+    _pendingKey = key;
+    // Start after the frame: subscribing (and the setState
+    // its first event triggers) must not happen in build.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || _key != key) return;
+      _pendingKey = null;
+      _sub?.cancel();
+      try {
+        _sub = _factory!().listen(
+          (orders) {
+            if (mounted) {
+              setState(() {
+                _orders = orders;
+                _ordersError = false;
+              });
+            }
+          },
+          onError: (_) {
+            if (mounted) setState(() => _ordersError = true);
+          },
+        );
+      } catch (_) {
+        if (mounted) setState(() => _ordersError = true);
+      }
+    });
+  }
 
   L10n get l10n => LanguageScope.l10nOf(context, widget.l10n);
 
@@ -706,32 +816,25 @@ class _ProfileStatsSectionState extends State<_ProfileStatsSection> {
         final key = '$role/$uid';
         if (_key != key) {
           _key = key;
+          _orders = const [];
+          _ordersError = false;
           _factory = () => (widget.auth.isAdmin || role == 'admin')
               ? ordersService.watchAllOrders()
               : mergeOrderStreams(
                   ordersService.watchOrdersForAgent(uid),
                   ordersService.watchOrdersForBuyer(uid));
-          try {
-            _stream = _factory!();
-          } catch (_) {
-            return _errorLine();
-          }
+          _subscribe(key);
         }
-        return StreamBuilder<List<Order>>(
-          stream: _stream,
-          builder: (context, snapshot) {
-            if (snapshot.hasError) return _errorLine();
-            // Never let a malformed legacy order take the whole
-            // Profile tab down as a release grey ErrorWidget
-            // (Gary's phone, 2026-12-18): stats/history failures
-            // degrade to a visible error line, header/menu stay.
-            try {
-              return _statsAndHistory(context, snapshot, uid, role);
-            } catch (_) {
-              return _errorLine();
-            }
-          },
-        );
+        if (_ordersError) return _errorLine();
+        // Never let a malformed legacy order take the whole
+        // Profile tab down as a release grey ErrorWidget
+        // (Gary's phone, 2026-12-18): stats/history failures
+        // degrade to a visible error line, header/menu stay.
+        try {
+          return _statsAndHistory(context, _orders, uid, role);
+        } catch (_) {
+          return _errorLine();
+        }
       },
     );
   }
@@ -745,9 +848,8 @@ class _ProfileStatsSectionState extends State<_ProfileStatsSection> {
                 height: kMyLineHeight)),
       );
 
-  Widget _statsAndHistory(BuildContext context,
-      AsyncSnapshot<List<Order>> snapshot, String uid, String role) {
-    final orders = snapshot.data ?? const <Order>[];
+  Widget _statsAndHistory(BuildContext context, List<Order> orders,
+      String uid, String role) {
     final stats = computeProfileStats(orders, uid, role);
     // Dedupe by id (merged streams / legacy docs can repeat an
     // order; duplicate keys in the history Column throw and
@@ -945,4 +1047,75 @@ class _ProfileStatsSectionState extends State<_ProfileStatsSection> {
       ),
     );
   }
+}
+
+/// StreamBuilder replacement for sections inside the Profile
+/// ListView. A plain StreamBuilder created in a Stateless
+/// build is cached in the ListView children; when the sliver
+/// disposes and remounts it while scrolling, it re-listens
+/// to the SAME single-subscription stream and throws 'Stream
+/// has already been listened to', breaking the sliver
+/// (surfaced 2026-12-20 when the menu grew by the
+/// Privacy/Terms rows). This wrapper subscribes in initState
+/// via a factory, so every mount gets a fresh stream, and
+/// cancels in dispose. It deliberately does NOT resubscribe
+/// when the parent rebuilds with a new closure — callers
+/// whose stream identity changes (Telegram uid) pass a key.
+class _LiveStream<T> extends StatefulWidget {
+  final Stream<T> Function() streamFactory;
+  final T? initialData;
+  final AsyncWidgetBuilder<T> builder;
+
+  const _LiveStream({
+    required this.streamFactory,
+    this.initialData,
+    required this.builder,
+    super.key,
+  });
+
+  @override
+  State<_LiveStream<T>> createState() => _LiveStreamState<T>();
+}
+
+class _LiveStreamState<T> extends State<_LiveStream<T>> {
+  StreamSubscription<T>? _sub;
+  late AsyncSnapshot<T> _snapshot;
+
+  @override
+  void initState() {
+    super.initState();
+    _snapshot = widget.initialData == null
+        ? AsyncSnapshot<T>.waiting()
+        : AsyncSnapshot<T>.withData(
+            ConnectionState.waiting, widget.initialData as T);
+    try {
+      _sub = widget.streamFactory().listen(
+        (data) {
+          if (mounted) {
+            setState(() => _snapshot = AsyncSnapshot<T>.withData(
+                ConnectionState.active, data));
+          }
+        },
+        onError: (Object error) {
+          if (mounted) {
+            setState(() => _snapshot = AsyncSnapshot<T>.withError(
+                ConnectionState.active, error));
+          }
+        },
+      );
+    } catch (error) {
+      _snapshot = AsyncSnapshot<T>.withError(
+          ConnectionState.active, error);
+    }
+  }
+
+  @override
+  void dispose() {
+    _sub?.cancel();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) =>
+      widget.builder(context, _snapshot);
 }

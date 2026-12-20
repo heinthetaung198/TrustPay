@@ -306,12 +306,11 @@ class _AgentDashboardScreenState extends State<AgentDashboardScreen> {
         l10n: l10n,
         existing: existing,
         agentId: uid,
-        // Own name only (displayName ?? email ?? 'Agent'): a
+        // Own name only (displayName ?? 'Agent' (never email)): a
         // legacy typed shop name is NOT carried forward — the
         // rules bind agentName to the agent's own name.
         agentName: ownDisplayName(
             displayName: auth.currentUser?.displayName,
-            email: auth.currentUser?.email,
             fallback: 'Agent'),
       ),
     );

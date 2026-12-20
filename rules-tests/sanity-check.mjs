@@ -1,5 +1,9 @@
 // Offline sanity check for ../firestore.rules — NOT a substitute
-// for the Firestore emulator (see README.md). No dependencies:
+// for the Firestore emulator (see README.md). Updated for the
+// 2026-12-20 re-audit residuals (dispute freeze, function-only
+// reserve + reservedOrderId binding, email_verified admin gate,
+// stamp-forgery guard, ping/report TTL bounds, admin report /
+// orderFlag resolution). No dependencies:
 //   node rules-tests/sanity-check.mjs
 // Checks: balanced braces/parens/brackets outside strings and
 // comments, no `.exists` property misuse, and that the audit
@@ -58,23 +62,26 @@ check('no .exists property misuse (exists() function only)',
 const required = [
   ['C1 listings public read is active-only', 'allow read: if resource.data.active == true'],
   ['C2 money order validated vs listing', 'validMoneyOrder(request.resource.data)'],
-  ['C2 account order validated vs listing', 'validAccountOrder(request.resource.data)'],
+  ['C3 account order create is function-only (money-only clause)', "request.resource.data.get('type', 'money') == 'money'"],
   ['C2 floating price band ±15%', 'storedPrice * 0.85'],
   ['C2 fee is 1% (feeOk)', 'function feeOk('],
-  ['C3 reserve stamps reservedBy', 'request.resource.data.reservedBy == request.auth.uid'],
-  ['C3 reserve stamps reservedAt server time', 'request.resource.data.reservedAt == request.time'],
+  ['C3 reservedOrderId in account key set', "'reservedBy', 'reservedAt', 'reservedOrderId'"],
+  ['C3 create forbids reserve stamps', "!('reservedOrderId' in request.resource.data)"],
+  ['C3 stamp forgery guard present', 'function reserveStampsGuarded()'],
+  ['C3 admin manual release active/sold only', "request.resource.data.status in ['active', 'sold']"],
   ['C3 seller locked while reserved', "resource.data.status != 'reserved'"],
   ['C4 chat isSystem must be false', 'request.resource.data.isSystem == false'],
   ['C4 chat senderName is own name / Admin Gary admin-only', "request.resource.data.senderName == 'Admin Gary'"],
   ['C4 chat fallback label by role', "myTradeRole() == 'agent' ? 'Agent' : 'Buyer'"],
   ['H1 createdAt == request.time used', 'createdAt == request.time'],
   ['H1 updatedAt == request.time used', 'updatedAt == request.time'],
-  ['H1 ping createdAt == request.time', "hasOnly(['orderId', 'senderId', 'createdAt'])"],
+  ['H1 ping keys incl expiresAt', "hasOnly(['orderId', 'senderId', 'createdAt', 'expiresAt'])"],
+  ['M1 ping/report expiresAt bounded ~30d', "duration.value(35, 'd')"],
   ['H4 users email == token email', 'd.email == request.auth.token.email'],
   ['H4 reserved-name screen', 'function isReservedName('],
   ['H4 agentName is own name', "isOwnNameOrFallback(d.agentName, 'Agent')"],
   ['H4 sellerName is own name', "isOwnNameOrFallback(request.resource.data.sellerName, 'Seller')"],
-  ['M2 fcm token size cap', 'request.resource.data.token.size() <= 1000'],
+  ['M2 fcm token size cap 512', 'request.resource.data.token.size() <= 512'],
   ['M3 reports create closed keys', "match /reports/{reportId}"],
   ['M3 reports reporter is caller', 'request.resource.data.reporterId == request.auth.uid'],
   ['orderFlags admin read only', 'match /orderFlags/{orderId}'],
@@ -82,7 +89,14 @@ const required = [
   ['applications updatedAt server time', "'status', 'createdAt', 'updatedAt'"],
   ['telegram expiresAt bounded', "duration.value(20, 'm')"],
   ['admin email gate kept', "request.auth.token.email == 'arn0ld190487@gmail.com'"],
+  ['admin gate requires email_verified', "request.auth.token.get('email_verified', false) == true"],
+  ['dispute only from paid onward', "from in ['paid', 'confirmed', 'agent_sent']"],
+  ['reports admin resolve status', "request.resource.data.get('status', 'open')"],
+  ['orderFlags admin acknowledgement', "request.resource.data.get('acknowledged', false) is bool"],
   ['order transitions kept', 'function canTransition('],
+  ['re-audit2 exotic lookalikes rejected', 'function hasExoticLookalikes('],
+  ['re-audit2 listing title screened', 'function isImpersonatingListingTitle('],
+  ['re-audit2 listing description screened', 'function isImpersonatingListingText('],
 ];
 for (const [label, needle] of required) check(label, src.includes(needle));
 
@@ -90,9 +104,20 @@ for (const [label, needle] of required) check(label, src.includes(needle));
 const forbidden = [
   ['no client isSystem:true allowance', 'isSystem == true'],
   ['no admin read of fcmTokens', /match \/fcmTokens[\s\S]{0,400}allow read:[^;]*isAdmin/.test(src)],
+  // Re-audit: no client path may set a listing reserved, and
+  // pre-payment dispute must not come back.
+  ['no client active->reserved allowance', "request.resource.data.status == 'reserved'"],
+  ['no admin set-reserved allowance', "status in ['active', 'reserved', 'sold']"],
+  ['no pre-payment dispute allowance',
+    /from in \['pending_agent', 'pending_payment', 'paid',\s*'confirmed', 'agent_sent'\]\s*&& to == 'disputed'/.test(src)],
+  ['no direct account-order create validation', 'validAccountOrder('],
 ];
 check(forbidden[0][0], !src.includes(forbidden[0][1]));
 check(forbidden[1][0], !forbidden[1][1]);
+check(forbidden[2][0], !src.includes(forbidden[2][1]));
+check(forbidden[3][0], !src.includes(forbidden[3][1]));
+check(forbidden[4][0], !forbidden[4][1]);
+check(forbidden[5][0], !src.includes(forbidden[5][1]));
 
 const serverTimeCount = (src.match(/== request\.time/g) || []).length;
 check(`server-time checks present (${serverTimeCount})`, serverTimeCount >= 15);

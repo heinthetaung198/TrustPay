@@ -18,6 +18,7 @@ import 'package:trustpay/services/fcm_service.dart';
 import 'package:trustpay/services/listings_service.dart';
 import 'package:trustpay/services/listings_store.dart';
 import 'package:trustpay/services/orders_service.dart';
+import 'package:trustpay/services/stream_limits.dart';
 
 void main() {
   // A fixed date so round-trips compare exactly.
@@ -334,6 +335,12 @@ void main() {
       expect(can('paid', 'cancelled', other, admin: true), isTrue);
       expect(can('paid', 'disputed', agent), isTrue);
       expect(can('confirmed', 'disputed', buyer), isTrue);
+      expect(can('agent_sent', 'disputed', buyer), isTrue);
+      // Re-audit freeze fix: no dispute before payment.
+      expect(can('pending_agent', 'disputed', buyer), isFalse);
+      expect(can('pending_payment', 'disputed', buyer), isFalse);
+      expect(can('pending_payment', 'disputed', other, admin: true),
+          isFalse);
       expect(can('disputed', 'refunded', other, admin: true), isTrue);
       expect(can('disputed', 'completed', other, admin: true), isTrue);
     });
@@ -547,6 +554,7 @@ void main() {
       final first = await service.watchMyListings('agent-uid').first;
       expect(first.map((l) => l.id), ['listing-new', 'listing-old']);
       expect(fakeFirestore.query.whereFields, ['agentId']);
+      expect(fakeFirestore.query.limitValue, kMyListingsLimit);
     });
 
     test('watchMyListings degrades to an empty list (not a stream '
@@ -571,6 +579,7 @@ void main() {
       final first = await service.watchPublicListings().first;
       expect(first.map((l) => l.id), ['listing-new', 'listing-old']);
       expect(fakeFirestore.query.whereFields, ['active']);
+      expect(fakeFirestore.query.limitValue, kPublicListingsLimit);
     });
 
     test('watchPublicListings degrades to an empty list when the '
@@ -915,7 +924,7 @@ class _FakeListingsSnapshot extends Fake
       _listings.map(_FakeListingsDoc.new).toList();
 }
 
-// ignore: subtype_of_sealed_class
+// ignore: subtype_of_sealed_class, must_be_immutable
 class _FakeListingsQuery extends Fake
     implements CollectionReference<Map<String, dynamic>> {
   _FakeListingsQuery({List<Listing>? listings, Object? error})
@@ -928,6 +937,10 @@ class _FakeListingsQuery extends Fake
   /// The fields the service filtered on — proves the query still
   /// carries the filter the rules can prove (agentId / active).
   final List<Object> whereFields = [];
+
+  /// The stream cap the service put on the query
+  /// (stream_limits.dart) — snapshots truncate to it.
+  int? limitValue;
 
   @override
   Query<Map<String, dynamic>> where(
@@ -957,6 +970,12 @@ class _FakeListingsQuery extends Fake
   }
 
   @override
+  Query<Map<String, dynamic>> limit(int limit) {
+    limitValue = limit;
+    return this;
+  }
+
+  @override
   Stream<QuerySnapshot<Map<String, dynamic>>> snapshots({
     bool includeMetadataChanges = false,
     ListenSource source = ListenSource.defaultSource,
@@ -964,7 +983,9 @@ class _FakeListingsQuery extends Fake
     if (_error != null) {
       return Stream<QuerySnapshot<Map<String, dynamic>>>.error(_error);
     }
-    return Stream.value(_FakeListingsSnapshot(_listings));
+    final cap = limitValue;
+    return Stream.value(_FakeListingsSnapshot(
+        cap == null ? _listings : _listings.take(cap).toList()));
   }
 }
 

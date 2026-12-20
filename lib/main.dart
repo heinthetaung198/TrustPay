@@ -21,6 +21,7 @@ import 'screens/notifications_screen.dart';
 import 'screens/orders_screen.dart';
 import 'screens/profile_screen.dart';
 import 'services/account_listings_service.dart';
+import 'services/admin_queues_service.dart';
 import 'services/applications_service.dart';
 import 'services/telegram_service.dart';
 import 'services/auth_service.dart';
@@ -92,6 +93,7 @@ class TrustPayApp extends StatefulWidget {
   final OrdersService? ordersService;
   final ChatService? chatService;
   final AccountListingsService? accountListingsService;
+  final AdminQueuesService? adminQueuesService;
 
   /// Test seam: foreground-notification chime player. Null in
   /// production (real WebAudio chime + vibration); tests
@@ -114,6 +116,7 @@ class TrustPayApp extends StatefulWidget {
     this.ordersService,
     this.chatService,
     this.accountListingsService,
+    this.adminQueuesService,
     this.notificationSoundPlayer,
     this.appBadgeSetter,
     this.unreadStorage,
@@ -150,6 +153,8 @@ class _TrustPayAppState extends State<TrustPayApp> {
   late final TelegramService _telegramService = FirestoreTelegramService();
   late final AccountListingsService _accountListingsService =
       widget.accountListingsService ?? FirestoreAccountListingsService();
+  late final AdminQueuesService _adminQueuesService =
+      widget.adminQueuesService ?? FirestoreAdminQueuesService();
 
   int _index = 0;
   String _marketSection = 'money';
@@ -374,16 +379,19 @@ class _TrustPayAppState extends State<TrustPayApp> {
         buyerId: buyerId,
         agentId: order.resolvedAgentId,
       );
-      // Account orders reserve the listing in the same
-      // transaction that creates the order (one account, one
-      // buyer); money orders create directly as before.
-      final orderId = withBuyer.isAccount
+      // Account orders reserve + create server-side via the
+      // reserveAccountOrder function (one account, one buyer;
+      // no client reserve write); money orders create
+      // directly as before. The returned order is the
+      // server's copy when the fetch landed.
+      final placed = withBuyer.isAccount
           ? await _accountListingsService.reserveAndCreateOrder(withBuyer)
-          : await _ordersService.createOrder(withBuyer);
+          : withBuyer.copyWith(
+              id: await _ordersService.createOrder(withBuyer));
       if (!mounted || nonce != _escrowNonce) return;
       _activeEscrow.value = (
-        order: withBuyer.copyWith(id: orderId),
-        orderId: orderId,
+        order: placed,
+        orderId: placed.id,
         nonce: nonce,
       );
     } catch (e) {
@@ -395,12 +403,20 @@ class _TrustPayAppState extends State<TrustPayApp> {
       debugPrint(
           'TrustPay: createOrder failed, staying on local escrow: $e');
       final code = e is FirebaseException ? ' (${e.code})' : '';
-      final unavailable = order.isAccount &&
-          e is StateError &&
-          e.message.contains('no longer available');
-      _showSnackBar(unavailable
-          ? l10n('accountUnavailable')
-          : '${l10n('somethingWentWrong')}$code');
+      // Account reserve failures are localized by code —
+      // the buyer must know whether to retry, sign in, or
+      // stop (sold), and never to pay on an uncertain one.
+      final reserveMessage = e is AccountReserveException
+          ? switch (e.code) {
+              'unavailable' => l10n('accountUnavailable'),
+              'own_listing' => l10n('cannotBuyOwnAccount'),
+              'unauthenticated' => l10n('signInToBuy'),
+              'network' || 'timeout' => l10n('reserveNetworkError'),
+              _ => l10n('somethingWentWrong'),
+            }
+          : null;
+      _showSnackBar(
+          reserveMessage ?? '${l10n('somethingWentWrong')}$code');
     }
   }
 
@@ -459,6 +475,8 @@ class _TrustPayAppState extends State<TrustPayApp> {
         Provider<TelegramService>.value(value: _telegramService),
         Provider<AccountListingsService>.value(
             value: _accountListingsService),
+        Provider<AdminQueuesService>.value(
+            value: _adminQueuesService),
         ChangeNotifierProvider(create: (_) => RatesStore()),
       ],
       child: MaterialApp(

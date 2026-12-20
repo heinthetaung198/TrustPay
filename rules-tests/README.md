@@ -1,5 +1,41 @@
 # TrustPay Firestore rules tests
 
+## Re-audit residuals update (2026-12-20, backend pass)
+
+Rules + functions changed together; **nothing deployed in this
+pass**. Where this README's older sections disagree, this
+section wins:
+
+- **Dispute freeze:** `disputed` only from
+  `paid`/`confirmed`/`agent_sent` (buyer/agent/admin).
+  Pre-payment dispute is denied; admin resolves
+  disputed → completed (account listing sold) / cancelled /
+  refunded (listing back to active). Generic admin Close to
+  completed is the explicit sold choice.
+- **Function-only reserve:** no client may create an account
+  order or set a listing `reserved` (buyer/seller/admin all
+  denied). `reserveAccountOrder` (Admin SDK) creates the order
+  and stamps `reservedBy`/`reservedAt`/`reservedOrderId`
+  atomically. Seller/admin client updates may only leave
+  stamps unchanged or delete them while moving to
+  active/sold — never forge one. Legacy reservations without
+  `reservedOrderId` never auto-flip; admin releases manually.
+- **Admin gate:** email **and** `email_verified == true`.
+- **TTL fields:** `pings` and `reports` creates require
+  `expiresAt` in (now+7d, now+35d) — client writes now+30d.
+  `reports` create carries `status: 'open'`; admin-only update
+  of `status`/`resolvedAt`/`resolvedBy`/`updatedAt`.
+  `orderFlags` admin-only acknowledgement update
+  (`acknowledged`/`acknowledgedAt`/`acknowledgedBy`/
+  `updatedAt`); still no client create/delete for either.
+- **FCM token cap:** 512 chars (was 1000).
+- Suite is now 33 tests. **Not run on an emulator in this
+  pass** (no firebase CLI / Java on the VM); offline
+  `sanity-check.mjs` passes. Deploy order is critical —
+  functions first, then rules, then client (SECURITY.md).
+
+---
+
 Hardening pass: 2026-12-20, security audit area A
 (`~/workspace/your_files/trustpay-security-audit.md` — C1, C2, C3,
 C4, H1, H3, H4, M2). Only `../firestore.rules` was changed;
@@ -56,7 +92,7 @@ closed key sets above. Status of the original required list:
    reserved until the function catches up.
 5. **Names are the user's own name (H4/C4).** Done: one helper,
    `ownDisplayName` (`lib/name_screening.dart`), sends
-   `displayName ?? email ?? label` screened/capped at 60 —
+   `displayName ?? label` (never email) screened/capped at 60 —
    label is `'Agent'` (listings + agent chat), `'Seller'`
    (account listings), `'Buyer'` (buyer chat), never localized
    and never a legacy typed shop name (dashboard drops

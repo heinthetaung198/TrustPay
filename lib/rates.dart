@@ -251,24 +251,7 @@ Future<LiveRates> fetchLiveRates({http.Client? client}) async {
         .timeout(const Duration(seconds: 8));
     if (res.statusCode != 200) throw StateError('HTTP ${res.statusCode}');
     final data = jsonDecode(res.body) as Map<String, dynamic>;
-    final ratesJson = data['rates'] as Map<String, dynamic>;
-    final rates = <CurrencyRate>[];
-    for (final code in kRateOrder) {
-      final r = ratesJson[code] as Map<String, dynamic>?;
-      if (r == null) continue;
-      rates.add(CurrencyRate(
-        code: code,
-        buy: (r['buy'] as num).toDouble(),
-        sell: (r['sell'] as num).toDouble(),
-        decimals: (r['decimals'] as num).toInt(),
-      ));
-    }
-    if (rates.isEmpty) throw StateError('no rates in file');
-    return LiveRates(
-      updatedAt: DateTime.parse(data['updated_at'] as String),
-      rates: rates,
-      isLive: true,
-    );
+    return parseLiveRates(data);
   } catch (_) {
     return LiveRates(
       updatedAt: DateTime.now(),
@@ -278,4 +261,54 @@ Future<LiveRates> fetchLiveRates({http.Client? client}) async {
   } finally {
     if (ownedClient) httpClient.close();
   }
+}
+
+/// Sane per-unit bounds (final audit High): a corrupted or
+/// tampered rates file must not reprice floating listings.
+/// Wide enough for real moves, narrow enough to reject
+/// garbage (0, negative, 10x typos).
+const Map<String, ({double min, double max})> kRateBounds = {
+  'USD': (min: 3000, max: 9000),
+  'THB': (min: 80, max: 300),
+  'KRW': (min: 1, max: 10),
+  'MYR': (min: 500, max: 2500),
+  'SGD': (min: 2000, max: 7000),
+};
+
+/// Validates a decoded rates file. Throws on: missing
+/// currency, non-finite/out-of-bounds buy/sell, inverted or
+/// >20% spread, decimals outside 0-4, updated_at in the
+/// future (>15 min clock skew — a future date would defeat
+/// the stale check forever). Caller falls back to demo
+/// (floating listings pause on non-live reference).
+LiveRates parseLiveRates(Map<String, dynamic> data, {DateTime? now}) {
+  final ratesJson = data['rates'] as Map<String, dynamic>;
+  final rates = <CurrencyRate>[];
+  for (final code in kRateOrder) {
+    final r = ratesJson[code] as Map<String, dynamic>?;
+    if (r == null) throw StateError('missing $code rate');
+    final buy = (r['buy'] as num).toDouble();
+    final sell = (r['sell'] as num).toDouble();
+    final decimals = (r['decimals'] as num).toInt();
+    final b = kRateBounds[code]!;
+    if (!buy.isFinite || !sell.isFinite ||
+        buy < b.min || buy > b.max ||
+        sell < b.min || sell > b.max) {
+      throw StateError('$code rate out of bounds');
+    }
+    if (sell < buy || (sell - buy) / buy > 0.20) {
+      throw StateError('$code spread invalid');
+    }
+    if (decimals < 0 || decimals > 4) {
+      throw StateError('$code decimals invalid');
+    }
+    rates.add(CurrencyRate(
+        code: code, buy: buy, sell: sell, decimals: decimals));
+  }
+  final updatedAt = DateTime.parse(data['updated_at'] as String);
+  final reference = now ?? DateTime.now();
+  if (updatedAt.isAfter(reference.add(const Duration(minutes: 15)))) {
+    throw StateError('rates updated_at in future');
+  }
+  return LiveRates(updatedAt: updatedAt, rates: rates, isLive: true);
 }

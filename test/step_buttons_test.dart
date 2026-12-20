@@ -246,10 +246,25 @@ void main() {
     await pump(
         tester, wrap(orders, _order('completed'), uid: 'agent1'));
     expect(find.byKey(const ValueKey('disputeButton')), findsNothing);
-    // Agent participant in an open status does see it.
+    // Agent participant after payment does see it.
     await pump(
         tester, wrap(orders, _order('confirmed'), uid: 'agent1'));
     expect(find.byKey(const ValueKey('disputeButton')), findsOneWidget);
+    // Re-audit freeze fix: NO dispute before payment, for any
+    // party (buyer/agent/admin) — reject/cancel/expiry instead.
+    for (final status in ['pending_agent', 'pending_payment']) {
+      for (final (uid, admin) in [
+        ('buyer1', false),
+        ('agent1', false),
+        ('admin1', true),
+      ]) {
+        await pump(tester,
+            wrap(orders, _order(status), uid: uid, admin: admin));
+        expect(find.byKey(const ValueKey('disputeButton')),
+            findsNothing,
+            reason: '$status as $uid');
+      }
+    }
     expect(tester.takeException(), isNull);
   });
 

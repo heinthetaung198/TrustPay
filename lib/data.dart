@@ -21,6 +21,7 @@
 
 import 'package:cloud_firestore/cloud_firestore.dart';
 
+import 'name_screening.dart';
 import 'rates.dart';
 
 enum Market { money, game, monetized }
@@ -235,9 +236,12 @@ class Listing {
     return Listing(
       id: json['id'] as String,
       agentId: json['agentId'] as String? ?? '',
-      agentName: (json['agentName'] as String?) ??
-          (json['merchantName'] as String?) ??
-          'Agent',
+      // Legacy stored names may be an email / impersonation
+      // (re-audit H4): never render those as a public name.
+      agentName: safeDisplayName(
+          (json['agentName'] as String?) ??
+              (json['merchantName'] as String?),
+          fallback: 'Agent'),
       currency: json['currency'] as String,
       sellPrice: sell,
       buyPrice: buy,
@@ -291,7 +295,8 @@ class Listing {
     return Listing(
       id: docId ?? (map['id'] as String? ?? ''),
       agentId: map['agentId'] as String? ?? '',
-      agentName: map['agentName'] as String? ?? 'Agent',
+      agentName: safeDisplayName(map['agentName'] as String?,
+          fallback: 'Agent'),
       currency: map['currency'] as String? ?? 'USD',
       sellPrice: sell,
       buyPrice: buy,
@@ -535,7 +540,8 @@ class Order {
     listing ??= Listing(
       id: map['listingId'] as String? ?? '',
       agentId: map['agentId'] as String? ?? '',
-      agentName: map['agentName'] as String? ?? 'Agent',
+      agentName: safeDisplayName(map['agentName'] as String?,
+          fallback: 'Agent'),
       currency: currency,
       sellPrice: price ?? 0,
       buyPrice: price ?? 0,
@@ -647,7 +653,8 @@ class AccountListing {
     return AccountListing(
       id: docId ?? (map['id'] as String? ?? ''),
       sellerId: map['sellerId'] as String? ?? '',
-      sellerName: map['sellerName'] as String? ?? 'Seller',
+      sellerName: safeDisplayName(map['sellerName'] as String?,
+          fallback: 'Seller'),
       sellerVerified: map['sellerVerified'] as bool? ?? false,
       category: map['category'] as String? ?? 'game',
       platform: map['platform'] as String? ?? '',

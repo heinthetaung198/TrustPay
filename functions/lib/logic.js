@@ -126,6 +126,73 @@ const STATUS_TEXT = {
   disputed: ["အငြင်းပွားမှု ဖွင့်လိုက်ပါပြီ", "Dispute opened"],
 };
 
+/// Re-audit C4 residual: screen a chat senderName before it is
+/// put in a push/Telegram notification. Rules already bind
+/// senderName to the caller's own name for NEW messages, but
+/// legacy docs (or any future rules gap) must not let a stored
+/// "Admin Gary" / "TrustPay Official" reach a phone. The label
+/// is derived, not trusted:
+///  - senderId is an admin uid -> 'Admin Gary' (only Gary).
+///  - a reserved-looking name (admin/trustpay/official/
+///    support/moderator/system/escrow, incl. simple leetspeak
+///    and separator tricks like Adm1n / Trust-Pay) from anyone
+///    else -> role label ('Buyer' / 'Agent' / 'TrustPay user').
+///  - otherwise the stored name, control chars stripped and
+///    capped at 60 chars; empty -> role label.
+function safeSenderName({senderName, senderId, order, adminUids} = {}) {
+  const admins = uniqUids(adminUids);
+  if (typeof senderId === "string" && admins.includes(senderId)) {
+    return "Admin Gary";
+  }
+  const roleLabel =
+    order && senderId && senderId === order.buyerId
+      ? "Buyer"
+      : order && senderId && senderId === order.agentId
+        ? "Agent"
+        : "TrustPay user";
+  if (typeof senderName !== "string") return roleLabel;
+  const clean = senderName
+    .replace(/[\u0000-\u001f\u007f\u061c\u200e\u200f\u202a-\u202e\u2066-\u2069]/g, " ")
+    .replace(/\s+/g, " ")
+    .trim()
+    .slice(0, 60);
+  if (!clean) return roleLabel;
+  // Fold leetspeak + drop separators so Adm1n, Trust-Pay,
+  // 4dmin, supp0rt etc. cannot slip past the substring screen.
+  // NFKC first (re-audit2 exotic lookalikes): circled
+  // Ⓐⓓⓜⓘⓝ, mathematical 𝗔𝗱𝗺𝗶𝗻 / 𝒜𝒹𝓂𝒾𝓃, fullwidth and
+  // superscript/subscript letters all fold to ASCII. Small
+  // caps (ᴀᴅᴍɪɴ) and Armenian օ do NOT fold under NFKC, so
+  // they are mapped explicitly; bidi controls are stripped
+  // by the separator drop below and also from `clean`.
+  const smallCaps = {
+    "ᴀ": "a", "ᴄ": "c", "ᴅ": "d", "ᴇ": "e", "ᴊ": "j",
+    "ᴋ": "k", "ᴍ": "m", "ᴏ": "o", "ᴘ": "p", "ᴛ": "t",
+    "ᴜ": "u", "ᴠ": "v", "ᴡ": "w", "ᴢ": "z", "ɪ": "i",
+    "ɴ": "n", "ʙ": "b", "ʀ": "r", "ʏ": "y", "ɢ": "g",
+    "ʜ": "h", "ʟ": "l", "ꜰ": "f", "ꜱ": "s", "օ": "o",
+    "ս": "u", "ո": "n",
+  };
+  const folded = clean
+    .normalize("NFKC")
+    .toLowerCase()
+    .replace(/[ᴀᴄᴅᴇᴊᴋᴍᴏᴘᴛᴜᴠᴡᴢɪɴʙʀʏɢʜʟꜰꜱօսո]/g,
+      (ch) => smallCaps[ch] || ch)
+    .replace(/[@4]/g, "a")
+    .replace(/[1!|]/g, "i")
+    .replace(/3/g, "e")
+    .replace(/0/g, "o")
+    .replace(/[5$]/g, "s")
+    .replace(/7/g, "t")
+    .replace(/[^a-z0-9\u1000-\u109f]/g, "");
+  const reserved = [
+    "admin", "trustpay", "official", "support", "moderator",
+    "system", "escrow", "gary", "kpay", "kbzpay", "အက်ဒမင်",
+  ];
+  if (reserved.some((w) => folded.includes(w))) return roleLabel;
+  return clean;
+}
+
 function notificationFor(type, order, extra) {
   const note = notificationBase(type, order, extra);
   // Defense-in-depth warning (suspicious order economics,
@@ -148,10 +215,19 @@ function notificationBase(type, order, extra) {
         body: `အော်ဒါအသစ် ရောက်လာပါပြီ${suffix}။ ဈေး အတည်ပြုပေးပါ။ / A new order arrived${suffix}. Please confirm the price.`,
       };
     case "new_message": {
-      const sender =
-        extra && typeof extra.senderName === "string" && extra.senderName.trim()
-          ? extra.senderName.trim()
-          : "TrustPay";
+      // Re-audit C4 residual: never trust the stored senderName
+      // in a notification. A legacy/forged message claiming to
+      // be "Admin Gary" (or TrustPay/official/support/…) must
+      // not reach a phone as if it were the platform. Only a
+      // senderId that resolves to an admin uid may be labelled
+      // Admin Gary; everyone else gets their screened name or
+      // a role label. See safeSenderName.
+      const sender = safeSenderName({
+        senderName: extra && extra.senderName,
+        senderId: extra && extra.senderId,
+        order,
+        adminUids: extra && extra.adminUids,
+      });
       const snippet =
         extra && typeof extra.text === "string"
           ? extra.text.trim().slice(0, 80)
@@ -403,6 +479,87 @@ function pingOnCooldown(previousMs, nowMs) {
   );
 }
 
+/// Re-audit Medium 6: the cooldown decision must be made from
+/// the LATEST earlier ping, however the rows came back. The
+/// old unordered limit(50) query could return 50 old claims
+/// and miss the recent one once history grew, bypassing the
+/// cooldown. index.js now queries ORDER BY createdAt DESC
+/// (server-stamped claim time) LIMIT 5 — composite index
+/// notificationEvents(senderId, type, orderId, createdAt
+/// DESC), see SECURITY.md — and this helper additionally
+/// sorts defensively so an unordered fallback result (index
+/// still building) still decides from the newest row present.
+function latestPingMs(previousMs) {
+  let latest = null;
+  for (const ms of previousMs || []) {
+    if (Number.isFinite(ms) && (latest === null || ms > latest)) {
+      latest = ms;
+    }
+  }
+  return latest;
+}
+
+function pingCooldownDecision(previousMs, nowMs) {
+  const latest = latestPingMs(previousMs);
+  if (latest === null || !Number.isFinite(nowMs)) return "send";
+  const age = nowMs - latest;
+  return age >= 0 && age < PING_COOLDOWN_MS ? "cooldown" : "send";
+}
+
+/// Re-audit Medium 5: Telegram linking is PRIVATE-chat only.
+/// Redeeming a code in a group/supergroup/channel would send
+/// every order alert (amounts, chat snippets) to the whole
+/// group. Decision for an incoming webhook message:
+///  - 'private' chat -> handle normally.
+///  - non-private WITH a /start code -> 'reject_group_code':
+///    reply in that chat that linking must happen in a private
+///    chat with the bot; the code is NOT consumed, so the user
+///    can immediately reuse the same link privately.
+///  - non-private without a code -> 'ignore' (never spam a
+///    group the bot was added to).
+function telegramChatDecision(chatType, hasCode) {
+  if (chatType === "private") return "private";
+  return hasCode ? "reject_group_code" : "ignore";
+}
+
+/// Re-audit Medium 5b: link overwrite. If the uid is already
+/// linked to a DIFFERENT chat, a new code must not silently
+/// move alerts there (a leaked/shared code could hijack the
+/// alert stream). The user disconnects in TrustPay Profile
+/// first (rules allow deleting their own telegramLinks doc),
+/// then links again. Same chat re-linking is fine (refresh).
+/// Returns 'link' | 'overwrite_blocked'.
+function linkOverwriteDecision(existingChatId, newChatId) {
+  const existing =
+    typeof existingChatId === "number" && Number.isFinite(existingChatId)
+      ? existingChatId
+      : typeof existingChatId === "string" &&
+          /^-?\d+$/.test(existingChatId)
+        ? Number(existingChatId)
+        : null;
+  if (existing === null) return "link";
+  return existing === newChatId ? "link" : "overwrite_blocked";
+}
+
+/// Re-audit C2 residual: a suspicious-order ADMIN WARNING must
+/// not be lost to the per-buyer notification rate cap. The
+/// cap exists to stop phone flooding; the one alert Gary must
+/// see (verify totals before money moves) is exempt. Plan:
+///  - clean + under cap: notify everyone.
+///  - clean + over cap: notify nobody (rate_limited).
+///  - suspicious + under cap: others clean copy, admin warning.
+///  - suspicious + over cap: admin warning ONLY.
+function newOrderNotifyPlan({verdictOk, overLimit} = {}) {
+  if (verdictOk) {
+    return overLimit
+      ? {sendOthers: false, sendAdminWarning: false, status: "rate_limited"}
+      : {sendOthers: true, sendAdminWarning: false, status: "completed"};
+  }
+  return overLimit
+    ? {sendOthers: false, sendAdminWarning: true, status: "completed"}
+    : {sendOthers: true, sendAdminWarning: true, status: "completed"};
+}
+
 // ---------- Security fixes (audit 2026-12-19, area B) ----------
 
 const crypto = require("node:crypto");
@@ -433,14 +590,24 @@ function constantTimeEqual(a, b) {
   return crypto.timingSafeEqual(ha, hb);
 }
 
-/// C2 guard: may notifyOrderStatus flip this account listing
-/// to sold / back to active for this order? Only when the
-/// listing is still reserved AND belongs to the order's
-/// seller (agentId slot) AND, when the listing records who
-/// reserved it (reservedBy, stamped by the reserve
-/// transaction; reservedOrderId checked if ever written), that
-/// reservation is this buyer / this order. A crafted order
-/// naming someone else's reserved listing must flip nothing.
+/// C2 + re-audit High 2 guard: may notifyOrderStatus flip
+/// this account listing to sold (order completed) / back to
+/// active (order cancelled/refunded) for this order? ONLY
+/// when ALL of these bind the listing to THIS order:
+///  - listing still 'reserved',
+///  - listing.sellerId == order.agentId (seller slot),
+///  - listing.reservedBy == order.buyerId (present, exact),
+///  - listing.reservedOrderId == order.id (present, exact).
+/// reservedOrderId is stamped only by the reserveAccountOrder
+/// function (Admin SDK) in the same transaction that creates
+/// the order, so a second/crafted order from the same buyer
+/// can no longer flip a listing mid-escrow. LEGACY listings
+/// reserved before reservedOrderId existed (missing/empty
+/// stamp) NEVER auto-flip: the sync is blocked, the order is
+/// flagged, and Gary releases/marks the listing manually
+/// (admin rules clause) after checking the trade. That is
+/// deliberate — guessing which order a legacy reservation
+/// belongs to is how a listing gets sold/reactivated wrongly.
 function canSyncAccountListing(order, listing) {
   if (!order || !listing) return false;
   if (listing.status !== "reserved") return false;
@@ -452,20 +619,38 @@ function canSyncAccountListing(order, listing) {
     return false;
   }
   if (
-    typeof listing.reservedBy === "string" &&
-    listing.reservedBy &&
+    typeof listing.reservedBy !== "string" ||
+    !listing.reservedBy ||
     listing.reservedBy !== order.buyerId
   ) {
     return false;
   }
   if (
-    typeof listing.reservedOrderId === "string" &&
-    listing.reservedOrderId &&
+    typeof listing.reservedOrderId !== "string" ||
+    !listing.reservedOrderId ||
+    typeof order.id !== "string" ||
+    !order.id ||
     listing.reservedOrderId !== order.id
   ) {
     return false;
   }
   return true;
+}
+
+/// Which listing status a terminal account order syncs to.
+/// completed -> 'sold'; cancelled/refunded -> 'active';
+/// anything else (incl. disputed — the reservation must stay
+/// frozen while Gary resolves it) -> null, no flip. An admin
+/// Close to 'completed' is therefore the explicit "sold"
+/// choice; resolving a dispute to cancelled/refunded is the
+/// explicit "back to active" choice.
+function accountListingSyncTarget(order) {
+  if (!order || order.type !== "account") return null;
+  if (order.status === "completed") return "sold";
+  if (order.status === "cancelled" || order.status === "refunded") {
+    return "active";
+  }
+  return null;
 }
 
 /// M1: claim lifecycle. A claim doc is created with
@@ -632,14 +817,28 @@ function validateOrderEconomics(order, context) {
           order.title !== listing.title) {
         issues.push("listing_title_mismatch");
       }
-      // The reserve transaction stamps reservedBy == buyer;
-      // a reserved listing held for somebody else means this
-      // order did not reserve it (crafted / pre-rules order).
-      if (listing.status === "reserved" &&
-          typeof listing.reservedBy === "string" &&
-          listing.reservedBy &&
-          listing.reservedBy !== buyerId) {
+      // The reserveAccountOrder function stamps reservedBy ==
+      // buyer AND reservedOrderId == this order in the same
+      // transaction that creates the order. Anything else at
+      // notify time means this order did not reserve the
+      // listing through the function (crafted / legacy order):
+      // flag it so Gary verifies before money moves. The
+      // listing will also refuse to auto-sync on completion
+      // (canSyncAccountListing) until he resolves it manually.
+      if (listing.status !== "reserved") {
+        issues.push("listing_not_reserved");
+      } else if (listing.reservedBy !== buyerId) {
         issues.push("listing_reserved_by_other");
+      } else if (
+        typeof listing.reservedOrderId !== "string" ||
+        !listing.reservedOrderId
+      ) {
+        issues.push("listing_reserved_without_order_id");
+      } else if (
+        typeof order.id === "string" && order.id &&
+        listing.reservedOrderId !== order.id
+      ) {
+        issues.push("listing_reserved_for_other_order");
       }
     } else {
       if (listing.agentId !== agentId) {
@@ -716,11 +915,18 @@ module.exports = {
   shouldRemoveTelegramLink,
   pingRecipients,
   pingOnCooldown,
+  latestPingMs,
+  pingCooldownDecision,
+  telegramChatDecision,
+  linkOverwriteDecision,
+  newOrderNotifyPlan,
+  safeSenderName,
   PING_COOLDOWN_MS,
   ADMIN_EMAILS,
   isAdminEmail,
   constantTimeEqual,
   canSyncAccountListing,
+  accountListingSyncTarget,
   CLAIM_STALE_MS,
   CLAIM_TTL_MS,
   claimDecision,

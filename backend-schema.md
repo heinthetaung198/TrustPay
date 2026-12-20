@@ -34,12 +34,14 @@ No secrets or server keys are stored anywhere in Firestore either.
 | `agent` | Approved by Gary. Sees the Agent Dashboard, can create/edit/pause their own listings, sees incoming orders. One person can be both user and agent (like Binance P2P). |
 | `admin` | Gary only. Sees the admin panel (applications, all orders, all chats). |
 
-**Admin gate — the ONLY admin is Gary, by email:**
+**Admin gate — the ONLY admin is Gary, by verified email:**
 `kAdminEmail = arn0ld190487@gmail.com`. The rules check
-`request.auth.token.email == 'arn0ld190487@gmail.com'`, so the
-admin must sign in with Google using that exact account. A
-`users/{uid}.role` value of `'admin'` alone grants nothing — the
-email check is the gate, and the rules are the only place it lives.
+`request.auth.token.email == 'arn0ld190487@gmail.com'` **and**
+`email_verified == true` (re-audit: an unverified
+email/password registration of that address must gain
+nothing), so the admin must sign in with Google using that
+exact account. A `users/{uid}.role` value of `'admin'` alone
+grants nothing — the verified-email check is the gate.
 
 **Role grants are admin-only.** The rules enforce this:
 - On `users/{uid}` **create**, `role` may only be `'user'` or
@@ -200,10 +202,10 @@ pricing — the math above is exactly `Order` in `lib/data.dart`
 | `paid` | Buyer sent MMK to Gary's KPay. | buyer, from `pending_payment` |
 | `confirmed` | Gary confirmed receipt, told the agent to send. | admin, from `paid` |
 | `agent_sent` | Agent sent the foreign currency / delivered the account. | agent, from `confirmed` |
-| `completed` | Buyer confirmed receipt, escrow released. | buyer, from `agent_sent`; or admin resolving a dispute |
-| `disputed` | A participant opened a dispute. | buyer, agent, or admin, from any open status |
+| `completed` | Buyer confirmed receipt, escrow released. | buyer, from `agent_sent`; admin Close from any open status (for accounts = explicit **sold**); or admin resolving a dispute |
+| `disputed` | A participant opened a dispute. | buyer, agent, or admin, ONLY from `paid`/`confirmed`/`agent_sent` (pre-payment dispute denied — dispute freeze, re-audit) |
 | `cancelled` | Trade called off / agent rejected / order window expired (money 30 min / account 2 hours). | agent/seller reject ONLY (from `pending_agent`; admin uses Close); ANY participant/admin from an expirable status (`pending_agent`/`pending_payment` ONLY — step buttons, Gary 2026-12-19) once the window passes — money `createdAt` + 30 min, account + 2 hours; `paid` onward (`paid`/`confirmed`/`agent_sent`/`disputed`) NEVER auto-cancel, admin close only (`cancelReason: 'expired'`); buyer (from `pending_payment`), admin (from `paid`/`confirmed`/dispute) |
-| `refunded` | Admin returned the buyer's money. | admin, from `disputed` |
+| `refunded` | Admin returned the buyer's money. | admin, from `disputed` (account listing returns to `active`, same as disputed → `cancelled`) |
 
 `completed`, `cancelled`, `refunded` are **terminal** — no further
 transition exists. Every other transition is listed in the table;
@@ -245,11 +247,15 @@ moderation.
 
 Chat bell ping (Gary 2026-12-19): a participant taps the bell in
 the escrow chat; the client writes `{orderId, senderId,
-createdAt}` and the `notifyPing` Cloud Function sends FCM +
-Telegram to the OTHER participants ("Please check the order
-chat"), 5-minute cooldown per order + sender (client + function).
-Rules: create/read only by the order's participants/admin,
-`senderId == uid`, immutable.
+createdAt, expiresAt}` (`expiresAt` = now + ~30 days,
+rules-bounded 7–35 days, for Firestore TTL) and the
+`notifyPing` Cloud Function sends FCM + Telegram to the OTHER
+participants ("Please check the order chat"), 5-minute
+cooldown per order + sender (client + function; function reads
+the latest claim via an ordered query — composite index
+`notificationEvents(senderId, type, orderId, createdAt DESC)`,
+see SECURITY.md). Rules: create/read only by the order's
+participants/admin, `senderId == uid`, immutable.
 
 ### 2.7 `fcmTokens/{uid}`
 
@@ -264,9 +270,9 @@ overwrites its own doc when the token refreshes.
 | `platform` | string | `'web'` \| `'android'` \| `'ios'`. |
 | `updatedAt` | timestamp | |
 
-Rules: only the owner writes their own token; the admin may read
-tokens (needed to target a notification at a trade's
-participants). Nobody else may read them.
+Rules: only the owner reads/writes their own token (length
+capped at 512); functions use the Admin SDK. Nobody else —
+admin client included — may read them.
 
 ---
 
@@ -530,3 +536,92 @@ manually verifying every order total.
   account-image tracking. Gary decides; see `SECURITY.md` §9.
   Dependency pins and the unpinned Flutter-stable Vercel build:
   `SECURITY.md` §10.
+
+## 8. Re-audit residuals (2026-12-20) — authoritative additions
+
+Where §2/§6/§7 disagree with this section, this section wins.
+Deploy order (functions → rules → client) and rollback:
+`SECURITY.md` "Re-audit residuals". Nothing here is live until
+that deploy runs.
+
+### 8.1 `reserveAccountOrder` — the only account-reserve path
+
+HTTPS function, asia-southeast1, Node 22. Rules deny direct
+client account-order create and any client move of an account
+listing to `reserved`.
+
+- Request: `POST {listingId, requestId, expectedPriceMmk}`,
+  `Authorization: Bearer <Firebase ID token>`. CORS:
+  `https://trustpay-ashen.vercel.app` + localhost/127.0.0.1 dev.
+- Success: `200 {orderId}`. Errors: `{error}` with 400 (bad
+  body/requestId), 401 (missing/invalid token), 403 (unverified
+  email, no `users/{uid}` doc, own listing), 404 (listing not
+  found), 409 (listing not active/malformed, requestId reused
+  for a different listing, `expectedPriceMmk` != current
+  `priceMmk` — re-audit2 price pin, seller changed the price
+  since the buyer viewed it), 429 (caps below), 500 (retry).
+  `expectedPriceMmk` is optional only for old clients during
+  the deploy window; new clients always send the viewed price.
+- `requestId`: client idempotency key, 16–128 chars
+  `[A-Za-z0-9_-]` (UUID recommended). Order id =
+  `acc_` + first 40 hex of sha256(`uid:requestId`). Retry with
+  the same requestId+listing returns the same `orderId` (even
+  if that order was cancelled — mint a fresh requestId for a
+  fresh attempt); same requestId + different listing = 409.
+- One transaction: verify buyer doc, count caps, build order
+  from the listing (seller in `agentId` slot, `type:'account'`,
+  title/category/platform snapshot, price=amount=exchange=
+  `priceMmk`, fee = round(1%), total = exchange+fee,
+  `status:'pending_agent'`, server timestamps), create order,
+  stamp listing `status:'reserved'`, `reservedBy`,
+  `reservedAt`, `reservedOrderId` (= order id).
+- Caps: **5 open account orders per buyer** (open =
+  pending_agent/pending_payment/paid/confirmed/agent_sent/
+  disputed; queried directly by buyerId + type + open
+  status-in, limit = cap, so order-history size cannot bypass
+  it — re-audit2) and **20 attempts per buyer per
+  clock hour** in `reserveAttempts/{uid}` `{hourBucket, count,
+  updatedAt, expiresAt}` (function-only collection, rules
+  default-deny; idempotent retries don't count, failed attempts
+  do).
+
+### 8.2 Account listing sync + legacy reservations
+
+`notifyOrderStatus` flips a listing only on terminal account
+orders — completed → `sold`, cancelled/refunded → `active`,
+disputed/non-terminal → no flip — and only when
+`listing.sellerId == order.agentId`,
+`listing.reservedBy == order.buyerId` and
+`listing.reservedOrderId == orderId` (all present). Sync clears
+all three stamps. Legacy reservations without
+`reservedOrderId` never auto-flip: blocked, flagged
+`listing_sync_blocked`, Gary releases/marks sold manually
+(admin rules clause: status active/sold + stamp-clearing only).
+Seller/admin clients may clear stamps (`FieldValue.delete()`,
+not null) or leave them unchanged; setting a stamp value is
+denied for everyone.
+
+### 8.3 Reports, order flags, TTL fields
+
+- `reports/{id}` create (reporter): `{reporterId, listingId,
+  reason, createdAt, status:'open' (optional; missing = open),
+  expiresAt}` with
+  `expiresAt` in (now+7d, now+35d), client writes now+30d.
+  Admin read; admin-only update of `status`
+  (`open|resolved`), `resolvedAt` (server time), `resolvedBy`
+  (admin uid), `updatedAt`. No client create-resolved, no
+  delete. Legacy reports without `status` read as open.
+- `orderFlags/{orderId}`: function-written (incl.
+  `acknowledged:false` on every fresh flag, `expiresAt`
+  +180d). Admin read; admin-only update of `acknowledged`
+  (bool), `acknowledgedAt`, `acknowledgedBy`, `updatedAt`.
+  No client create/delete; issues/totals immutable.
+- `pings/{id}.expiresAt` as §2.6. TTL policies to enable in
+  console: `notificationEvents.expiresAt`,
+  `orderFlags.expiresAt`, `telegramLinkCodes.expiresAt`,
+  `pings.expiresAt`, `reports.expiresAt`,
+  `reserveAttempts.expiresAt` (SECURITY.md §6).
+- Index to create: `notificationEvents` (`senderId` Asc,
+  `type` Asc, `orderId` Asc, `createdAt` Desc) for the ping
+  cooldown ordered query; bounded unordered fallback until
+  Enabled.

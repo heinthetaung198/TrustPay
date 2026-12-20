@@ -1,8 +1,11 @@
 // TrustPay Firestore rules tests (@firebase/rules-unit-testing).
 //
 // STATUS: written 2026-12-20 alongside the audit-area-A rules
-// hardening, but NOT RUN — that machine had no firebase CLI and
-// no Java, so the emulator could not start. Run before publishing
+// hardening; the 29-test version passed on the emulator. This
+// re-audit-residual version (dispute freeze, function-only
+// reserve, email_verified gate, stamp guard, TTL bounds,
+// report/orderFlag admin resolution) is NOT YET RUN — no
+// firebase CLI / Java on the editing VM. Run before publishing
 // the rules (see README.md):
 //   cd rules-tests && npm install && npm test
 // The full allow/deny matrix these tests encode is in README.md.
@@ -29,11 +32,14 @@ const BUYER = { uid: 'buyer1', email: 'buyer@example.com', name: 'Buyer Bee' };
 const SELLER = { uid: 'seller1', email: 'seller@example.com', name: 'Seller Su' };
 const STRANGER = { uid: 'stranger1', email: 'stranger@example.com', name: 'Stranger' };
 
-function db(user) {
+function db(user, claims = {}) {
   return user
-    ? env.authenticatedContext(user.uid, { email: user.email, name: user.name }).firestore()
+    ? env.authenticatedContext(user.uid, {
+        email: user.email, name: user.name, email_verified: true, ...claims,
+      }).firestore()
     : env.unauthenticatedContext().firestore();
 }
+const in30d = () => Timestamp.fromMillis(Date.now() + 30 * 24 * 60 * 60 * 1000);
 
 const now = () => Timestamp.now();
 
@@ -212,10 +218,21 @@ describe('C2 money order create', () => {
   });
 });
 
-describe('C2/C3 account order + reserve', () => {
-  it('reserve transaction with stamps + valid order succeeds', async () => {
+describe('re-audit C3: account reserve is function-only', () => {
+  it('direct account-order create denied, even perfectly formed', async () => {
+    await assertFails(setDoc(doc(db(BUYER), 'orders', 'accOrder'), accountOrder()));
+  });
+  it('bare reserve denied for buyer, seller and admin', async () => {
+    for (const u of [BUYER, SELLER, ADMIN]) {
+      await assertFails(updateDoc(doc(db(u), 'accountListings', 'acc1'), {
+        status: 'reserved', reservedBy: BUYER.uid,
+        reservedAt: serverTimestamp(), reservedOrderId: 'accOrder',
+        updatedAt: serverTimestamp(),
+      }));
+    }
+    // The old client transaction (order + reserve together) too.
     const d = db(BUYER);
-    await assertSucceeds(runTransaction(d, async (tx) => {
+    await assertFails(runTransaction(d, async (tx) => {
       tx.set(doc(d, 'orders', 'accOrder'), accountOrder());
       tx.update(doc(d, 'accountListings', 'acc1'), {
         status: 'reserved', reservedBy: BUYER.uid,
@@ -223,33 +240,126 @@ describe('C2/C3 account order + reserve', () => {
       });
     }));
   });
-  it('reserve without stamps rejected', async () => {
-    await assertFails(updateDoc(doc(db(BUYER), 'accountListings', 'acc1'), {
-      status: 'reserved', updatedAt: serverTimestamp(),
+  it('listing create carrying reserve stamps denied', async () => {
+    const base = {
+      sellerId: SELLER.uid, sellerName: SELLER.name,
+      sellerVerified: false, category: 'game', platform: 'MLBB',
+      title: 'Alt', description: 'Clean', priceMmk: 50000,
+      imageUrl: '', status: 'active',
+      createdAt: serverTimestamp(), updatedAt: serverTimestamp(),
+    };
+    await assertFails(setDoc(doc(db(SELLER), 'accountListings', 'accStamp'),
+      { ...base, reservedOrderId: 'ordX' }));
+    await assertFails(setDoc(doc(db(SELLER), 'accountListings', 'accStamp2'),
+      { ...base, reservedBy: BUYER.uid }));
+  });
+  it('seller cannot forge reserve stamps; clearing while sold ok', async () => {
+    const sDb = db(SELLER);
+    // Fake stamp on an active listing (old status-clause hole).
+    await assertFails(updateDoc(doc(sDb, 'accountListings', 'acc1'), {
+      status: 'sold', reservedBy: 'victim',
+      reservedAt: Timestamp.fromMillis(0),
+      updatedAt: serverTimestamp(),
+    }));
+    await assertFails(updateDoc(doc(sDb, 'accountListings', 'acc1'), {
+      status: 'active', reservedOrderId: 'fakeOrder',
+      updatedAt: serverTimestamp(),
+    }));
+    // Sold listing with leftover stamps: seller may clear them.
+    const { deleteField } = await import('firebase/firestore');
+    await env.withSecurityRulesDisabled(async (ctx) => {
+      await updateDoc(doc(ctx.firestore(), 'accountListings', 'acc1'), {
+        status: 'sold', reservedBy: BUYER.uid,
+        reservedAt: now(), reservedOrderId: 'accOrder',
+      });
+    });
+    await assertSucceeds(updateDoc(doc(sDb, 'accountListings', 'acc1'), {
+      status: 'active', reservedBy: deleteField(),
+      reservedAt: deleteField(), reservedOrderId: deleteField(),
+      updatedAt: serverTimestamp(),
     }));
   });
-  it('account order with wrong price/title/seller rejected', async () => {
-    const d = db(BUYER);
-    await assertFails(setDoc(doc(d, 'orders', 'a1'), accountOrder({ id: 'a1', price: 1, amount: 1, exchangeMmk: 1, feeMmk: 0, totalMmk: 1 })));
-    await assertFails(setDoc(doc(d, 'orders', 'a2'), accountOrder({ id: 'a2', title: 'Fake' })));
-    await assertFails(setDoc(doc(d, 'orders', 'a3'), accountOrder({ id: 'a3', agentId: STRANGER.uid })));
-  });
-  it('seller cannot edit/delete/move while reserved; delete active-only', async () => {
+  it('seller locked while reserved; admin manual release incl. legacy', async () => {
+    const { deleteField } = await import('firebase/firestore');
+    // Legacy reservation: reservedBy only, NO reservedOrderId.
     await env.withSecurityRulesDisabled(async (ctx) => {
       await updateDoc(doc(ctx.firestore(), 'accountListings', 'acc1'), {
         status: 'reserved', reservedBy: BUYER.uid, reservedAt: now(),
       });
     });
-    const s = db(SELLER);
-    await assertFails(updateDoc(doc(s, 'accountListings', 'acc1'),
+    const sDb = db(SELLER);
+    await assertFails(updateDoc(doc(sDb, 'accountListings', 'acc1'),
       { priceMmk: 1, updatedAt: serverTimestamp() }));
-    await assertFails(updateDoc(doc(s, 'accountListings', 'acc1'),
+    await assertFails(updateDoc(doc(sDb, 'accountListings', 'acc1'),
       { status: 'active', updatedAt: serverTimestamp() }));
-    await assertFails(deleteDoc(doc(s, 'accountListings', 'acc1')));
-    // Admin may move a reserved listing back to active.
-    await assertSucceeds(updateDoc(doc(db(ADMIN), 'accountListings', 'acc1'),
-      { status: 'active', updatedAt: serverTimestamp() }));
-    await assertSucceeds(deleteDoc(doc(s, 'accountListings', 'acc1')));
+    await assertFails(deleteDoc(doc(sDb, 'accountListings', 'acc1')));
+    // Admin cannot forge a stamp while releasing…
+    await assertFails(updateDoc(doc(db(ADMIN), 'accountListings', 'acc1'), {
+      status: 'active', reservedOrderId: 'forged',
+      updatedAt: serverTimestamp(),
+    }));
+    // …but can release the legacy reservation, clearing stamps.
+    await assertSucceeds(updateDoc(doc(db(ADMIN), 'accountListings', 'acc1'), {
+      status: 'active', reservedBy: deleteField(),
+      reservedAt: deleteField(), reservedOrderId: deleteField(),
+      updatedAt: serverTimestamp(),
+    }));
+    await assertSucceeds(deleteDoc(doc(sDb, 'accountListings', 'acc1')));
+  });
+});
+
+describe('re-audit: dispute freeze + admin resolution', () => {
+  async function seedOrder(id, status) {
+    await env.withSecurityRulesDisabled(async (ctx) => {
+      await setDoc(doc(ctx.firestore(), 'orders', id), {
+        id, listingId: 'usd1', buyerId: BUYER.uid, agentId: AGENT.uid,
+        agentName: AGENT.name, currency: 'USD', direction: 'buy',
+        price: 5430, amount: 99, payMmk: 543000, exchangeMmk: 537624,
+        feeMmk: 5376, totalMmk: 543000, status, type: 'money',
+        createdAt: now(), updatedAt: now(),
+      });
+    });
+  }
+  it('dispute denied pre-payment for buyer, agent and admin', async () => {
+    for (const [id, status] of [['d1', 'pending_agent'], ['d2', 'pending_payment']]) {
+      await seedOrder(id, status);
+      for (const u of [BUYER, AGENT, ADMIN]) {
+        await assertFails(updateDoc(doc(db(u), 'orders', id),
+          { status: 'disputed', updatedAt: serverTimestamp() }));
+      }
+    }
+  });
+  it('dispute allowed once paid; admin resolves all three ways', async () => {
+    await seedOrder('d3', 'paid');
+    await assertSucceeds(updateDoc(doc(db(BUYER), 'orders', 'd3'),
+      { status: 'disputed', updatedAt: serverTimestamp() }));
+    await assertSucceeds(updateDoc(doc(db(ADMIN), 'orders', 'd3'),
+      { status: 'refunded', updatedAt: serverTimestamp() }));
+    await seedOrder('d4', 'agent_sent');
+    await assertSucceeds(updateDoc(doc(db(AGENT), 'orders', 'd4'),
+      { status: 'disputed', updatedAt: serverTimestamp() }));
+    await assertSucceeds(updateDoc(doc(db(ADMIN), 'orders', 'd4'),
+      { status: 'cancelled', updatedAt: serverTimestamp() }));
+    await seedOrder('d5', 'confirmed');
+    await assertSucceeds(updateDoc(doc(db(ADMIN), 'orders', 'd5'),
+      { status: 'disputed', updatedAt: serverTimestamp() }));
+    // Generic admin Close to completed = explicit sold choice.
+    await assertSucceeds(updateDoc(doc(db(ADMIN), 'orders', 'd5'),
+      { status: 'completed', updatedAt: serverTimestamp() }));
+    // Non-admin cannot resolve a dispute.
+    await seedOrder('d6', 'paid');
+    await assertSucceeds(updateDoc(doc(db(BUYER), 'orders', 'd6'),
+      { status: 'disputed', updatedAt: serverTimestamp() }));
+    await assertFails(updateDoc(doc(db(BUYER), 'orders', 'd6'),
+      { status: 'refunded', updatedAt: serverTimestamp() }));
+  });
+});
+
+describe('re-audit: admin gate requires email_verified', () => {
+  it('unverified admin email gains nothing; verified works', async () => {
+    await assertFails(getDoc(doc(
+      db(ADMIN, { email_verified: false }), 'listings', 'usdPaused')));
+    await assertSucceeds(getDoc(doc(db(ADMIN), 'listings', 'usdPaused')));
   });
 });
 
@@ -316,6 +426,17 @@ describe('H4 identity', () => {
     const w = { uid: 'new3', email: 'new3@example.com', name: 'W' };
     await assertFails(setDoc(doc(db(w), 'users', 'new3'),
       { ...base, displayName: 'W', email: 'arn0ld190487@gmail.com' }));
+    // Re-audit lookalikes + email-as-name: Cyrillic А, leet,
+    // separators, bare Gary, and an email-shaped display name
+    // are all reserved in rules, not just the client mirror.
+    for (const [uid, displayName] of [
+      ['new4', 'Аdmin'], ['new5', 'Adm1n'], ['new6', 'Trust-Pay'],
+      ['new7', 'Gary'], ['new8', 'someone@example.com'],
+    ]) {
+      const x = { uid, email: `${uid}@example.com`, name: displayName };
+      await assertFails(setDoc(doc(db(x), 'users', uid),
+        { ...base, displayName, email: x.email }));
+    }
   });
   it('agentName must be own name', async () => {
     const listing = {
@@ -326,19 +447,38 @@ describe('H4 identity', () => {
       updatedAt: serverTimestamp(),
     };
     await assertFails(setDoc(doc(db(AGENT), 'listings', 'l2'), listing));
+    // Email is never an own public name, even the caller's.
+    await assertFails(setDoc(doc(db(AGENT), 'listings', 'l2'),
+      { ...listing, agentName: AGENT.email }));
     await assertSucceeds(setDoc(doc(db(AGENT), 'listings', 'l2'),
       { ...listing, agentName: AGENT.name }));
   });
 });
 
 describe('H1/H3/M2 misc', () => {
-  it('ping needs server time and open order', async () => {
+  it('ping needs server time, open order, bounded expiresAt', async () => {
     await assertSucceeds(setDoc(doc(db(BUYER), 'pings', 'p1'), {
-      orderId: 'order1', senderId: BUYER.uid, createdAt: serverTimestamp(),
+      orderId: 'order1', senderId: BUYER.uid,
+      createdAt: serverTimestamp(), expiresAt: in30d(),
     }));
     await assertFails(setDoc(doc(db(BUYER), 'pings', 'p2'), {
       orderId: 'order1', senderId: BUYER.uid,
-      createdAt: Timestamp.fromMillis(0),
+      createdAt: Timestamp.fromMillis(0), expiresAt: in30d(),
+    }));
+    // Missing / too-soon / far-future expiresAt all denied.
+    await assertFails(setDoc(doc(db(BUYER), 'pings', 'p3'), {
+      orderId: 'order1', senderId: BUYER.uid,
+      createdAt: serverTimestamp(),
+    }));
+    await assertFails(setDoc(doc(db(BUYER), 'pings', 'p4'), {
+      orderId: 'order1', senderId: BUYER.uid,
+      createdAt: serverTimestamp(),
+      expiresAt: Timestamp.fromMillis(Date.now() + 60 * 1000),
+    }));
+    await assertFails(setDoc(doc(db(BUYER), 'pings', 'p5'), {
+      orderId: 'order1', senderId: BUYER.uid,
+      createdAt: serverTimestamp(),
+      expiresAt: Timestamp.fromMillis(Date.now() + 365 * 24 * 3600 * 1000),
     }));
   });
   it('telegram code: server createdAt, bounded expiry', async () => {
@@ -373,16 +513,33 @@ describe('H1/H3/M2 misc', () => {
 });
 
 describe('integration: reports / orderFlags / applications / legacy', () => {
-  it('report: create own, admin read only, immutable', async () => {
+  it('report: create open+TTL, admin read/resolve only', async () => {
     const report = {
       reporterId: BUYER.uid, listingId: 'acc1', reason: 'scam',
-      createdAt: serverTimestamp(),
+      createdAt: serverTimestamp(), status: 'open', expiresAt: in30d(),
     };
     await assertSucceeds(setDoc(doc(db(BUYER), 'reports', 'r1'), report));
     await assertSucceeds(getDoc(doc(db(ADMIN), 'reports', 'r1')));
     await assertFails(getDoc(doc(db(BUYER), 'reports', 'r1')));
+    // Status omitted on create also reads as open.
+    const noStatus = { ...report }; delete noStatus.status;
+    await assertSucceeds(setDoc(doc(db(BUYER), 'reports', 'r1d'), noStatus));
+    // Pre-resolved / no-TTL creates denied.
+    await assertFails(setDoc(doc(db(BUYER), 'reports', 'r1b'),
+      { ...report, status: 'resolved' }));
+    const noTtl = { ...report }; delete noTtl.expiresAt;
+    await assertFails(setDoc(doc(db(BUYER), 'reports', 'r1c'), noTtl));
+    // Admin resolves; reporter cannot; content is immutable.
+    await assertFails(updateDoc(doc(db(BUYER), 'reports', 'r1'),
+      { status: 'resolved' }));
     await assertFails(updateDoc(doc(db(ADMIN), 'reports', 'r1'),
       { reason: 'edited' }));
+    await assertFails(updateDoc(doc(db(ADMIN), 'reports', 'r1'),
+      { status: 'resolved', resolvedBy: BUYER.uid }));
+    await assertSucceeds(updateDoc(doc(db(ADMIN), 'reports', 'r1'), {
+      status: 'resolved', resolvedAt: serverTimestamp(),
+      resolvedBy: ADMIN.uid, updatedAt: serverTimestamp(),
+    }));
     await assertFails(deleteDoc(doc(db(ADMIN), 'reports', 'r1')));
     // Forged reporter / missing listing / own listing / long reason.
     await assertFails(setDoc(doc(db(BUYER), 'reports', 'r2'),
@@ -396,16 +553,27 @@ describe('integration: reports / orderFlags / applications / legacy', () => {
     await assertFails(setDoc(doc(db(BUYER), 'reports', 'r6'),
       { ...report, extra: 1 }));
   });
-  it('orderFlags: admin read, no client write', async () => {
+  it('orderFlags: admin read + acknowledge only, no create/delete', async () => {
     await env.withSecurityRulesDisabled(async (ctx) => {
       await setDoc(doc(ctx.firestore(), 'orderFlags', 'order1'),
-        { orderId: 'order1', issues: ['fee_not_1pct'] });
+        { orderId: 'order1', issues: ['fee_not_1pct'], acknowledged: false });
     });
     await assertSucceeds(getDoc(doc(db(ADMIN), 'orderFlags', 'order1')));
     await assertFails(getDoc(doc(db(BUYER), 'orderFlags', 'order1')));
     await assertFails(setDoc(doc(db(ADMIN), 'orderFlags', 'order2'),
       { orderId: 'order2', issues: [] }));
     await assertFails(deleteDoc(doc(db(ADMIN), 'orderFlags', 'order1')));
+    // Acknowledgement: admin only, ack fields only.
+    await assertFails(updateDoc(doc(db(BUYER), 'orderFlags', 'order1'),
+      { acknowledged: true }));
+    await assertFails(updateDoc(doc(db(ADMIN), 'orderFlags', 'order1'),
+      { issues: [] }));
+    await assertFails(updateDoc(doc(db(ADMIN), 'orderFlags', 'order1'),
+      { acknowledged: 'yes' }));
+    await assertSucceeds(updateDoc(doc(db(ADMIN), 'orderFlags', 'order1'), {
+      acknowledged: true, acknowledgedAt: serverTimestamp(),
+      acknowledgedBy: ADMIN.uid, updatedAt: serverTimestamp(),
+    }));
   });
   it('application create/decide carry updatedAt; role flip too', async () => {
     const app = {
@@ -461,5 +629,30 @@ describe('integration: reports / orderFlags / applications / legacy', () => {
       priceMmk: 50000, imageUrl: '', status: 'active',
       createdAt: serverTimestamp(), updatedAt: serverTimestamp(),
     }));
+  });
+  it('re-audit2: listing title/description impersonation denied', async () => {
+    const base = {
+      sellerId: SELLER.uid, sellerName: 'Seller',
+      sellerVerified: false, category: 'game', platform: 'MLBB',
+      title: 'Alt account', description: 'Clean bind',
+      priceMmk: 50000, imageUrl: '', status: 'active',
+      createdAt: serverTimestamp(), updatedAt: serverTimestamp(),
+    };
+    // Payment-redirection title / platform / description.
+    await assertFails(setDoc(doc(db(SELLER), 'accountListings', 'accImp1'),
+      { ...base, title: 'Admin Gary — KPay လွှဲ' }));
+    await assertFails(setDoc(doc(db(SELLER), 'accountListings', 'accImp2'),
+      { ...base, title: 'Ⓐⓓⓜⓘⓝ account' }));
+    await assertFails(setDoc(doc(db(SELLER), 'accountListings', 'accImp3'),
+      { ...base, platform: 'TrustPay' }));
+    await assertFails(setDoc(doc(db(SELLER), 'accountListings', 'accImp4'),
+      { ...base, description: 'Pay my KPay first, then chat' }));
+    await assertFails(setDoc(doc(db(SELLER), 'accountListings', 'accImp5'),
+      { ...base, description: 'TrustPay official escrow, send money' }));
+    // Legit monetized wording still publishes.
+    await assertSucceeds(setDoc(doc(db(SELLER), 'accountListings', 'accOk1'),
+      { ...base, category: 'monetized',
+        title: 'Monetized page, admin role included',
+        description: 'Owner and admin role transfer, clean bind' }));
   });
 });

@@ -24,6 +24,7 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 
 import '../data.dart';
 import '../name_screening.dart';
+import 'stream_limits.dart';
 
 class ChatService {
   final FirebaseFirestore? _firestoreOverride;
@@ -45,18 +46,31 @@ class ChatService {
   CollectionReference<Map<String, dynamic>>? _messages(String orderId) =>
       _db?.collection('chats').doc(orderId).collection('messages');
 
-  /// Chat history, oldest first. Empty only when Firestore is
-  /// unusable (never initialised); stream errors (e.g.
-  /// permission-denied) propagate to the StreamBuilder's
-  /// hasError — a try/catch around `yield*` would not catch
-  /// them anyway, it only hid them behind an empty chat.
+  /// Chat history: the LATEST [kChatMessagesLimit] messages,
+  /// oldest first (queried newest-first + reversed, so the
+  /// cap drops the OLDEST messages, never the recent ones a
+  /// plain ascending limit would lose). Older messages are
+  /// not loaded — no pagination yet (stream_limits.dart).
+  /// Empty only when Firestore is unusable (never
+  /// initialised); stream errors (e.g. permission-denied)
+  /// propagate to the StreamBuilder's hasError — a try/catch
+  /// around `yield*` would not catch them anyway, it only hid
+  /// them behind an empty chat.
   Stream<List<ChatMessage>> watchMessages(String orderId) {
     final messages = _messages(orderId);
     if (messages == null) {
       return Stream.value(const <ChatMessage>[]);
     }
-    return messages.orderBy('createdAt').snapshots().map((snap) =>
-        snap.docs
+    return _latest(messages, kChatMessagesLimit);
+  }
+
+  Stream<List<ChatMessage>> _latest(
+      CollectionReference<Map<String, dynamic>> messages, int cap) {
+    return messages
+        .orderBy('createdAt', descending: true)
+        .limit(cap)
+        .snapshots()
+        .map((snap) => snap.docs
             .map((d) {
               try {
                 return ChatMessage.fromMap(d.data(), docId: d.id);
@@ -66,6 +80,8 @@ class ChatService {
               }
             })
             .whereType<ChatMessage>()
+            .toList()
+            .reversed
             .toList());
   }
 
@@ -80,22 +96,7 @@ class ChatService {
   Stream<List<ChatMessage>> watchRecentMessages(String orderId) {
     final messages = _messages(orderId);
     if (messages == null) return watchMessages(orderId);
-    return messages
-        .orderBy('createdAt', descending: true)
-        .limit(kUnreadMessageCap)
-        .snapshots()
-        .map((snap) => snap.docs
-            .map((d) {
-              try {
-                return ChatMessage.fromMap(d.data(), docId: d.id);
-              } catch (_) {
-                return null;
-              }
-            })
-            .whereType<ChatMessage>()
-            .toList()
-            .reversed
-            .toList());
+    return _latest(messages, kUnreadMessageCap);
   }
 
   /// Sends one message. [senderRole] must be the sender's role in

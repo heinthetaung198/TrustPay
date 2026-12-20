@@ -77,9 +77,9 @@ class _FakeAccountListings implements AccountListingsService {
   }
 
   @override
-  Future<String> reserveAndCreateOrder(Order order) async {
+  Future<Order> reserveAndCreateOrder(Order order) async {
     reservedOrder = order;
-    return 'account-order-1';
+    return order.copyWith(id: 'account-order-1');
   }
 
   @override

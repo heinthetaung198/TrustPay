@@ -642,9 +642,33 @@ class _EscrowScreenState extends State<EscrowScreen>
       _status == 'refunded';
 
   /// Only Admin Gary may close, only a real (persisted) order,
-  /// and only while it is still open.
+  /// and only while it is still open. While disputed the
+  /// resolve row (Completed/Cancelled/Refunded) replaces the
+  /// plain Close button, so the outcome is always explicit —
+  /// Close-to-completed must never silently mark a refunded
+  /// account sold (re-audit dispute freeze).
   bool get _canClose =>
-      _auth?.isAdmin == true && widget.orderId != null && !_isFinal;
+      _auth?.isAdmin == true &&
+      widget.orderId != null &&
+      !_isFinal &&
+      _status != 'disputed';
+
+  /// Admin dispute resolution: only admin, only disputed,
+  /// only a persisted order.
+  bool get _canResolveDispute =>
+      _auth?.isAdmin == true &&
+      widget.orderId != null &&
+      _status == 'disputed';
+
+  /// Admin cancel for an open NON-disputed order after payment
+  /// (paid/confirmed — mirrors canTransition; before payment
+  /// the buyer/agent/expiry exits cover it, and agent_sent
+  /// goes through dispute/close so a delivered trade is never
+  /// cancelled out from under the buyer).
+  bool get _canAdminCancel =>
+      _auth?.isAdmin == true &&
+      widget.orderId != null &&
+      (_status == 'paid' || _status == 'confirmed');
 
   /// Admin close: confirm first, then completed via
   /// OrdersService (rules: admin may close any open order).
@@ -700,18 +724,18 @@ class _EscrowScreenState extends State<EscrowScreen>
     }
   }
 
-  /// Dispute path (audit M9): any participant (buyer, agent /
-  /// seller, admin) may raise a dispute from an open status —
-  /// mirrors OrdersService.canTransition's disputed branch.
-  /// Hidden once disputed/final; Admin Gary resolves from
-  /// 'disputed' via Close (-> completed) or the admin
-  /// cancelled/refunded transitions.
+  /// Dispute path (audit M9, re-audit freeze fix): any
+  /// participant (buyer, agent / seller, admin) may raise a
+  /// dispute only AFTER payment (paid/confirmed/agent_sent) —
+  /// mirrors OrdersService.canTransition. Before payment the
+  /// exits are agent reject / buyer cancel / expiry; a
+  /// pre-payment dispute froze auto-cancel and could pin an
+  /// account listing reserved forever. Admin Gary resolves
+  /// from 'disputed' with the explicit resolve row.
   bool get _canDispute {
     final order = _order;
     if (order == null || widget.orderId == null) return false;
     const disputable = {
-      'pending_agent',
-      'pending_payment',
       'paid',
       'confirmed',
       'agent_sent',
@@ -766,6 +790,91 @@ class _EscrowScreenState extends State<EscrowScreen>
       });
       ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(content: Text(l10n('disputeRaised'))));
+    } catch (e) {
+      if (!mounted) return;
+      setState(() => _acting = false);
+      final code = e is FirebaseException ? ' (${e.code})' : '';
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('${l10n('somethingWentWrong')}$code')),
+      );
+    }
+  }
+
+  /// Admin resolve / cancel with an explicit confirm dialog
+  /// per outcome. [to] is 'completed' | 'cancelled' |
+  /// 'refunded'; labels/bodies differ for account orders
+  /// (completed = sold, cancelled/refunded = listing returns
+  /// to active via the status function).
+  Future<void> _adminResolve(String to) async {
+    final orderId = widget.orderId;
+    final order = _order;
+    if (orderId == null || order == null || _acting) return;
+    final l10n = _l10n;
+    final account = order.isAccount;
+    final (labelKey, bodyKey, doneKey) = switch (to) {
+      'completed' => (
+          account ? 'resolveCompletedAccount' : 'resolveCompleted',
+          account
+              ? 'resolveCompletedAccountBody'
+              : 'resolveCompletedBody',
+          'orderClosed',
+        ),
+      'refunded' => (
+          account ? 'resolveRefundedAccount' : 'resolveRefunded',
+          account
+              ? 'resolveRefundedAccountBody'
+              : 'resolveRefundedBody',
+          'orderRefunded',
+        ),
+      _ => (
+          account ? 'resolveCancelledAccount' : 'resolveCancelled',
+          account
+              ? 'resolveCancelledAccountBody'
+              : 'resolveCancelledBody',
+          'orderCancelled',
+        ),
+    };
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: Text(l10n(labelKey),
+            style: const TextStyle(height: kMyLineHeight)),
+        content: Text(l10n(bodyKey),
+            style: const TextStyle(height: kMyLineHeight)),
+        actions: [
+          TextButton(
+            key: const ValueKey('resolveCancel'),
+            onPressed: () => Navigator.of(dialogContext).pop(false),
+            child: Text(l10n('cancel')),
+          ),
+          FilledButton(
+            key: const ValueKey('resolveConfirm'),
+            style: FilledButton.styleFrom(
+                backgroundColor:
+                    to == 'completed' ? TpColors.green : TpColors.red),
+            onPressed: () => Navigator.of(dialogContext).pop(true),
+            child: Text(l10n(labelKey),
+                style: const TextStyle(height: kMyLineHeight)),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true || !mounted) return;
+    setState(() => _acting = true);
+    try {
+      final orders = _ordersService;
+      if (orders == null) throw StateError('Orders are not available.');
+      await orders.updateOrderStatus(orderId, to);
+      if (!mounted) return;
+      setState(() {
+        _statusOverride = to;
+        _acting = false;
+        _userMessages
+            .add(_systemLine(l10n(doneKey), withActor: true));
+      });
+      _chatFocusNode.unfocus();
+      ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text(l10n(doneKey))));
     } catch (e) {
       if (!mounted) return;
       setState(() => _acting = false);
@@ -838,7 +947,7 @@ class _EscrowScreenState extends State<EscrowScreen>
           throw StateError('Chat is not available.');
         }
         final auth = _auth;
-        // Own name only: displayName ?? email ?? generic label
+        // Own name only: displayName ?? generic label (never email)
         // by trade role — exactly what the rules' isOwnName
         // accepts (audit C4/H4). Never the listing's agentName
         // (a legacy typed shop name would be denied) and never
@@ -849,7 +958,6 @@ class _EscrowScreenState extends State<EscrowScreen>
             ? 'Admin Gary'
             : ownDisplayName(
                 displayName: auth?.currentUser?.displayName,
-                email: auth?.currentUser?.email,
                 fallback: role == 'agent' ? 'Agent' : 'Buyer');
         await chat.sendMessage(
           orderId,
@@ -1624,9 +1732,9 @@ class _EscrowScreenState extends State<EscrowScreen>
                 ),
               ),
             ],
-            // Dispute (audit M9) — participant-only, open
-            // statuses; hidden while the keyboard compacts the
-            // card so chat height is preserved.
+            // Dispute (audit M9) — participant-only, after
+            // payment only; hidden while the keyboard compacts
+            // the card so chat height is preserved.
             if (!compact && _canDispute) ...[
               const SizedBox(height: 8),
               SizedBox(
@@ -1641,6 +1749,116 @@ class _EscrowScreenState extends State<EscrowScreen>
                   ),
                   icon: const Icon(Icons.flag_outlined, size: 16),
                   label: Text(l10n('raiseDispute'),
+                      style: const TextStyle(
+                          fontSize: 13,
+                          fontWeight: FontWeight.w700,
+                          height: kMyLineHeight)),
+                ),
+              ),
+            ],
+            // Admin dispute resolution (re-audit): explicit
+            // Completed / Cancelled / Refunded, admin only,
+            // disputed only. Non-admins never see these.
+            if (!compact && _canResolveDispute) ...[
+              const SizedBox(height: 10),
+              Text(
+                l10n('resolveDispute'),
+                key: const ValueKey('resolveDisputeTitle'),
+                style: const TextStyle(
+                    fontSize: 13,
+                    fontWeight: FontWeight.w800,
+                    color: TpColors.red,
+                    height: kMyLineHeight),
+              ),
+              const SizedBox(height: 8),
+              SizedBox(
+                width: double.infinity,
+                child: FilledButton(
+                  key: const ValueKey('resolveCompletedButton'),
+                  onPressed:
+                      _acting ? null : () => _adminResolve('completed'),
+                  style: FilledButton.styleFrom(
+                    backgroundColor: TpColors.green,
+                    minimumSize: const Size(0, 42),
+                  ),
+                  child: Text(
+                      l10n(order.isAccount
+                          ? 'resolveCompletedAccount'
+                          : 'resolveCompleted'),
+                      style: const TextStyle(
+                          fontSize: 13,
+                          fontWeight: FontWeight.w700,
+                          height: kMyLineHeight)),
+                ),
+              ),
+              const SizedBox(height: 8),
+              Row(
+                children: [
+                  Expanded(
+                    child: OutlinedButton(
+                      key: const ValueKey('resolveCancelledButton'),
+                      onPressed: _acting
+                          ? null
+                          : () => _adminResolve('cancelled'),
+                      style: OutlinedButton.styleFrom(
+                        foregroundColor: TpColors.red,
+                        side: const BorderSide(color: TpColors.red),
+                        minimumSize: const Size(0, 42),
+                      ),
+                      child: Text(
+                          l10n(order.isAccount
+                              ? 'resolveCancelledAccount'
+                              : 'resolveCancelled'),
+                          textAlign: TextAlign.center,
+                          style: const TextStyle(
+                              fontSize: 12.5,
+                              fontWeight: FontWeight.w700,
+                              height: kMyLineHeight)),
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: OutlinedButton(
+                      key: const ValueKey('resolveRefundedButton'),
+                      onPressed: _acting
+                          ? null
+                          : () => _adminResolve('refunded'),
+                      style: OutlinedButton.styleFrom(
+                        foregroundColor: TpColors.red,
+                        side: const BorderSide(color: TpColors.red),
+                        minimumSize: const Size(0, 42),
+                      ),
+                      child: Text(
+                          l10n(order.isAccount
+                              ? 'resolveRefundedAccount'
+                              : 'resolveRefunded'),
+                          textAlign: TextAlign.center,
+                          style: const TextStyle(
+                              fontSize: 12.5,
+                              fontWeight: FontWeight.w700,
+                              height: kMyLineHeight)),
+                    ),
+                  ),
+                ],
+              ),
+            ],
+            // Admin cancel of an open paid/confirmed order
+            // (non-disputed): distinct from Close-to-completed.
+            if (!compact && _canAdminCancel) ...[
+              const SizedBox(height: 8),
+              SizedBox(
+                width: double.infinity,
+                child: OutlinedButton.icon(
+                  key: const ValueKey('adminCancelButton'),
+                  onPressed:
+                      _acting ? null : () => _adminResolve('cancelled'),
+                  style: OutlinedButton.styleFrom(
+                    foregroundColor: TpColors.red,
+                    side: const BorderSide(color: TpColors.red),
+                    minimumSize: const Size(0, 40),
+                  ),
+                  icon: const Icon(Icons.cancel_outlined, size: 16),
+                  label: Text(l10n('adminCancelOrder'),
                       style: const TextStyle(
                           fontSize: 13,
                           fontWeight: FontWeight.w700,
