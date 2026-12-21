@@ -112,6 +112,8 @@ class _FakeAuthService extends ChangeNotifier implements AuthService {
   Stream<String> get roleStream => Stream.value('user');
   @override
   String get currentRole => 'user';
+  @override
+  bool get currentVerified => false;
 }
 
 /// Stateful chat fake: sent messages appear in the stream, like

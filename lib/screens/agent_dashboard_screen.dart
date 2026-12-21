@@ -93,11 +93,16 @@ class _AgentDashboardScreenState extends State<AgentDashboardScreen> {
         // In-content title: the shared TpAppBar keeps the
         // TrustPay brand, so the screen always states its own
         // title here (pushed or embedded alike).
-        Text(l10n('agentDashboard'),
-            style: const TextStyle(
-                fontSize: 16,
-                fontWeight: FontWeight.w800,
-                height: kMyLineHeight)),
+        Row(children: [
+          Expanded(
+            child: Text(l10n('agentDashboard'),
+                style: const TextStyle(
+                    fontSize: 16,
+                    fontWeight: FontWeight.w800,
+                    height: kMyLineHeight)),
+          ),
+          if (auth.currentVerified) GreenMark(l10n),
+        ]),
         const SizedBox(height: 12),
         SectionTitle(l10n('myListings')),
         _myListings(listingsStore, uid, auth),

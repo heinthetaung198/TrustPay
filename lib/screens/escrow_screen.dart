@@ -1255,7 +1255,8 @@ class _EscrowScreenState extends State<EscrowScreen>
                         ? Icons.person_outline
                         : Icons.storefront,
                     order.listing.agentName,
-                    TpColors.green),
+                    TpColors.green,
+                    verified: order.listing.agentVerified),
                 _participantChip(
                     Icons.shield, l10n('adminGary'), TpColors.gold),
               ],
@@ -1353,7 +1354,8 @@ class _EscrowScreenState extends State<EscrowScreen>
     );
   }
 
-  Widget _participantChip(IconData icon, String label, Color color) {
+  Widget _participantChip(IconData icon, String label, Color color,
+      {bool verified = false}) {
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
       decoration: BoxDecoration(
@@ -1376,6 +1378,10 @@ class _EscrowScreenState extends State<EscrowScreen>
                   height: kMyLineHeight),
             ),
           ),
+          if (verified) ...[
+            const SizedBox(width: 3),
+            GreenMark(_l10n),
+          ],
         ],
       ),
     );

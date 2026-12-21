@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:cloud_firestore/cloud_firestore.dart' hide Order;
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
@@ -10,7 +11,9 @@ import '../name_screening.dart';
 import '../open_url.dart';
 import '../services/auth_service.dart';
 import '../services/orders_service.dart';
+import '../services/stream_limits.dart';
 import '../services/telegram_service.dart';
+import '../services/verified_service.dart';
 import '../widgets.dart';
 import 'agent_apply_intro_screen.dart';
 import 'boost_screen.dart';
@@ -224,9 +227,9 @@ class _ProfileScreenState extends State<ProfileScreen> {
                             overflow: TextOverflow.ellipsis,
                           ),
                         ),
-                        if (signedIn) ...[
+                        if (signedIn && auth.currentVerified) ...[
                           const SizedBox(width: 6),
-                          VerifiedBadge(l10n),
+                          GreenMark(l10n),
                         ],
                       ],
                     ),
@@ -824,6 +827,56 @@ ProfileStats computeProfileStats(
   );
 }
 
+/// One agent row in Admin Finance: completed volume as
+/// agent/seller + 1% fee generated.
+class AgentFinance {
+  final String uid;
+  final String name;
+  final bool verified;
+  final int volumeMmk;
+  final int feeMmk;
+  final int completedCount;
+  const AgentFinance({
+    required this.uid,
+    required this.name,
+    required this.verified,
+    required this.volumeMmk,
+    required this.feeMmk,
+    required this.completedCount,
+  });
+}
+
+/// Per-agent completed volume/fee, sorted volume desc.
+/// [agents] is uid -> (name, verified) from users docs;
+/// agents with no completed trades still list at zero.
+List<AgentFinance> computeAgentFinance(
+    List<Order> orders, Map<String, (String, bool)> agents) {
+  final seen = <String>{};
+  final completed = orders
+      .where((o) => o.id.isEmpty || seen.add(o.id))
+      .where((o) => o.status == 'completed');
+  final vol = <String, int>{}, fee = <String, int>{}, cnt = <String, int>{};
+  for (final o in completed) {
+    final id = o.resolvedAgentId;
+    if (!agents.containsKey(id)) continue;
+    vol[id] = (vol[id] ?? 0) + o.exchangeMmk;
+    fee[id] = (fee[id] ?? 0) + o.feeMmk;
+    cnt[id] = (cnt[id] ?? 0) + 1;
+  }
+  final out = agents.entries
+      .map((e) => AgentFinance(
+            uid: e.key,
+            name: e.value.$1,
+            verified: e.value.$2,
+            volumeMmk: vol[e.key] ?? 0,
+            feeMmk: fee[e.key] ?? 0,
+            completedCount: cnt[e.key] ?? 0,
+          ))
+      .toList()
+    ..sort((a, b) => b.volumeMmk.compareTo(a.volumeMmk));
+  return out;
+}
+
 /// Completed exchange volume per month for the last [months]
 /// months, oldest first, anchored on the latest completed
 /// order (so real data always shows) or now when empty.
@@ -890,6 +943,7 @@ class _ProfileStatsSectionState extends State<_ProfileStatsSection> {
   List<Order> _orders = const [];
   bool _ordersError = false;
   String? _pendingKey;
+  final Set<String> _markBusy = {};
 
   @override
   void dispose() {
@@ -999,6 +1053,10 @@ class _ProfileStatsSectionState extends State<_ProfileStatsSection> {
         SectionTitle(l10n('monthlySummary')),
         _safeSection(() => _monthlyCard(orders, uid, role)),
         if (role == 'admin') _safeSection(() => _adminSplitCard(stats)),
+        if (role == 'admin') ...[
+          SectionTitle(l10n('agentsFinance')),
+          _safeSection(() => _adminAgentsSection(orders)),
+        ],
         SectionTitle(l10n('orderHistory')),
         if (history.isEmpty)
           Padding(
@@ -1126,6 +1184,64 @@ class _ProfileStatsSectionState extends State<_ProfileStatsSection> {
         ),
       ),
     );
+  }
+
+
+  Widget _adminAgentsSection(List<Order> orders) {
+    Stream<QuerySnapshot<Map<String, dynamic>>>? stream;
+    try {
+      stream = FirebaseFirestore.instance
+          .collection('users')
+          .where('role', isEqualTo: 'agent')
+          .limit(kApprovedAgentsLimit)
+          .snapshots();
+    } catch (_) {
+      stream = null;
+    }
+    if (stream == null) return _errorLine();
+    return StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
+      stream: stream,
+      builder: (context, snap) {
+        if (snap.hasError) return _errorLine();
+        final agents = <String, (String, bool)>{};
+        for (final d in snap.data?.docs ?? const []) {
+          final data = d.data();
+          agents[d.id] = (
+            safeDisplayName(data['displayName'] as String?,
+                fallback: l10n('trustPayUser')),
+            data['verified'] == true,
+          );
+        }
+        return AdminAgentsFinanceCard(
+          l10n: l10n,
+          rows: computeAgentFinance(orders, agents),
+          busyUids: _markBusy,
+          onToggle: _setGreenMarkFinance,
+        );
+      },
+    );
+  }
+
+  Future<void> _setGreenMarkFinance(String uid, bool verified) async {
+    setState(() => _markBusy.add(uid));
+    try {
+      final svc =
+          context.read<VerifiedService?>() ?? FirestoreVerifiedService();
+      await svc.setVerified(uid, verified);
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+            content: Text(
+                l10n(verified ? 'greenMarkGranted' : 'greenMarkRemoved'))));
+      }
+    } catch (e) {
+      if (mounted) {
+        final code = e is FirebaseException ? ' (${e.code})' : '';
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+            content: Text('${l10n('somethingWentWrong')}$code')));
+      }
+    } finally {
+      if (mounted) setState(() => _markBusy.remove(uid));
+    }
   }
 
   Widget _statsCard(String role, ProfileStats s) {
@@ -1340,4 +1456,129 @@ class _LiveStreamState<T> extends State<_LiveStream<T>> {
   @override
   Widget build(BuildContext context) =>
       widget.builder(context, _snapshot);
+}
+
+
+/// Admin Finance agents card: every agent, volume + fee,
+/// green-mark toggle, totals row. Public for widget tests.
+class AdminAgentsFinanceCard extends StatelessWidget {
+  final L10n l10n;
+  final List<AgentFinance> rows;
+  final Set<String> busyUids;
+  final void Function(String uid, bool verified) onToggle;
+  const AdminAgentsFinanceCard({
+    required this.l10n,
+    required this.rows,
+    required this.busyUids,
+    required this.onToggle,
+    super.key,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final totalVol = rows.fold(0, (a, r) => a + r.volumeMmk);
+    final totalFee = rows.fold(0, (a, r) => a + r.feeMmk);
+    Widget amounts(int vol, int fee, {bool bold = false}) => Column(
+          crossAxisAlignment: CrossAxisAlignment.end,
+          children: [
+            Text('${formatMmk(vol)} MMK',
+                style: TextStyle(
+                    fontSize: 12.5,
+                    fontWeight: bold ? FontWeight.w800 : FontWeight.w700,
+                    color: TpColors.blueDark,
+                    height: kMyLineHeight)),
+            Text('${l10n('feeGenerated')}: ${formatMmk(fee)} MMK',
+                style: TextStyle(
+                    fontSize: 11.5,
+                    fontWeight: bold ? FontWeight.w700 : FontWeight.w400,
+                    color: TpColors.gold,
+                    height: kMyLineHeight)),
+          ],
+        );
+    return Card(
+      key: const ValueKey('financeAgentsCard'),
+      margin: const EdgeInsets.symmetric(horizontal: 16),
+      elevation: 0,
+      color: TpColors.card,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(12),
+        side: const BorderSide(color: TpColors.border),
+      ),
+      child: Padding(
+        padding: const EdgeInsets.all(12),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(children: [
+              Expanded(
+                child: Text(l10n('agent'),
+                    style: const TextStyle(
+                        fontSize: 11.5,
+                        fontWeight: FontWeight.w700,
+                        color: TpColors.muted,
+                        height: kMyLineHeight)),
+              ),
+              Text(l10n('tradingVolume'),
+                  style: const TextStyle(
+                      fontSize: 11.5,
+                      fontWeight: FontWeight.w700,
+                      color: TpColors.muted,
+                      height: kMyLineHeight)),
+            ]),
+            const Divider(height: 16, color: TpColors.border),
+            if (rows.isEmpty)
+              Text(l10n('noApprovedAgents'),
+                  style: const TextStyle(
+                      fontSize: 12.5,
+                      color: TpColors.muted,
+                      height: kMyLineHeight)),
+            for (final r in rows) ...[
+              Row(
+                key: ValueKey('financeAgent_${r.uid}'),
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        NameWithGreenMark(
+                          name: r.name,
+                          verified: r.verified,
+                          l10n: l10n,
+                          style: const TextStyle(
+                              fontSize: 13.5,
+                              fontWeight: FontWeight.w700,
+                              height: kMyLineHeight),
+                        ),
+                        GreenMarkToggle(
+                          l10n: l10n,
+                          verified: r.verified,
+                          onChanged: busyUids.contains(r.uid)
+                              ? null
+                              : (v) => onToggle(r.uid, v),
+                        ),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  amounts(r.volumeMmk, r.feeMmk),
+                ],
+              ),
+              const Divider(height: 14, color: TpColors.border),
+            ],
+            Row(children: [
+              Expanded(
+                child: Text(l10n('total'),
+                    style: const TextStyle(
+                        fontSize: 13.5,
+                        fontWeight: FontWeight.w800,
+                        height: kMyLineHeight)),
+              ),
+              amounts(totalVol, totalFee, bold: true),
+            ]),
+          ],
+        ),
+      ),
+    );
+  }
 }

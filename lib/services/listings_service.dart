@@ -162,6 +162,7 @@ class ListingsService {
     }
     await collection.doc(listing.id).update({
       'agentName': listing.agentName,
+      'agentVerified': listing.agentVerified,
       'currency': listing.currency,
       'sellPrice': listing.sellPrice,
       'buyPrice': listing.buyPrice,

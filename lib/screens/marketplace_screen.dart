@@ -432,13 +432,14 @@ class _MarketplaceScreenState extends State<MarketplaceScreen> {
                   CurrencyChip(listing.currency),
                   const SizedBox(width: 8),
                   Expanded(
-                    child: Text(
-                      listing.agentName,
+                    child: NameWithGreenMark(
+                      name: listing.agentName,
+                      verified: listing.agentVerified,
+                      l10n: l10n,
                       style: const TextStyle(
                           fontSize: 14,
                           fontWeight: FontWeight.w700,
                           height: kMyLineHeight),
-                      overflow: TextOverflow.ellipsis,
                     ),
                   ),
                   NewBadge(l10n),
@@ -701,13 +702,14 @@ class _OrderSheetState extends State<_OrderSheet> {
               CurrencyChip(_listing.currency),
               const SizedBox(width: 8),
               Expanded(
-                child: Text(
-                  _listing.agentName,
+                child: NameWithGreenMark(
+                  name: _listing.agentName,
+                  verified: _listing.agentVerified,
+                  l10n: l10n,
                   style: const TextStyle(
                       fontSize: 15,
                       fontWeight: FontWeight.w700,
                       height: kMyLineHeight),
-                  overflow: TextOverflow.ellipsis,
                 ),
               ),
               Container(

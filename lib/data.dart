@@ -79,6 +79,9 @@ class Listing {
   final String id;
   final String agentId;
   final String agentName;
+  /// Admin-granted green mark snapshot (users.verified at
+  /// listing save; admin toggle batch-syncs listings).
+  final bool agentVerified;
   final String currency; // USD, THB, KRW, MYR, SGD
   final double sellPrice;
   final double buyPrice;
@@ -101,6 +104,7 @@ class Listing {
     required this.id,
     this.agentId = '',
     required this.agentName,
+    this.agentVerified = false,
     required this.currency,
     required this.sellPrice,
     required this.buyPrice,
@@ -171,6 +175,7 @@ class Listing {
     String? id,
     String? agentId,
     String? agentName,
+    bool? agentVerified,
     String? currency,
     double? sellPrice,
     double? buyPrice,
@@ -189,6 +194,7 @@ class Listing {
         id: id ?? this.id,
         agentId: agentId ?? this.agentId,
         agentName: agentName ?? this.agentName,
+        agentVerified: agentVerified ?? this.agentVerified,
         currency: currency ?? this.currency,
         sellPrice: sellPrice ?? this.sellPrice,
         buyPrice: buyPrice ?? this.buyPrice,
@@ -209,6 +215,7 @@ class Listing {
         'id': id,
         'agentId': agentId,
         'agentName': agentName,
+        'agentVerified': agentVerified,
         'currency': currency,
         'sellPrice': sellPrice,
         'buyPrice': buyPrice,
@@ -242,6 +249,7 @@ class Listing {
           (json['agentName'] as String?) ??
               (json['merchantName'] as String?),
           fallback: 'Agent'),
+      agentVerified: json['agentVerified'] as bool? ?? false,
       currency: json['currency'] as String,
       sellPrice: sell,
       buyPrice: buy,
@@ -267,6 +275,7 @@ class Listing {
         'id': id,
         'agentId': agentId,
         'agentName': agentName,
+        'agentVerified': agentVerified,
         'currency': currency,
         'sellPrice': sellPrice,
         'buyPrice': buyPrice,
@@ -297,6 +306,7 @@ class Listing {
       agentId: map['agentId'] as String? ?? '',
       agentName: safeDisplayName(map['agentName'] as String?,
           fallback: 'Agent'),
+      agentVerified: map['agentVerified'] as bool? ?? false,
       currency: map['currency'] as String? ?? 'USD',
       sellPrice: sell,
       buyPrice: buy,
@@ -503,6 +513,7 @@ class Order {
       'listingId': listing.id,
       'agentId': resolvedAgentId,
       'agentName': listing.agentName,
+      'agentVerified': listing.agentVerified,
       'currency': listing.currency,
       'direction': direction,
       'price': effectiveDisplay,
@@ -542,6 +553,7 @@ class Order {
       agentId: map['agentId'] as String? ?? '',
       agentName: safeDisplayName(map['agentName'] as String?,
           fallback: 'Agent'),
+      agentVerified: map['agentVerified'] as bool? ?? false,
       currency: currency,
       sellPrice: price ?? 0,
       buyPrice: price ?? 0,
@@ -578,10 +590,11 @@ class Order {
 /// delete). One account = one listing: status moves
 /// active -> reserved (a buyer opened an escrow order) ->
 /// sold (admin closed the order), or back to active when the
-/// order is cancelled/refunded. [sellerVerified] is stamped at
-/// create time from the seller's role (agent/admin = verified)
-/// and the rules check it against the caller's real role, so it
-/// cannot be self-granted. [imageUrl] is an optional external
+/// order is cancelled/refunded. [sellerVerified] is the admin-granted
+/// green mark (users.verified; admin counts verified), stamped
+/// at create and re-checked by rules against the caller's real
+/// flag, so it cannot be self-granted. Admin toggle batch-
+/// syncs existing listings. [imageUrl] is an optional external
 /// URL only — no Storage upload ($0 rule); empty means the UI
 /// shows a placeholder icon.
 class AccountListing {
@@ -676,6 +689,7 @@ class AccountListing {
           id: id,
           agentId: sellerId,
           agentName: sellerName,
+          agentVerified: sellerVerified,
           currency: 'MMK',
           sellPrice: priceMmk.toDouble(),
           buyPrice: priceMmk.toDouble(),

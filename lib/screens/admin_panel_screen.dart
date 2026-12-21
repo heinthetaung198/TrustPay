@@ -11,6 +11,7 @@ import '../services/applications_service.dart';
 import '../services/auth_service.dart';
 import '../services/orders_service.dart';
 import '../services/support_service.dart';
+import '../services/verified_service.dart';
 import '../services/stream_limits.dart';
 import '../widgets.dart';
 import 'escrow_screen.dart';
@@ -46,6 +47,7 @@ class AdminPanelScreen extends StatefulWidget {
 
 class _AdminPanelScreenState extends State<AdminPanelScreen> {
   String? _lastDecision;
+  final Set<String> _markBusy = {};
 
   /// Fallback when no provider is registered (isolated tests
   /// inject a fake via Provider; production registers the
@@ -756,24 +758,61 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
                   backgroundColor: TpColors.blueLight,
                   child: Icon(Icons.person, size: 20, color: TpColors.blue),
                 ),
-                title: Text(name,
-                    style: const TextStyle(
-                        fontSize: 13.5,
-                        fontWeight: FontWeight.w700,
-                        height: kMyLineHeight)),
-                subtitle: data['email'] is String
-                    ? Text(data['email'] as String,
-                        style: const TextStyle(
-                            fontSize: 12,
-                            color: TpColors.muted,
-                            height: kMyLineHeight))
-                    : null,
+                title: NameWithGreenMark(
+                  name: name,
+                  verified: data['verified'] == true,
+                  l10n: l10n,
+                  style: const TextStyle(
+                      fontSize: 13.5,
+                      fontWeight: FontWeight.w700,
+                      height: kMyLineHeight),
+                ),
+                subtitle: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    if (data['email'] is String)
+                      Text(data['email'] as String,
+                          style: const TextStyle(
+                              fontSize: 12,
+                              color: TpColors.muted,
+                              height: kMyLineHeight)),
+                    GreenMarkToggle(
+                      l10n: l10n,
+                      verified: data['verified'] == true,
+                      onChanged: _markBusy.contains(d.id)
+                          ? null
+                          : (v) => _setGreenMark(d.id, v),
+                    ),
+                  ],
+                ),
               ),
             );
           }).toList(),
         );
       },
     );
+  }
+
+  Future<void> _setGreenMark(String uid, bool verified) async {
+    setState(() => _markBusy.add(uid));
+    try {
+      final svc = context.read<VerifiedService?>() ??
+          FirestoreVerifiedService();
+      await svc.setVerified(uid, verified);
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+            content: Text(l10n(
+                verified ? 'greenMarkGranted' : 'greenMarkRemoved'))));
+      }
+    } catch (e) {
+      if (mounted) {
+        final code = e is FirebaseException ? ' (${e.code})' : '';
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+            content: Text('${l10n('somethingWentWrong')}$code')));
+      }
+    } finally {
+      if (mounted) setState(() => _markBusy.remove(uid));
+    }
   }
 
   Widget _applicationCard(

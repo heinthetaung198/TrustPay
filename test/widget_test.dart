@@ -75,6 +75,8 @@ class _FakeAuthService extends ChangeNotifier implements AuthService {
   Stream<String> get roleStream => Stream.value('user');
   @override
   String get currentRole => 'user';
+  @override
+  bool get currentVerified => false;
 }
 
 /// Orders fake: create succeeds with a fresh id per order, so

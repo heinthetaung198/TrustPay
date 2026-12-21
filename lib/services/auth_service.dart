@@ -49,6 +49,7 @@ class AuthService extends ChangeNotifier {
 
   bool _googleInitialized = false;
   String _currentRole = 'user';
+  bool _currentVerified = false;
 
   final _roleController = StreamController<String>.broadcast();
   StreamSubscription<User?>? _authSub;
@@ -127,6 +128,13 @@ class AuthService extends ChangeNotifier {
   /// Last emitted role, default 'user'.
   String get currentRole => _currentRole;
 
+  /// Admin-granted green mark (users/{uid}.verified). The
+  /// admin always counts verified. Default false.
+  bool get currentVerified => isAdmin || _currentVerified;
+
+  static bool verifiedFor({required String? email, required Object? docVerified}) =>
+      email == kAdminEmail || docVerified == true;
+
   /// Pure role resolution, shared by the stream and the tests:
   /// the admin email always wins over the stored role.
   static String roleFor({required String? email, required String? docRole}) {
@@ -149,20 +157,14 @@ class AuthService extends ChangeNotifier {
     _docSub?.cancel();
     _docSub = null;
     if (user == null) {
+      _currentVerified = false;
       _emitRole('user');
       return;
     }
-    if (user.email == kAdminEmail) {
-      _emitRole('admin');
-      // Keep the stored role consistent with the admin gate:
-      // the console showed role 'user' while the app showed
-      // 'Admin'. _ensureUserDoc syncs the stored role to
-      // 'admin' (the rules allow the admin's own update).
-      unawaited(_ensureUserDoc(user));
-      return;
-    }
+    if (user.email == kAdminEmail) _emitRole('admin');
     // First sign-in (and every app start while signed in): make
-    // sure the user doc exists, then watch its role.
+    // sure the user doc exists, then watch its role + verified
+    // flag (admin too: stored role sync + green mark).
     unawaited(_ensureUserDoc(user));
     try {
       final db = _db;
@@ -175,9 +177,15 @@ class AuthService extends ChangeNotifier {
           .doc(user.uid)
           .snapshots()
           .listen(
-            (snap) => _emitRole(roleFor(
-                email: user.email,
-                docRole: snap.data()?['role'] as String?)),
+            (snap) {
+              _currentVerified = verifiedFor(
+                  email: user.email,
+                  docVerified: snap.data()?['verified']);
+              _emitRole(roleFor(
+                  email: user.email,
+                  docRole: snap.data()?['role'] as String?));
+              notifyListeners();
+            },
             onError: (_) => _emitRole('user'),
           );
     } catch (_) {
@@ -260,6 +268,7 @@ class AuthService extends ChangeNotifier {
     } catch (_) {
       // Same: never fail sign-out on the Google side either.
     }
+    _currentVerified = false;
     _emitRole('user');
     notifyListeners();
   }

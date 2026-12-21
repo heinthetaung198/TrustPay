@@ -376,6 +376,86 @@ class BoostBadge extends StatelessWidget {
   }
 }
 
+/// Small green verified mark beside a name (Gary 2026-12-21):
+/// admin-granted only, tooltip 'Verified / အတည်ပြုပြီး'.
+class GreenMark extends StatelessWidget {
+  final L10n l10n;
+  const GreenMark(this.l10n, {super.key});
+  @override
+  Widget build(BuildContext context) => Tooltip(
+        message: l10n('verifiedOnly'),
+        child: Semantics(
+          label: l10n('verifiedOnly'),
+          child: const Icon(Icons.verified,
+              key: ValueKey('greenMark'), size: 15, color: TpColors.green),
+        ),
+      );
+}
+
+/// Name + green mark when [verified]; name ellipsizes, mark
+/// never gets squeezed out.
+class NameWithGreenMark extends StatelessWidget {
+  final String name;
+  final bool verified;
+  final L10n l10n;
+  final TextStyle style;
+  const NameWithGreenMark({
+    required this.name,
+    required this.verified,
+    required this.l10n,
+    required this.style,
+    super.key,
+  });
+  @override
+  Widget build(BuildContext context) => Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Flexible(
+            child: Text(name, style: style, overflow: TextOverflow.ellipsis),
+          ),
+          if (verified) ...[
+            const SizedBox(width: 4),
+            GreenMark(l10n),
+          ],
+        ],
+      );
+}
+
+/// Admin green-mark grant/remove switch with label; caller
+/// performs the write and shows success/failure.
+class GreenMarkToggle extends StatelessWidget {
+  final L10n l10n;
+  final bool verified;
+  final ValueChanged<bool>? onChanged;
+  const GreenMarkToggle({
+    required this.l10n,
+    required this.verified,
+    required this.onChanged,
+    super.key,
+  });
+  @override
+  Widget build(BuildContext context) => Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          if (verified) GreenMark(l10n),
+          const SizedBox(width: 2),
+          Flexible(
+            child: Text(l10n('greenMark'),
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: const TextStyle(
+                    fontSize: 11.5, height: kMyLineHeight)),
+          ),
+          Switch(
+            key: const ValueKey('greenMarkSwitch'),
+            value: verified,
+            activeThumbColor: TpColors.green,
+            onChanged: onChanged,
+          ),
+        ],
+      );
+}
+
 /// Green "Trust Verified" badge.
 class VerifiedBadge extends StatelessWidget {
   final L10n l10n;

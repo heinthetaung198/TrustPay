@@ -15,7 +15,7 @@ import '../widgets.dart';
 /// Account Market: game accounts + monetized accounts
 /// (Gary 2026-12-17, hybrid model). Anyone signed in can sell —
 /// listings publish directly, no admin approval; the admin can
-/// delete any listing. Verified badge = seller was an approved
+/// delete any listing. Green mark = admin-granted verified
 /// agent/admin when they posted. Buying opens the same escrow
 /// chat as money trades (Buyer / Seller / Admin Gary, 1% fee):
 /// the order lands via [onOpenEscrow], which reserves the
@@ -131,11 +131,20 @@ class _AccountMarketScreenState extends State<AccountMarketScreen> {
                     fontWeight: FontWeight.w800,
                     height: kMyLineHeight)),
             const SizedBox(height: 2),
-            Text('${listing.platform} · ${listing.sellerName}',
-                style: const TextStyle(
-                    fontSize: 12.5,
-                    color: TpColors.muted,
-                    height: kMyLineHeight)),
+            Row(children: [
+              Flexible(
+                child: Text('${listing.platform} · ${listing.sellerName}',
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(
+                        fontSize: 12.5,
+                        color: TpColors.muted,
+                        height: kMyLineHeight)),
+              ),
+              if (listing.sellerVerified) ...[
+                const SizedBox(width: 4),
+                GreenMark(l10n),
+              ],
+            ]),
             const SizedBox(height: 12),
             _sheetRow(l10n('price'), '${formatMmk(listing.priceMmk)} MMK'),
             _sheetRow(l10n('fee'), '${formatMmk(listing.feeMmk)} MMK'),
@@ -634,29 +643,7 @@ class AccountListingCard extends StatelessWidget {
                           '${l10n('seller')}: ${listing.sellerName}',
                           style: const TextStyle(
                               fontSize: 12, height: kMyLineHeight)),
-                      if (listing.sellerVerified)
-                        Container(
-                          padding: const EdgeInsets.symmetric(
-                              horizontal: 6, vertical: 2),
-                          decoration: BoxDecoration(
-                            color: TpColors.green.withValues(alpha: 0.12),
-                            borderRadius: BorderRadius.circular(4),
-                          ),
-                          child: Row(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              const Icon(Icons.verified,
-                                  size: 11, color: TpColors.green),
-                              const SizedBox(width: 3),
-                              Text(l10n('verifiedSeller'),
-                                  style: const TextStyle(
-                                      fontSize: 10,
-                                      fontWeight: FontWeight.w600,
-                                      color: TpColors.green,
-                                      height: kMyLineHeight)),
-                            ],
-                          ),
-                        ),
+                      if (listing.sellerVerified) GreenMark(l10n),
                     ],
                   ),
                   const SizedBox(height: 6),
@@ -937,10 +924,9 @@ class _SellAccountScreenState extends State<SellAccountScreen> {
       sellerName: ownDisplayName(
           displayName: auth.currentUser?.displayName,
           fallback: 'Seller'),
-      // Verified = approved agent or admin at post time; the
-      // rules re-check this against the caller's real role.
-      sellerVerified:
-          auth.currentRole == 'agent' || auth.currentRole == 'admin',
+      // Green mark = admin-granted users.verified (admin
+      // counts verified); rules re-check against the real flag.
+      sellerVerified: auth.currentVerified,
       category: _category,
       platform: _platform.text.trim(),
       title: _title.text.trim(),

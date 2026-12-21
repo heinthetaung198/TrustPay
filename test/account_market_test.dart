@@ -43,6 +43,8 @@ class _FakeAuth extends ChangeNotifier implements AuthService {
   Stream<String> get roleStream => Stream.value('user');
   @override
   String get currentRole => 'user';
+  @override
+  bool get currentVerified => false;
 }
 
 class _FakeAccountListings implements AccountListingsService {
@@ -253,7 +255,7 @@ void main() {
         _wrap(_market(const L10n(false), onOpenEscrow: (o) => opened = o),
             listings: listings));
     expect(find.text('Mythic account, 120 skins'), findsOneWidget);
-    expect(find.text('Verified seller'), findsOneWidget);
+    expect(find.byKey(const ValueKey('greenMark')), findsWidgets);
     expect(find.text('150,000 MMK'), findsOneWidget);
     expect(find.text('Monetized channel, 85K subs'), findsNothing);
 

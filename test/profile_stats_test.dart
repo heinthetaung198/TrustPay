@@ -54,6 +54,8 @@ class _FakeAuth extends ChangeNotifier implements AuthService {
   Stream<String> get roleStream => Stream.value(role);
   @override
   String get currentRole => role;
+  @override
+  bool get currentVerified => false;
 }
 
 class _FakeOrders implements OrdersService {

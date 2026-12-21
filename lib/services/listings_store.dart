@@ -114,7 +114,8 @@ class ListingsStore extends ChangeNotifier {
       withAgent = withAgent.copyWith(
           agentName: ownDisplayName(
               displayName: user.displayName,
-              fallback: 'Agent'));
+              fallback: 'Agent'),
+          agentVerified: _auth?.currentVerified ?? false);
     }
     _listings.removeWhere((l) => l.id == withAgent.id);
     _listings.insert(0, withAgent);
@@ -143,7 +144,8 @@ class ListingsStore extends ChangeNotifier {
       listing = listing.copyWith(
           agentName: ownDisplayName(
               displayName: user.displayName,
-              fallback: 'Agent'));
+              fallback: 'Agent'),
+          agentVerified: _auth?.currentVerified ?? false);
     }
     final index = _listings.indexWhere((l) => l.id == listing.id);
     final previous = index >= 0 ? _listings[index] : null;
