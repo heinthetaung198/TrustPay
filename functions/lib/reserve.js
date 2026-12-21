@@ -215,6 +215,7 @@ function buildAccountOrder({orderId, listingId, listing, buyerId, now}) {
     buyerId,
     agentId: listing.sellerId,
     agentName: listing.sellerName,
+    agentVerified: listing.sellerVerified === true,
     currency: "MMK",
     direction: "buy",
     price: priceMmk,

@@ -131,6 +131,16 @@ service cloud.firestore {
       return isSignedIn() && myRole() == 'agent';
     }
 
+    // Admin-granted green mark (Gary 2026-12-21):
+    // users/{uid}.verified, admin-only write (users rules
+    // below). The admin always counts verified. Listings
+    // carry a snapshot (agentVerified / sellerVerified)
+    // re-checked against this, so it cannot be self-granted;
+    // the admin toggle batch-syncs existing listings.
+    function myVerified() {
+      return isAdmin() || myUserData().get('verified', false) == true;
+    }
+
     function isValidCurrency(c) {
       return c in ['USD', 'THB', 'KRW', 'MYR', 'SGD'];
     }
@@ -322,8 +332,9 @@ service cloud.firestore {
     match /users/{uid} {
       function validUserFields(d) {
         return d.keys().hasOnly(['displayName', 'email', 'photoURL',
-                                 'phone', 'role', 'createdAt',
-                                 'updatedAt'])
+                                 'phone', 'role', 'verified',
+                                 'createdAt', 'updatedAt'])
+          && (!('verified' in d) || d.verified is bool)
           && d.email == request.auth.token.email
           && (!('photoURL' in d) || d.photoURL == null
             || (d.photoURL is string && d.photoURL.size() <= 500
@@ -337,6 +348,7 @@ service cloud.firestore {
       allow read: if isSignedIn()
         && (request.auth.uid == uid || isAdmin());
       allow create: if isSignedIn() && request.auth.uid == uid
+        && request.resource.data.get('verified', false) == false
         && (!('role' in request.resource.data)
           || request.resource.data.role in ['user', 'agent-pending'])
         && validUserFields(request.resource.data)
@@ -347,6 +359,8 @@ service cloud.firestore {
       // below do not write updatedAt).
       allow update: if isSignedIn() && request.auth.uid == uid
         && request.resource.data.role == resource.data.role
+        && request.resource.data.get('verified', false)
+             == resource.data.get('verified', false)
         && request.resource.data.email == resource.data.email
         && request.resource.data.createdAt == resource.data.createdAt
         && validUserFields(request.resource.data)
@@ -370,7 +384,8 @@ service cloud.firestore {
       // 'admin' is only ever to the admin's own doc.
       allow update: if isAdmin()
         && request.resource.data.diff(resource.data).affectedKeys()
-             .hasOnly(['role', 'updatedAt'])
+             .hasOnly(['role', 'verified', 'updatedAt'])
+        && request.resource.data.get('verified', false) is bool
         && (!request.resource.data.diff(resource.data).affectedKeys()
               .hasAny(['updatedAt'])
           || request.resource.data.updatedAt == request.time)
@@ -480,7 +495,8 @@ service cloud.firestore {
     match /listings/{listingId} {
       function validListingFields(d) {
         return d.keys().hasOnly(
-             ['id', 'agentId', 'agentName', 'currency', 'sellPrice',
+             ['id', 'agentId', 'agentName', 'agentVerified',
+              'currency', 'sellPrice',
               'buyPrice', 'minAmount', 'maxAmount', 'active',
               'pricingMode', 'buyMarginPct', 'sellMarginPct',
               'priceFloor', 'priceCeiling', 'createdAt', 'updatedAt'])
@@ -496,6 +512,7 @@ service cloud.firestore {
           && d.maxAmount >= d.minAmount
           && d.maxAmount <= 1000000000
           && d.active is bool
+          && d.get('agentVerified', false) == myVerified()
           && isValidPricing(d)
           && d.updatedAt == request.time
           // Own-name + reserved screen last (cheap first).
@@ -524,6 +541,13 @@ service cloud.firestore {
              .hasOnly(['active', 'updatedAt'])
         && request.resource.data.active is bool
         && request.resource.data.updatedAt == request.time;
+      // Admin green-mark sync: verified snapshot + updatedAt
+      // only (batch with the users flag).
+      allow update: if isAdmin()
+        && request.resource.data.agentVerified is bool
+        && request.resource.data.updatedAt == request.time
+        && request.resource.data.diff(resource.data).affectedKeys()
+             .hasOnly(['agentVerified', 'updatedAt']);
       allow delete: if (isAgent() || isAdmin())
         && resource.data.agentId == request.auth.uid;
     }
@@ -618,6 +642,7 @@ service cloud.firestore {
         && l.agentId == d.agentId
         && l.currency == d.currency
         && l.agentName == d.agentName
+        && d.get('agentVerified', false) == l.get('agentVerified', false)
         && exists(/databases/$(database)/documents/users/$(d.agentId))
         && (get(/databases/$(database)/documents/users/$(d.agentId))
               .data.get('role', 'user') == 'agent'
@@ -687,6 +712,7 @@ service cloud.firestore {
       allow create: if isSignedIn()
         && request.resource.data.keys().hasOnly(
              ['id', 'listingId', 'buyerId', 'agentId', 'agentName',
+              'agentVerified',
               'currency', 'direction', 'price', 'amount', 'payMmk',
               'exchangeMmk', 'feeMmk', 'totalMmk', 'status', 'type',
               'title', 'category', 'platform', 'createdAt',
@@ -701,6 +727,7 @@ service cloud.firestore {
         && request.resource.data.agentName is string
         && request.resource.data.agentName.size() > 0
         && request.resource.data.agentName.size() <= 80
+        && request.resource.data.get('agentVerified', false) is bool
         && request.resource.data.listingId is string
         && request.resource.data.listingId.size() > 0
         && request.resource.data.listingId.size() <= 128
@@ -865,8 +892,7 @@ service cloud.firestore {
         && !('reservedBy' in request.resource.data)
         && !('reservedAt' in request.resource.data)
         && !('reservedOrderId' in request.resource.data)
-        && request.resource.data.sellerVerified
-             == (isAgent() || isAdmin())
+        && request.resource.data.sellerVerified == myVerified()
         && validAccountFields()
         && request.resource.data.createdAt == request.time;
       // Seller edits/moves own listing (incl. mark sold) ONLY
@@ -918,6 +944,12 @@ service cloud.firestore {
         && request.resource.data.diff(resource.data).affectedKeys()
              .hasOnly(['status', 'updatedAt', 'reservedBy',
                        'reservedAt', 'reservedOrderId']);
+      // Admin green-mark sync: sellerVerified + updatedAt only.
+      allow update: if isAdmin()
+        && request.resource.data.sellerVerified is bool
+        && request.resource.data.updatedAt == request.time
+        && request.resource.data.diff(resource.data).affectedKeys()
+             .hasOnly(['sellerVerified', 'updatedAt']);
       // Delete: seller only while active (never while reserved
       // or after a sale); admin any non-reserved listing.
       allow delete: if (isAdmin() && resource.data.status != 'reserved')

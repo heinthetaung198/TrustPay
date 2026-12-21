@@ -148,6 +148,7 @@ test("order built server-side from listing, 1% fee economics", () => {
     buyerId: "buyer1",
     agentId: "seller1", // seller in the agentId slot
     agentName: "Seller Su",
+    agentVerified: false,
     currency: "MMK",
     direction: "buy",
     price: 100000,

@@ -70,6 +70,7 @@ One doc per signed-in account. `uid` is the Firebase Auth uid.
 | `email` | string | Required on create. The auth account's email. |
 | `phone` | string? | Optional. |
 | `role` | string | `user` \| `agent-pending` \| `agent` \| `admin`. See §1. |
+| `verified` | bool? | Admin-granted green mark (2026-12-21), default absent/false. Admin-only write; admin counts verified. Listings snapshot it as `agentVerified`/`sellerVerified`; admin toggle batch-syncs existing listings (≤100 each). |
 | `createdAt` | timestamp | |
 | `updatedAt` | timestamp | |
 

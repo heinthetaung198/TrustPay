@@ -690,3 +690,63 @@ describe('integration: reports / orderFlags / applications / legacy', () => {
         description: 'Owner and admin role transfer, clean bind' }));
   });
 });
+
+describe('green mark: admin-granted verified', () => {
+  it('user cannot self-grant on create or update; admin can', async () => {
+    const NEW = { uid: 'new1', email: 'new@example.com', name: 'New User' };
+    await assertFails(setDoc(doc(db(NEW), 'users', NEW.uid), {
+      displayName: NEW.name, email: NEW.email, photoURL: null,
+      role: 'user', verified: true,
+      createdAt: serverTimestamp(), updatedAt: serverTimestamp(),
+    }));
+    await assertSucceeds(setDoc(doc(db(NEW), 'users', NEW.uid), {
+      displayName: NEW.name, email: NEW.email, photoURL: null,
+      role: 'user', verified: false,
+      createdAt: serverTimestamp(), updatedAt: serverTimestamp(),
+    }));
+    await assertFails(updateDoc(doc(db(AGENT), 'users', AGENT.uid),
+      { verified: true, updatedAt: serverTimestamp() }));
+    await assertSucceeds(updateDoc(doc(db(ADMIN), 'users', AGENT.uid),
+      { verified: true, updatedAt: serverTimestamp() }));
+    await assertSucceeds(updateDoc(doc(db(ADMIN), 'users', AGENT.uid),
+      { verified: false, updatedAt: serverTimestamp() }));
+  });
+  it('listing agentVerified must match real flag; admin sync ok', async () => {
+    const base = {
+      id: 'usdMark', agentId: AGENT.uid, agentName: AGENT.name,
+      currency: 'USD', sellPrice: 5430, buyPrice: 5330,
+      minAmount: 10, maxAmount: 1000, active: true,
+      pricingMode: 'fixed', buyMarginPct: 0, sellMarginPct: 0,
+      priceFloor: null, priceCeiling: null,
+      createdAt: serverTimestamp(), updatedAt: serverTimestamp(),
+    };
+    // Agent not verified: claiming the mark is denied.
+    await assertFails(setDoc(doc(db(AGENT), 'listings', 'usdMark'),
+      { ...base, agentVerified: true }));
+    await assertSucceeds(setDoc(doc(db(AGENT), 'listings', 'usdMark'),
+      { ...base, agentVerified: false }));
+    // Agent cannot flip own snapshot; admin sync can.
+    await assertFails(updateDoc(doc(db(AGENT), 'listings', 'usdMark'),
+      { agentVerified: true, updatedAt: serverTimestamp() }));
+    await assertSucceeds(updateDoc(doc(db(ADMIN), 'listings', 'usdMark'),
+      { agentVerified: true, updatedAt: serverTimestamp() }));
+    await assertFails(updateDoc(doc(db(STRANGER), 'listings', 'usdMark'),
+      { agentVerified: false, updatedAt: serverTimestamp() }));
+  });
+  it('account sellerVerified must match real flag; admin sync ok', async () => {
+    const base = {
+      sellerId: SELLER.uid, sellerName: 'Seller',
+      category: 'game', platform: 'MLBB',
+      title: 'Mark account', description: 'Clean',
+      priceMmk: 50000, imageUrl: '', status: 'active',
+      createdAt: serverTimestamp(), updatedAt: serverTimestamp(),
+    };
+    await assertFails(setDoc(doc(db(SELLER), 'accountListings', 'accMark'),
+      { ...base, sellerVerified: true }));
+    await assertSucceeds(setDoc(doc(db(SELLER), 'accountListings', 'accMark'),
+      { ...base, sellerVerified: false }));
+    await assertSucceeds(updateDoc(
+      doc(db(ADMIN), 'accountListings', 'accMark'),
+      { sellerVerified: true, updatedAt: serverTimestamp() }));
+  });
+});
