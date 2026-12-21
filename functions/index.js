@@ -830,6 +830,37 @@ exports.notifyPing = onDocumentCreated(
   }
 );
 
+
+/// Support form -> Admin Team alert (FCM + Telegram, $0 within
+/// existing quotas). Rate-capped per sender; message itself is
+/// already stored and visible in Admin Panel even if capped.
+exports.notifySupportMessage = onDocumentCreated(
+  {document: "supportMessages/{messageId}", secrets: [telegramBotToken]},
+  async (event) => {
+    const msg = event.data && event.data.data();
+    if (!msg || !msg.userId) return;
+    await withClaim(
+      event.id,
+      {type: "support", senderId: msg.userId,
+        orderId: event.params.messageId},
+      async () => {
+        if (await overRateLimit("support", msg.userId)) {
+          logger.info("support notify suppressed by rate limit", {});
+          return "suppressed_rate_limit";
+        }
+        const admins = await adminUids();
+        if (admins.length === 0) return "completed";
+        await notify(admins, "support", event.params.messageId, null, {
+          eventId: event.params.messageId,
+          category: msg.category,
+          text: msg.message,
+        });
+        return "completed";
+      }
+    );
+  }
+);
+
 /// Telegram webhook: handles "/start <code>" from the
 /// Profile Connect Telegram link. Validates the secret_token
 /// header Telegram was configured with (setWebhook), checks

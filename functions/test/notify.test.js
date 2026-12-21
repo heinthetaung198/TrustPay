@@ -843,3 +843,15 @@ test("re-audit C2: suspicious-order admin warning survives the rate cap", () => 
     {sendOthers: false, sendAdminWarning: true, status: "completed"}
   );
 });
+
+test("support message notification deep-links to support tab", () => {
+  const msg = logic.messageFor("support", "m1", null,
+    {category: "order", text: "help", eventId: "m1"});
+  assert.equal(msg.data.url, "/#/support");
+  assert.match(msg.data.body, /\[order\] help/);
+  const tg = logic.telegramMessageFor("support", "m1", null,
+    {category: "bogus", text: ""});
+  assert.match(tg.text, /general/);
+  assert.equal(logic.isOverRateLimit("support", 11), true);
+  assert.equal(logic.isOverRateLimit("support", 10), false);
+});

@@ -11,7 +11,7 @@
   "name": "trustpay-functions",
   "private": true,
   "scripts": {
-    "deploy": "firebase deploy --only functions:notifyNewOrder,functions:notifyNewMessage,functions:notifyOrderStatus,functions:notifyPing,functions:telegramWebhook,functions:reserveAccountOrder --project monaddailynews",
+    "deploy": "firebase deploy --only functions:notifyNewOrder,functions:notifyNewMessage,functions:notifyOrderStatus,functions:notifyPing,functions:telegramWebhook,functions:reserveAccountOrder,functions:notifySupportMessage --project monaddailynews",
     "test": "node --test test/*.test.js"
   }
 }

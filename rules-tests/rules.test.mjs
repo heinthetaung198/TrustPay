@@ -554,6 +554,39 @@ describe('integration: reports / orderFlags / applications / legacy', () => {
     await assertFails(setDoc(doc(db(BUYER), 'reports', 'r6'),
       { ...report, extra: 1 }));
   });
+
+  it('supportMessages: own create, owner/admin read, admin resolve only', async () => {
+    const in180d = () => Timestamp.fromMillis(
+      Date.now() + 180 * 24 * 60 * 60 * 1000);
+    const msg = {
+      userId: BUYER.uid, userName: BUYER.name, userEmail: BUYER.email,
+      category: 'order', message: 'help with my order', status: 'open',
+      createdAt: serverTimestamp(), expiresAt: in180d(),
+    };
+    await assertSucceeds(setDoc(doc(db(BUYER), 'supportMessages', 's1'), msg));
+    await assertSucceeds(getDoc(doc(db(BUYER), 'supportMessages', 's1')));
+    await assertSucceeds(getDoc(doc(db(ADMIN), 'supportMessages', 's1')));
+    await assertFails(getDoc(doc(db(STRANGER), 'supportMessages', 's1')));
+    await assertFails(setDoc(doc(db(BUYER), 'supportMessages', 's2'),
+      { ...msg, userId: STRANGER.uid }));
+    await assertFails(setDoc(doc(db(BUYER), 'supportMessages', 's3'),
+      { ...msg, userEmail: 'other@example.com' }));
+    await assertFails(setDoc(doc(db(BUYER), 'supportMessages', 's4'),
+      { ...msg, status: 'resolved' }));
+    await assertFails(setDoc(doc(db(BUYER), 'supportMessages', 's5'),
+      { ...msg, message: 'x'.repeat(2001) }));
+    await assertFails(setDoc(doc(db(BUYER), 'supportMessages', 's6'),
+      { ...msg, category: 'spam' }));
+    await assertFails(updateDoc(doc(db(BUYER), 'supportMessages', 's1'),
+      { status: 'resolved' }));
+    await assertFails(updateDoc(doc(db(ADMIN), 'supportMessages', 's1'),
+      { message: 'edited' }));
+    await assertSucceeds(updateDoc(doc(db(ADMIN), 'supportMessages', 's1'), {
+      status: 'resolved', resolvedAt: serverTimestamp(),
+      resolvedBy: ADMIN.uid, updatedAt: serverTimestamp(),
+    }));
+    await assertFails(deleteDoc(doc(db(ADMIN), 'supportMessages', 's1')));
+  });
   it('orderFlags: admin read + acknowledge only, no create/delete', async () => {
     await env.withSecurityRulesDisabled(async (ctx) => {
       await setDoc(doc(ctx.firestore(), 'orderFlags', 'order1'),

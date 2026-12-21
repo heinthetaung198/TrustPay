@@ -1174,6 +1174,61 @@ service cloud.firestore {
       allow delete: if false;
     }
 
+
+    // ---------- support messages (Gary 2026-12-21) ----------
+    // Signed-in user messages Admin Team via support form.
+    // Own create only, closed keys, caps, server time, bounded
+    // expiresAt (~180d TTL). Read: owner or admin only, never
+    // public. Only update: admin resolve fields. No delete.
+    match /supportMessages/{messageId} {
+      allow read: if isAdmin()
+        || (isSignedIn() && resource.data.userId == request.auth.uid);
+      allow create: if isSignedIn()
+        && request.resource.data.keys().hasOnly(
+             ['userId', 'userName', 'userEmail', 'category',
+              'message', 'status', 'createdAt', 'expiresAt'])
+        && request.resource.data.userId == request.auth.uid
+        && request.resource.data.userName is string
+        && request.resource.data.userName.size() <= 80
+        && request.resource.data.userEmail is string
+        && request.resource.data.userEmail.size() <= 254
+        && request.resource.data.userEmail
+             == request.auth.token.get('email', '')
+        && request.resource.data.category
+             in ['general', 'order', 'payment', 'account',
+                 'agent', 'other']
+        && request.resource.data.message is string
+        && request.resource.data.message.size() >= 3
+        && request.resource.data.message.size() <= 2000
+        && request.resource.data.status == 'open'
+        && request.resource.data.createdAt == request.time
+        && request.resource.data.expiresAt is timestamp
+        && request.resource.data.expiresAt
+             > request.time + duration.value(90, 'd')
+        && request.resource.data.expiresAt
+             < request.time + duration.value(200, 'd');
+      allow update: if isAdmin()
+        && request.resource.data.diff(resource.data).affectedKeys()
+             .hasOnly(['status', 'resolvedAt', 'resolvedBy',
+                       'updatedAt'])
+        && request.resource.data.get('status', 'open')
+             in ['open', 'resolved']
+        && (!request.resource.data.diff(resource.data).affectedKeys()
+              .hasAny(['updatedAt'])
+          || request.resource.data.updatedAt == request.time)
+        && (!('resolvedAt' in request.resource.data)
+          || request.resource.data.resolvedAt == null
+          || request.resource.data.resolvedAt == request.time
+          || request.resource.data.resolvedAt
+               == resource.data.get('resolvedAt', null))
+        && (!('resolvedBy' in request.resource.data)
+          || request.resource.data.resolvedBy == null
+          || request.resource.data.resolvedBy == request.auth.uid
+          || request.resource.data.resolvedBy
+               == resource.data.get('resolvedBy', null));
+      allow delete: if false;
+    }
+
     // ---------- order flags (function-written) ----------
 
     // Suspicious-order flags written ONLY by notifyNewOrder /

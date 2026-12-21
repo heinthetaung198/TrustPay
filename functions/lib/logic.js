@@ -237,6 +237,17 @@ function notificationBase(type, order, extra) {
         body: snippet ? `${sender}: ${snippet}` : `${sender} — chat မှာ စာအသစ် ရှိပါတယ်။ / New chat message.`,
       };
     }
+    case "support": {
+      const cat = ["general","order","payment","account","agent","other"]
+        .includes(extra && extra.category) ? extra.category : "general";
+      const snippet = extra && typeof extra.text === "string"
+        ? extra.text.trim().slice(0, 80) : "";
+      return {
+        title: "TrustPay — Support စာအသစ် / New support message",
+        body: snippet ? `[${cat}] ${snippet}` :
+          `Support form မှာ စာအသစ် ရှိပါတယ် (${cat})။ / New support message (${cat}).`,
+      };
+    }
     case "ping":
       return {
         title: "TrustPay — chat ကြည့်ပေးပါ / Please check the order chat",
@@ -334,7 +345,7 @@ function messageFor(type, orderId, order, extra) {
     data: {
       title: String(note.title),
       body: String(note.body),
-      url: deepLink(orderId),
+      url: type === "support" ? "/#/support" : deepLink(orderId),
       orderId: String(orderId || ""),
       type: String(type || ""),
       tag: notificationTag(type, orderId, extra && extra.eventId),
@@ -427,7 +438,7 @@ function telegramMessageFor(type, orderId, order, extra) {
     reply_markup: {
       inline_keyboard: [
         [{text: "TrustPay ဖွင့်ရန် / Open TrustPay",
-          url: APP_ORIGIN + deepLink(orderId)}],
+          url: APP_ORIGIN + (type === "support" ? "/#/support" : deepLink(orderId))}],
       ],
     },
   };
@@ -693,6 +704,7 @@ function claimDecision(existing, nowMs) {
 const NOTIFY_RATE_LIMITS = Object.freeze({
   new_order: 20, // per buyer per hour
   new_message: 120, // per sender per hour
+  support: 10, // per sender per hour
 });
 
 function hourBucketFor(nowMs) {

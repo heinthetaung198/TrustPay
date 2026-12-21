@@ -601,7 +601,7 @@ Seller/admin clients may clear stamps (`FieldValue.delete()`,
 not null) or leave them unchanged; setting a stamp value is
 denied for everyone.
 
-### 8.3 Reports, order flags, TTL fields
+### 8.3 Reports, order flags, support messages, TTL fields
 
 - `reports/{id}` create (reporter): `{reporterId, listingId,
   reason, createdAt, status:'open' (optional; missing = open),
@@ -611,6 +611,16 @@ denied for everyone.
   (`open|resolved`), `resolvedAt` (server time), `resolvedBy`
   (admin uid), `updatedAt`. No client create-resolved, no
   delete. Legacy reports without `status` read as open.
+- `supportMessages/{id}` create (signed-in owner): `{userId,
+  userName, userEmail (= token email), category
+  (general|order|payment|account|agent|other), message
+  (3-2000 chars), status:'open', createdAt (server),
+  expiresAt}` with `expiresAt` in (now+90d, now+200d), client
+  writes now+180d. Owner/admin read only (never public);
+  admin-only update of `status` (`open|resolved`),
+  `resolvedAt`, `resolvedBy`, `updatedAt`. No delete.
+  `notifySupportMessage` alerts admin (FCM+Telegram, 10/hr
+  per sender cap).
 - `orderFlags/{orderId}`: function-written (incl.
   `acknowledged:false` on every fresh flag, `expiresAt`
   +180d). Admin read; admin-only update of `acknowledged`
@@ -620,6 +630,7 @@ denied for everyone.
   console: `notificationEvents.expiresAt`,
   `orderFlags.expiresAt`, `telegramLinkCodes.expiresAt`,
   `pings.expiresAt`, `reports.expiresAt`,
+  `supportMessages.expiresAt`,
   `reserveAttempts.expiresAt` (SECURITY.md §6).
 - Index to create: `notificationEvents` (`senderId` Asc,
   `type` Asc, `orderId` Asc, `createdAt` Desc) for the ping
