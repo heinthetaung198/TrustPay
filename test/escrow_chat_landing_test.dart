@@ -335,7 +335,7 @@ void main() {
     await tester.tap(find.text('ဝယ် USD'));
     await tester.pumpAndSettle();
 
-    expect(find.text('ချက်နှင့် Escrow'), findsOneWidget);
+    expect(find.text('ချက်နှင့် Escrow (ကြားခံငွေထိန်းသိမ်းမှု)'), findsOneWidget);
     expect(find.textContaining('အော်ဒါအကျဉ်းချုပ်'), findsOneWidget);
     expectInputOnScreen(tester, 'စာရိုက်ပါ…');
   });
@@ -524,8 +524,8 @@ void main() {
     await tester.tap(find.text('ဝယ် USD'));
     await tester.pumpAndSettle();
 
-    final cardRect = tester.getRect(find.text('Escrow အော်ဒါ'));
-    final chatRect = tester.getRect(find.text('ချက်နှင့် Escrow'));
+    final cardRect = tester.getRect(find.text('Escrow (ကြားခံငွေထိန်းသိမ်းမှု) အော်ဒါ'));
+    final chatRect = tester.getRect(find.text('ချက်နှင့် Escrow (ကြားခံငွေထိန်းသိမ်းမှု)'));
     final inputRect =
         tester.getRect(find.widgetWithText(TextField, 'စာရိုက်ပါ…'));
     expect(cardRect.top, lessThan(chatRect.top),
@@ -597,7 +597,7 @@ void main() {
         tester.state<ScrollableState>(messagesScrollable());
     expect(listState.position.maxScrollExtent, greaterThan(0));
     expect(find.textContaining('အော်ဒါအကျဉ်းချုပ်'), findsNothing);
-    final cardBefore = tester.getRect(find.text('Escrow အော်ဒါ'));
+    final cardBefore = tester.getRect(find.text('Escrow (ကြားခံငွေထိန်းသိမ်းမှု) အော်ဒါ'));
     final inputBefore =
         tester.getRect(find.widgetWithText(TextField, 'စာရိုက်ပါ…'));
 
@@ -608,7 +608,7 @@ void main() {
       scrollable: messagesScrollable(),
     );
     await tester.pumpAndSettle();
-    expect(tester.getRect(find.text('Escrow အော်ဒါ')), cardBefore);
+    expect(tester.getRect(find.text('Escrow (ကြားခံငွေထိန်းသိမ်းမှု) အော်ဒါ')), cardBefore);
     expect(
         tester.getRect(find.widgetWithText(TextField, 'စာရိုက်ပါ…')),
         inputBefore);

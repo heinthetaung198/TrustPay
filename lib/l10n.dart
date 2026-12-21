@@ -66,7 +66,7 @@ const Map<String, (String, String)> _strings = {
   'profile': ('Profile', 'ပရိုဖိုင်'),
   // Home
   'tagline': ('Safe P2P trades, protected by escrow.',
-      'Escrow နဲ့ ကာကွယ်ထားတဲ့ လုံခြုံတဲ့ P2P အရောင်းအဝယ်။'),
+      'Escrow (ကြားခံငွေထိန်းသိမ်းမှု) နဲ့ ကာကွယ်ထားတဲ့ လုံခြုံတဲ့ P2P အရောင်းအဝယ်။'),
   'ads': ('ADS', 'ကြော်ငြာ'),
   'advertiseHere': ('Advertise your business here',
       'သင့်လုပ်ငန်းကို ဒီမှာ ကြော်ငြာပါ'),
@@ -87,7 +87,7 @@ const Map<String, (String, String)> _strings = {
   'online': ('Online', 'အွန်လိုင်း'),
   'offline': ('Offline', 'အော့ဖ်လိုင်း'),
   'rate': ('Rate', 'နှုန်း'),
-  'escrowProtected': ('Escrow Protected', 'Escrow ကာကွယ်မှု'),
+  'escrowProtected': ('Escrow Protected', 'Escrow (ကြားခံငွေထိန်းသိမ်းမှု) ကာကွယ်မှု'),
   'escrowNote': ('Your money stays with TrustPay until both sides confirm.',
       'နှစ်ဖက်လုံး အတည်ပြုပြီးမှ ငွေကို လွှဲပေးပါတယ်။'),
   'order': ('Order', 'အော်ဒါ'),
@@ -140,8 +140,8 @@ const Map<String, (String, String)> _strings = {
   'exchangeValue': ('Exchange value', 'လဲလှယ်မည့် တန်ဖိုး'),
   'cancel': ('Cancel', 'Cancel'),
   // Escrow / chat
-  'chatEscrow': ('Chat & Escrow', 'ချက်နှင့် Escrow'),
-  'escrowOrder': ('Escrow Order', 'Escrow အော်ဒါ'),
+  'chatEscrow': ('Chat & Escrow', 'ချက်နှင့် Escrow (ကြားခံငွေထိန်းသိမ်းမှု)'),
+  'escrowOrder': ('Escrow Order', 'Escrow (ကြားခံငွေထိန်းသိမ်းမှု) အော်ဒါ'),
   'orderSummary': ('Order summary', 'အော်ဒါအကျဉ်းချုပ်'),
   'selectListing': ('No order selected', 'အော်ဒါ ရွေးမထားသေးပါ'),
   'selectListingSub': ('Pick a listing in the Marketplace to start',
@@ -153,16 +153,16 @@ const Map<String, (String, String)> _strings = {
   // label was misleading — it showed the amount BEFORE the fee.
   'totalYouWillReceive': (
       'Total you will receive', 'သင် ရရှိမည့် စုစုပေါင်း'),
-  'payToEscrow': ('Pay to Escrow', 'Escrow သို့ ပေးချေရန်'),
-  'sendToEscrow': ('Send to Escrow', 'Escrow သို့ ပို့ရန်'),
-  'payTo': ('Pay to KPay (Escrow)', 'KPay (Escrow) သို့ ပေးချေရန်'),
+  'payToEscrow': ('Pay to Escrow', 'Escrow (ကြားခံငွေထိန်းသိမ်းမှု) သို့ ပေးချေရန်'),
+  'sendToEscrow': ('Send to Escrow', 'Escrow (ကြားခံငွေထိန်းသိမ်းမှု) သို့ ပို့ရန်'),
+  'payTo': ('Pay to KPay (Escrow)', 'KPay (Escrow (ကြားခံငွေထိန်းသိမ်းမှု)) သို့ ပေးချေရန်'),
   'receiveViaKpay': ('Receive via KPay', 'KPay ဖြင့် လက်ခံရရှိမည်'),
   'demoPaid': ('Demo: payment simulated. Escrow confirmed.',
-      'Demo: ပေးချေမှု အစမ်းလုပ်ပြီး။ Escrow အတည်ပြုပြီး။'),
+      'Demo: ပေးချေမှု အစမ်းလုပ်ပြီး။ Escrow (ကြားခံငွေထိန်းသိမ်းမှု) အတည်ပြုပြီး။'),
   'orderCreated': ('Order created', 'အော်ဒါ ဖန်တီးပြီး'),
-  'buyerPaid': ('Buyer paid to escrow', 'ဝယ်သူ Escrow သို့ ပေးချေပြီး'),
-  'youSentToEscrow': ('You sent to escrow', 'သင် Escrow သို့ ပို့ပြီး'),
-  'escrowConfirmed': ('Escrow confirmed', 'Escrow အတည်ပြုပြီး'),
+  'buyerPaid': ('Buyer paid to escrow', 'ဝယ်သူ Escrow (ကြားခံငွေထိန်းသိမ်းမှု) သို့ ပေးချေပြီး'),
+  'youSentToEscrow': ('You sent to escrow', 'သင် Escrow (ကြားခံငွေထိန်းသိမ်းမှု) သို့ ပို့ပြီး'),
+  'escrowConfirmed': ('Escrow confirmed', 'Escrow (ကြားခံငွေထိန်းသိမ်းမှု) အတည်ပြုပြီး'),
   'agentSent': ('Agent sent the funds', 'Agent ငွေပို့ပြီး'),
   'agentSentMmk': ('Agent sent MMK', 'Agent MMK ပို့ပြီး'),
   'done': ('Completed', 'ပြီးစီးပြီး'),
@@ -236,7 +236,7 @@ const Map<String, (String, String)> _strings = {
   'stepReceived': ('Received', 'ရပြီ'),
   'stepReceivedBody': (
     'Only tap after you have received and checked everything. This completes the order and releases the escrow.',
-    'အားလုံး ရပြီး စစ်ပြီးမှသာ နှိပ်ပါ။ အော်ဒါ ပြီးဆုံးပြီး escrow ငွေ ထုတ်ပေးပါမည်။'),
+    'အားလုံး ရပြီး စစ်ပြီးမှသာ နှိပ်ပါ။ အော်ဒါ ပြီးဆုံးပြီး escrow (ကြားခံငွေထိန်းသိမ်းမှု) ငွေ ထုတ်ပေးပါမည်။'),
   'stepReceivedDone': (
     'Buyer confirmed receipt. Order completed.',
     'ဝယ်သူ ရကြောင်း အတည်ပြုပြီးပါပြီ။ အော်ဒါ ပြီးဆုံးပါပြီ။'),
@@ -279,15 +279,15 @@ const Map<String, (String, String)> _strings = {
   // outcomes — completed releases/marks sold, cancelled and
   // refunded return an account listing to active.
   'resolveDispute': ('Resolve dispute (Admin)', 'အငြင်းပွားမှု ဆုံးဖြတ်ရန် (Admin)'),
-  'resolveCompleted': ('Complete — release escrow', 'ပြီးစီးရန် — escrow ထုတ်ပေးရန်'),
+  'resolveCompleted': ('Complete — release escrow', 'ပြီးစီးရန် — escrow (ကြားခံငွေထိန်းသိမ်းမှု) ထုတ်ပေးရန်'),
   'resolveCompletedAccount': (
       'Complete — mark account sold', 'ပြီးစီးရန် — အကောင့် ရောင်းပြီးဟု မှတ်ရန်'),
   'resolveCompletedBody': (
     'Complete this order and release the escrow to the agent/seller?',
-    'ဒီအော်ဒါကို ပြီးစီးပြီး escrow ငွေကို Agent/ရောင်းသူထံ ထုတ်ပေးမလား?'),
+    'ဒီအော်ဒါကို ပြီးစီးပြီး escrow (ကြားခံငွေထိန်းသိမ်းမှု) ငွေကို Agent/ရောင်းသူထံ ထုတ်ပေးမလား?'),
   'resolveCompletedAccountBody': (
     'Complete this order? The account is marked sold and the escrow is released to the seller.',
-    'ဒီအော်ဒါကို ပြီးစီးမလား? အကောင့်ကို ရောင်းပြီးဟု မှတ်ပြီး escrow ငွေကို ရောင်းသူထံ ထုတ်ပေးပါမယ်။'),
+    'ဒီအော်ဒါကို ပြီးစီးမလား? အကောင့်ကို ရောင်းပြီးဟု မှတ်ပြီး escrow (ကြားခံငွေထိန်းသိမ်းမှု) ငွေကို ရောင်းသူထံ ထုတ်ပေးပါမယ်။'),
   'resolveCancelled': ('Cancel order', 'အော်ဒါ ပယ်ဖျက်ရန်'),
   'resolveCancelledAccount': (
       'Cancel — listing returns', 'ပယ်ဖျက်ရန် — Listing ပြန်တက်မယ်'),
@@ -500,10 +500,10 @@ const Map<String, (String, String)> _strings = {
   'about': ('About', 'အကြောင်း'),
   'aboutBody': (
       'TrustPay is a P2P escrow platform. Your money stays with Admin Gary, the escrow holder, until the trade is confirmed — so you cannot be scammed.',
-      'TrustPay က P2P escrow platform ဖြစ်ပါတယ်။ အရောင်းအဝယ် အတည်ပြုပြီးမှသာ ငွေကို လွှဲပေးတာမို့ လိမ်မခံရပါဘူး — အဲဒီအချိန်အထိ ငွေက escrow ကိုင်သူ Admin Gary ထံမှာ ရှိနေပါတယ်။'),
+      'TrustPay က P2P escrow (ကြားခံငွေထိန်းသိမ်းမှု) platform ဖြစ်ပါတယ်။ အရောင်းအဝယ် အတည်ပြုပြီးမှသာ ငွေကို လွှဲပေးတာမို့ လိမ်မခံရပါဘူး — အဲဒီအချိန်အထိ ငွေက escrow (ကြားခံငွေထိန်းသိမ်းမှု) ကိုင်သူ Admin Gary ထံမှာ ရှိနေပါတယ်။'),
   'appVersion': ('Version 0.1.0', 'ဗားရှင်း 0.1.0'),
   // Help
-  'howEscrowWorks': ('How escrow works', 'Escrow က ဘယ်လို အလုပ်လုပ်လဲ'),
+  'howEscrowWorks': ('How escrow works', 'Escrow (ကြားခံငွေထိန်းသိမ်းမှု) က ဘယ်လို အလုပ်လုပ်လဲ'),
   'howEscrowWorksBody': (
       '1. Pick a listing and place an order.\n2. Send the payment to Admin Gary with KPay — Admin Gary will send the KPay number in the chat.\n3. Admin Gary confirms the payment and tells the agent to send the money.\n4. You receive the money. If anything goes wrong, Admin Gary holds the money until it is sorted out.',
       '၁။ Listing ရွေးပြီး အော်ဒါ တင်ပါ။\n၂။ Admin Gary ထံ KPay နဲ့ ပေးချေပါ — KPay နံပါတ်ကို Admin Gary က chat ထဲမှာ ပို့ပေးပါမယ်။\n၃။ Admin Gary က ငွေရတာ အတည်ပြုပြီး agent ကို ငွေပို့ခိုင်းပါမယ်။\n၄။ သင် ငွေ လက်ခံရရှိပါမယ်။ တစ်ခုခု မှားယွင်းရင် Admin Gary က ငွေ ကိုင်ထားပြီး ဖြေရှင်းပေးပါမယ်။'),
@@ -545,7 +545,7 @@ const Map<String, (String, String)> _strings = {
   'walletNoBalanceBody': (
       'TrustPay does not hold a balance for you in the app. Every payment is made manually with KPay to Admin Gary, who holds the money in escrow until the trade is confirmed.',
       'TrustPay က App ထဲမှာ သင့်အတွက် လက်ကျန်ငွေ မကိုင်ထားပါ။ ပေးချေမှုတိုင်းကို Admin Gary ထံ KPay နဲ့ လူကိုယ်တိုင် ပေးချေရပြီး၊ အရောင်းအဝယ် အတည်ပြုပြီးမှ ငွေ လွှဲပေးပါတယ်။'),
-  'walletFeeTitle': ('Escrow fee: 1%', 'Escrow အခ: 1%'),
+  'walletFeeTitle': ('Escrow fee: 1%', 'Escrow (ကြားခံငွေထိန်းသိမ်းမှု) အခ: 1%'),
   'walletFeeBody': (
       'Every trade costs a 1% fee on the exchange value. The fee and the total are shown before you confirm any order.',
       'အရောင်းအဝယ်တိုင်းမှာ လဲလှယ်တန်ဖိုးရဲ့ 1% အခ ကောက်ပါတယ်။ အော်ဒါ အတည်ပြုခင် အခနဲ့ စုစုပေါင်းကို ပြပေးပါတယ်။'),
@@ -687,7 +687,7 @@ const Map<String, (String, String)> _strings = {
   'pvWhatTitle': ('What TrustPay is', 'TrustPay ဆိုတာ ဘာလဲ'),
   'pvWhatBody': (
       'TrustPay is a peer-to-peer escrow service run by Admin Gary. Buyers and agents/sellers trade money transfers and game or monetized accounts, and Admin Gary holds the payment in escrow until the trade is confirmed. This policy explains what data the app collects and why.',
-      'TrustPay က Admin Gary ကိုယ်တိုင် ကိုင်တွယ်တဲ့ P2P escrow ဝန်ဆောင်မှု ဖြစ်ပါတယ်။ ဝယ်သူတွေနဲ့ Agent/ရောင်းသူတွေက ငွေလွှဲနဲ့ game/monetized အကောင့်တွေကို ရောင်းဝယ်ကြပြီး၊ အရောင်းအဝယ် အတည်ပြုပြီးတဲ့အထိ ငွေကို Admin Gary က escrow အနေနဲ့ ကိုင်ထားပေးပါတယ်။ ဒီမူဝါဒက App က ဘယ်အချက်အလက်တွေကို ဘာကြောင့် စုဆောင်းလဲဆိုတာ ရှင်းပြထားပါတယ်။'),
+      'TrustPay က Admin Gary ကိုယ်တိုင် ကိုင်တွယ်တဲ့ P2P escrow (ကြားခံငွေထိန်းသိမ်းမှု) ဝန်ဆောင်မှု ဖြစ်ပါတယ်။ ဝယ်သူတွေနဲ့ Agent/ရောင်းသူတွေက ငွေလွှဲနဲ့ game/monetized အကောင့်တွေကို ရောင်းဝယ်ကြပြီး၊ အရောင်းအဝယ် အတည်ပြုပြီးတဲ့အထိ ငွေကို Admin Gary က escrow (ကြားခံငွေထိန်းသိမ်းမှု) အနေနဲ့ ကိုင်ထားပေးပါတယ်။ ဒီမူဝါဒက App က ဘယ်အချက်အလက်တွေကို ဘာကြောင့် စုဆောင်းလဲဆိုတာ ရှင်းပြထားပါတယ်။'),
   'pvCollectTitle': (
       'Data we collect', 'စုဆောင်းသော အချက်အလက်များ'),
   'pvCollectBody': (
@@ -718,8 +718,8 @@ const Map<String, (String, String)> _strings = {
       'Data is used only to run TrustPay: showing listings, creating orders, escrow chat, confirming payments, sending order notifications, handling disputes and reports, and preventing scams. We do not sell your personal data.\n'
       'Listings are public in the app: other users see the agent/seller name, prices and listing details. Your email is not shown as your public name. An order chat is visible only to its three participants: the buyer, the agent/seller and Admin Gary. Admin Gary can see all orders and chats to run escrow and resolve disputes. Anything you write in a chat — including payment or account details you choose to share — is visible to the other participants, so never put passwords, OTP codes or account details in chat. Account details are handed over on a private messenger (Telegram, Facebook or Viber) after Admin confirms payment; only the handed-over / checked confirmation goes in the app chat, and the buyer changes everything immediately.\n'
       'TrustPay runs on Google Firebase (sign-in, database, push notifications). If you connect Telegram, order alerts are also sent through Telegram. Those providers process data under their own policies.',
-      'အချက်အလက်ကို TrustPay လည်ပတ်ဖို့ပဲ သုံးပါတယ်: listing ပြရန်၊ အော်ဒါဖန်တီးရန်၊ escrow chat၊ ငွေပေးချေမှု အတည်ပြုရန်၊ အော်ဒါ အကြောင်းကြားချက်ပို့ရန်၊ အငြင်းပွားမှုနဲ့ တိုင်ကြားချက်များ ကိုင်တွယ်ရန်နဲ့ လိမ်လည်မှု ကာကွယ်ရန်။ သင့်ကိုယ်ရေးအချက်အလက်ကို မရောင်းပါ။\n'
-      'Listing တွေက App ထဲမှာ public ဖြစ်ပါတယ်: တခြားအသုံးပြုသူတွေက Agent/ရောင်းသူ အမည်၊ ဈေးနဲ့ listing အသေးစိတ်ကို မြင်ရပါတယ်။ သင့် email ကို public အမည်အဖြစ် မပြပါ။ အော်ဒါ chat ကို ပါဝင်သူ သုံးဦးပဲ မြင်ရပါတယ်: ဝယ်သူ၊ Agent/ရောင်းသူနဲ့ Admin Gary။ Escrow ကိုင်တွယ်ဖို့နဲ့ အငြင်းပွားမှု ဖြေရှင်းဖို့ Admin Gary က အော်ဒါနဲ့ chat အားလုံးကို မြင်နိုင်ပါတယ်။ Chat မှာ သင်ရေးသမျှ — ပေးချေမှု သို့မဟုတ် အကောင့် အချက်အလက် ပါဝင်ပါတယ် — ကို တခြားပါဝင်သူတွေ မြင်ရတာမို့ password/OTP code နဲ့ အကောင့် အချက်အလက်တွေကို chat မှာ လုံးဝ မထည့်ပါနဲ့။ Admin ငွေရတာ အတည်ပြုပြီးမှ အကောင့် အချက်အလက်ကို private messenger (Telegram, Facebook, Viber) မှာ လွှဲပေးပြီး၊ လွှဲပြီးပြီ / စစ်ပြီးပြီ အတည်ပြုချက်ကိုပဲ App chat မှာ ရေးရပါမယ်။ ဝယ်သူက အကုန် ချက်ချင်း ပြောင်းရပါမယ်။\n'
+      'အချက်အလက်ကို TrustPay လည်ပတ်ဖို့ပဲ သုံးပါတယ်: listing ပြရန်၊ အော်ဒါဖန်တီးရန်၊ escrow (ကြားခံငွေထိန်းသိမ်းမှု) chat၊ ငွေပေးချေမှု အတည်ပြုရန်၊ အော်ဒါ အကြောင်းကြားချက်ပို့ရန်၊ အငြင်းပွားမှုနဲ့ တိုင်ကြားချက်များ ကိုင်တွယ်ရန်နဲ့ လိမ်လည်မှု ကာကွယ်ရန်။ သင့်ကိုယ်ရေးအချက်အလက်ကို မရောင်းပါ။\n'
+      'Listing တွေက App ထဲမှာ public ဖြစ်ပါတယ်: တခြားအသုံးပြုသူတွေက Agent/ရောင်းသူ အမည်၊ ဈေးနဲ့ listing အသေးစိတ်ကို မြင်ရပါတယ်။ သင့် email ကို public အမည်အဖြစ် မပြပါ။ အော်ဒါ chat ကို ပါဝင်သူ သုံးဦးပဲ မြင်ရပါတယ်: ဝယ်သူ၊ Agent/ရောင်းသူနဲ့ Admin Gary။ Escrow (ကြားခံငွေထိန်းသိမ်းမှု) ကိုင်တွယ်ဖို့နဲ့ အငြင်းပွားမှု ဖြေရှင်းဖို့ Admin Gary က အော်ဒါနဲ့ chat အားလုံးကို မြင်နိုင်ပါတယ်။ Chat မှာ သင်ရေးသမျှ — ပေးချေမှု သို့မဟုတ် အကောင့် အချက်အလက် ပါဝင်ပါတယ် — ကို တခြားပါဝင်သူတွေ မြင်ရတာမို့ password/OTP code နဲ့ အကောင့် အချက်အလက်တွေကို chat မှာ လုံးဝ မထည့်ပါနဲ့။ Admin ငွေရတာ အတည်ပြုပြီးမှ အကောင့် အချက်အလက်ကို private messenger (Telegram, Facebook, Viber) မှာ လွှဲပေးပြီး၊ လွှဲပြီးပြီ / စစ်ပြီးပြီ အတည်ပြုချက်ကိုပဲ App chat မှာ ရေးရပါမယ်။ ဝယ်သူက အကုန် ချက်ချင်း ပြောင်းရပါမယ်။\n'
       'TrustPay က Google Firebase (ဝင်ရောက်ခြင်း၊ database၊ push notification) ပေါ်မှာ လည်ပတ်ပါတယ်။ Telegram ချိတ်ရင် အော်ဒါ အကြောင်းကြားချက်ကို Telegram ကနေလည်း ပို့ပါတယ်။ အဲဒီ provider တွေက သူတို့မူဝါဒနဲ့ အချက်အလက်ကို ကိုင်တွယ်ပါတယ်။'),
   'pvRetentionTitle': (
       'How long data is kept', 'အချက်အလက် သိမ်းထားချိန်'),

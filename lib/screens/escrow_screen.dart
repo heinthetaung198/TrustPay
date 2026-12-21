@@ -1209,14 +1209,18 @@ class _EscrowScreenState extends State<EscrowScreen>
         borderRadius: BorderRadius.circular(12),
         side: const BorderSide(color: TpColors.border),
       ),
-      child: Padding(
+      child: LayoutBuilder(
+        builder: (context, constraints) => Padding(
         padding: const EdgeInsets.all(12),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             // Header + participant chips hide while the keyboard
-            // is open: every pixel goes to the messages.
-            if (!compact) ...[
+            // is open, or when the escrow card leaves the chat
+            // too little height (long Myanmar escrow labels +
+            // Confirm/Close buttons): every pixel goes to the
+            // messages and input instead of overflowing.
+            if (!compact && constraints.maxHeight > 190) ...[
             Row(
               children: [
                 Text(l10n('chatEscrow'),
@@ -1343,6 +1347,7 @@ class _EscrowScreenState extends State<EscrowScreen>
               ],
             ),
           ],
+        ),
         ),
       ),
     );
@@ -1512,7 +1517,7 @@ class _EscrowScreenState extends State<EscrowScreen>
                 Flexible(
                   child: Text(
                       order.isAccount ? order.title : l10n('escrowOrder'),
-                      overflow: TextOverflow.ellipsis,
+                      softWrap: true,
                       style: Theme.of(context).textTheme.titleSmall),
                 ),
                 const SizedBox(width: 6),
@@ -1895,7 +1900,7 @@ class _EscrowScreenState extends State<EscrowScreen>
   Widget _moneyRow(String label, String left, String right,
       {bool bold = false}) {
     return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 3),
+      padding: const EdgeInsets.symmetric(vertical: 1.5),
       child: Row(
         children: [
           Text(label,
@@ -1903,11 +1908,11 @@ class _EscrowScreenState extends State<EscrowScreen>
                   fontSize: 13,
                   color: bold ? TpColors.text : TpColors.muted,
                   height: kMyLineHeight)),
-          const Spacer(),
-          Flexible(
+          const SizedBox(width: 8),
+          Expanded(
             child: Text(
               left,
-              overflow: TextOverflow.ellipsis,
+              softWrap: true,
               textAlign: TextAlign.end,
               style: TextStyle(
                   fontSize: 12,
