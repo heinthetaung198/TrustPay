@@ -133,6 +133,15 @@ check(forbidden[3][0], !src.includes(forbidden[3][1]));
 check(forbidden[4][0], !forbidden[4][1]);
 check(forbidden[5][0], !src.includes(forbidden[5][1]));
 
+// Display-name edit (2026-12-22): post-batch own-name helper
+// and the two narrow name-sync clauses must stay.
+check('display-name sync isOwnNameAfter uses getAfter',
+  /function isOwnNameAfter\(name\) \{[\s\S]{0,600}getAfter\(/.test(src));
+check('listings name-sync clause name-only',
+  src.includes("hasOnly(['agentName', 'updatedAt'])"));
+check('accountListings name-sync clause name-only',
+  src.includes("hasOnly(['sellerName', 'updatedAt'])"));
+
 const serverTimeCount = (src.match(/== request\.time/g) || []).length;
 check(`server-time checks present (${serverTimeCount})`, serverTimeCount >= 15);
 const hasOnlyCount = (src.match(/hasOnly\(/g) || []).length;

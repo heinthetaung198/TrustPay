@@ -268,6 +268,25 @@ service cloud.firestore {
       return name == fallback || isOwnName(name);
     }
 
+    // Display-name edit (Gary 2026-12-22): saving a new name
+    // batch-writes users/{uid}.displayName AND the name
+    // snapshot on the user's own listings in ONE atomic batch.
+    // isOwnName reads the PRE-batch users doc, so it would
+    // reject the new listing name; this variant checks the
+    // POST-batch doc (getAfter). Used ONLY by the narrow
+    // name-sync clauses on listings/accountListings below
+    // (name + updatedAt may move, nothing else), so it cannot
+    // be used to sign a new listing/chat with an unstored
+    // name: outside a batch that also writes the users doc,
+    // getAfter is just the current doc.
+    function isOwnNameAfter(name) {
+      return name is string
+        && existsAfter(/databases/$(database)/documents/users/$(request.auth.uid))
+        && name == getAfter(/databases/$(database)/documents/users/$(request.auth.uid))
+             .data.get('displayName', '')
+        && isValidDisplayName(name);
+    }
+
     // |a - b| <= tol, without math.abs (not a rules function).
     function approxEq(a, b, tol) {
       return a - b <= tol && b - a <= tol;
@@ -354,9 +373,11 @@ service cloud.firestore {
         && validUserFields(request.resource.data)
         && request.resource.data.createdAt == request.time
         && request.resource.data.updatedAt == request.time;
-      // Own profile edit: role/email/createdAt pinned; updatedAt,
-      // when written, must be server time (the role-only flips
-      // below do not write updatedAt).
+      // Own profile edit (incl. display-name edit, Gary
+      // 2026-12-22): role/verified/email/createdAt pinned,
+      // displayName screened + capped by validUserFields;
+      // updatedAt, when written, must be server time (the
+      // role-only flips below do not write updatedAt).
       allow update: if isSignedIn() && request.auth.uid == uid
         && request.resource.data.role == resource.data.role
         && request.resource.data.get('verified', false)
@@ -548,6 +569,20 @@ service cloud.firestore {
         && request.resource.data.updatedAt == request.time
         && request.resource.data.diff(resource.data).affectedKeys()
              .hasOnly(['agentVerified', 'updatedAt']);
+      // Display-name sync (Gary 2026-12-22): the owner renames
+      // their own listing snapshot in the same atomic batch as
+      // users/{uid}.displayName — agentName + updatedAt only,
+      // and the new name must be the post-batch own name
+      // (screened). Ownership alone gates it (a demoted agent
+      // can still clean up their name; prices/active cannot
+      // move here). Legacy listings whose other fields would
+      // fail validListingFields still rename cleanly.
+      allow update: if isSignedIn()
+        && resource.data.agentId == request.auth.uid
+        && request.resource.data.updatedAt == request.time
+        && request.resource.data.diff(resource.data).affectedKeys()
+             .hasOnly(['agentName', 'updatedAt'])
+        && isOwnNameAfter(request.resource.data.agentName);
       allow delete: if (isAgent() || isAdmin())
         && resource.data.agentId == request.auth.uid;
     }
@@ -950,6 +985,19 @@ service cloud.firestore {
         && request.resource.data.updatedAt == request.time
         && request.resource.data.diff(resource.data).affectedKeys()
              .hasOnly(['sellerVerified', 'updatedAt']);
+      // Display-name sync (Gary 2026-12-22): mirror of the
+      // listings clause — seller renames own sellerName
+      // snapshot in the same atomic batch as
+      // users/{uid}.displayName. sellerName + updatedAt only,
+      // post-batch own name, screened. Allowed even while
+      // reserved: it moves no price/status/stamp, and the open
+      // order keeps its historical snapshot.
+      allow update: if isSignedIn()
+        && resource.data.sellerId == request.auth.uid
+        && request.resource.data.updatedAt == request.time
+        && request.resource.data.diff(resource.data).affectedKeys()
+             .hasOnly(['sellerName', 'updatedAt'])
+        && isOwnNameAfter(request.resource.data.sellerName);
       // Delete: seller only while active (never while reserved
       // or after a sale); admin any non-reserved listing.
       allow delete: if (isAdmin() && resource.data.status != 'reserved')

@@ -20,7 +20,7 @@ import {
 } from '@firebase/rules-unit-testing';
 import {
   doc, getDoc, setDoc, updateDoc, deleteDoc, serverTimestamp,
-  Timestamp, runTransaction,
+  Timestamp, runTransaction, writeBatch,
 } from 'firebase/firestore';
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -748,5 +748,100 @@ describe('green mark: admin-granted verified', () => {
     await assertSucceeds(updateDoc(
       doc(db(ADMIN), 'accountListings', 'accMark'),
       { sellerVerified: true, updatedAt: serverTimestamp() }));
+  });
+});
+
+describe('display-name edit + listing name sync (2026-12-22)', () => {
+  it('own displayName update ok; reserved/role/verified/email pinned', async () => {
+    await assertSucceeds(updateDoc(doc(db(AGENT), 'users', AGENT.uid),
+      { displayName: 'Shwe Money', updatedAt: serverTimestamp() }));
+    await assertFails(updateDoc(doc(db(AGENT), 'users', AGENT.uid),
+      { displayName: 'Admin Gary', updatedAt: serverTimestamp() }));
+    await assertFails(updateDoc(doc(db(AGENT), 'users', AGENT.uid),
+      { displayName: 'someone@example.com', updatedAt: serverTimestamp() }));
+    await assertFails(updateDoc(doc(db(BUYER), 'users', BUYER.uid),
+      { displayName: 'New Name', role: 'agent', updatedAt: serverTimestamp() }));
+    await assertFails(updateDoc(doc(db(BUYER), 'users', BUYER.uid),
+      { displayName: 'New Name', verified: true, updatedAt: serverTimestamp() }));
+    await assertFails(updateDoc(doc(db(BUYER), 'users', BUYER.uid),
+      { displayName: 'New Name', email: 'other@example.com', updatedAt: serverTimestamp() }));
+    await assertFails(updateDoc(doc(db(STRANGER), 'users', AGENT.uid),
+      { displayName: 'Hijacked', updatedAt: serverTimestamp() }));
+  });
+  it('atomic batch renames users doc + own money listings', async () => {
+    const d = db(AGENT);
+    const batch = writeBatch(d);
+    batch.update(doc(d, 'users', AGENT.uid),
+      { displayName: 'Shwe Money Exchange', updatedAt: serverTimestamp() });
+    batch.update(doc(d, 'listings', 'usd1'),
+      { agentName: 'Shwe Money Exchange', updatedAt: serverTimestamp() });
+    batch.update(doc(d, 'listings', 'usdPaused'),
+      { agentName: 'Shwe Money Exchange', updatedAt: serverTimestamp() });
+    await assertSucceeds(batch.commit());
+  });
+  it('atomic batch renames users doc + own account listing (incl. reserved)', async () => {
+    await env.withSecurityRulesDisabled(async (ctx) => {
+      await updateDoc(doc(ctx.firestore(), 'accountListings', 'acc1'),
+        { status: 'reserved', reservedBy: BUYER.uid,
+          reservedAt: now(), reservedOrderId: 'accOrder' });
+    });
+    const d = db(SELLER);
+    const batch = writeBatch(d);
+    batch.update(doc(d, 'users', SELLER.uid),
+      { displayName: 'Su Game Shop', updatedAt: serverTimestamp() });
+    batch.update(doc(d, 'accountListings', 'acc1'),
+      { sellerName: 'Su Game Shop', updatedAt: serverTimestamp() });
+    await assertSucceeds(batch.commit());
+  });
+  it('listing name must equal post-batch own name; name-only keys', async () => {
+    // Mismatched listing name in the batch.
+    const d = db(AGENT);
+    const bad = writeBatch(d);
+    bad.update(doc(d, 'users', AGENT.uid),
+      { displayName: 'Shwe Money', updatedAt: serverTimestamp() });
+    bad.update(doc(d, 'listings', 'usd1'),
+      { agentName: 'Someone Else', updatedAt: serverTimestamp() });
+    await assertFails(bad.commit());
+    // Reserved post-batch name (users write itself is screened).
+    const bad2 = writeBatch(db(AGENT));
+    bad2.update(doc(db(AGENT), 'users', AGENT.uid),
+      { displayName: 'TrustPay Official', updatedAt: serverTimestamp() });
+    bad2.update(doc(db(AGENT), 'listings', 'usd1'),
+      { agentName: 'TrustPay Official', updatedAt: serverTimestamp() });
+    await assertFails(bad2.commit());
+    // Name sync may not smuggle a price change.
+    const bad3 = writeBatch(db(AGENT));
+    bad3.update(doc(db(AGENT), 'users', AGENT.uid),
+      { displayName: 'Shwe Money', updatedAt: serverTimestamp() });
+    bad3.update(doc(db(AGENT), 'listings', 'usd1'),
+      { agentName: 'Shwe Money', sellPrice: 1, updatedAt: serverTimestamp() });
+    await assertFails(bad3.commit());
+    // Stranger cannot rename the agent's listing, even to the
+    // stranger's own post-batch name.
+    const bad4 = writeBatch(db(STRANGER));
+    bad4.update(doc(db(STRANGER), 'users', STRANGER.uid),
+      { displayName: 'Stranger Shop', updatedAt: serverTimestamp() });
+    bad4.update(doc(db(STRANGER), 'listings', 'usd1'),
+      { agentName: 'Stranger Shop', updatedAt: serverTimestamp() });
+    await assertFails(bad4.commit());
+    // No users write in batch: renaming to an unstored name fails.
+    await assertFails(updateDoc(doc(db(AGENT), 'listings', 'usd1'),
+      { agentName: 'Unstored Name', updatedAt: serverTimestamp() }));
+  });
+  it('pending application renames in the same batch', async () => {
+    await env.withSecurityRulesDisabled(async (ctx) => {
+      await setDoc(doc(ctx.firestore(), 'agentApplications', BUYER.uid), {
+        applicantId: BUYER.uid, name: BUYER.name, contact: '09-123',
+        currencies: ['USD'], status: 'pending',
+        createdAt: now(), updatedAt: now(),
+      });
+    });
+    const d = db(BUYER);
+    const batch = writeBatch(d);
+    batch.update(doc(d, 'users', BUYER.uid),
+      { displayName: 'Bee Exchange', updatedAt: serverTimestamp() });
+    batch.update(doc(d, 'agentApplications', BUYER.uid),
+      { name: 'Bee Exchange', updatedAt: serverTimestamp() });
+    await assertSucceeds(batch.commit());
   });
 });
