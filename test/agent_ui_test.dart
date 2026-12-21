@@ -73,6 +73,8 @@ class FakeAuthService extends ChangeNotifier implements AuthService {
   String get currentRole => role;
   @override
   bool get currentVerified => false;
+  @override
+  String? get currentDisplayName => null;
 }
 
 class FakeApplicationsService implements ApplicationsService {

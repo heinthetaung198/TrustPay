@@ -56,6 +56,8 @@ class _FakeAuth extends ChangeNotifier implements AuthService {
   String get currentRole => role;
   @override
   bool get currentVerified => false;
+  @override
+  String? get currentDisplayName => null;
 }
 
 class _FakeOrders implements OrdersService {

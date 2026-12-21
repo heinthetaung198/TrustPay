@@ -922,7 +922,7 @@ class _SellAccountScreenState extends State<SellAccountScreen> {
       // Own name: displayName ?? 'Seller' (never email) — exactly
       // what the rules accept; never the localized label.
       sellerName: ownDisplayName(
-          displayName: auth.currentUser?.displayName,
+          displayName: auth.currentDisplayName,
           fallback: 'Seller'),
       // Green mark = admin-granted users.verified (admin
       // counts verified); rules re-check against the real flag.

@@ -315,7 +315,7 @@ class _AgentDashboardScreenState extends State<AgentDashboardScreen> {
         // legacy typed shop name is NOT carried forward — the
         // rules bind agentName to the agent's own name.
         agentName: ownDisplayName(
-            displayName: auth.currentUser?.displayName,
+            displayName: auth.currentDisplayName,
             fallback: 'Agent'),
       ),
     );

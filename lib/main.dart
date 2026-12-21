@@ -30,6 +30,7 @@ import 'services/chat_service.dart';
 import 'services/fcm_service.dart';
 import 'services/listings_store.dart';
 import 'services/orders_service.dart';
+import 'services/display_name_service.dart';
 import 'services/support_service.dart';
 import 'services/verified_service.dart';
 import 'services/unread_badges.dart';
@@ -99,6 +100,7 @@ class TrustPayApp extends StatefulWidget {
   final AdminQueuesService? adminQueuesService;
   final SupportService? supportService;
   final VerifiedService? verifiedService;
+  final DisplayNameService? displayNameService;
 
   /// Test seam: foreground-notification chime player. Null in
   /// production (real WebAudio chime + vibration); tests
@@ -124,6 +126,7 @@ class TrustPayApp extends StatefulWidget {
     this.adminQueuesService,
     this.supportService,
     this.verifiedService,
+    this.displayNameService,
     this.notificationSoundPlayer,
     this.appBadgeSetter,
     this.unreadStorage,
@@ -166,6 +169,8 @@ class _TrustPayAppState extends State<TrustPayApp> {
       widget.supportService ?? FirestoreSupportService();
   late final VerifiedService _verifiedService =
       widget.verifiedService ?? FirestoreVerifiedService();
+  late final DisplayNameService _displayNameService =
+      widget.displayNameService ?? FirestoreDisplayNameService();
 
   int _index = 0;
   String _marketSection = 'money';
@@ -504,6 +509,7 @@ class _TrustPayAppState extends State<TrustPayApp> {
             value: _adminQueuesService),
         Provider<SupportService>.value(value: _supportService),
         Provider<VerifiedService>.value(value: _verifiedService),
+        Provider<DisplayNameService>.value(value: _displayNameService),
         ChangeNotifierProvider(create: (_) => RatesStore()),
       ],
       child: MaterialApp(

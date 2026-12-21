@@ -148,7 +148,7 @@ class DashboardScreen extends StatelessWidget {
   Widget _pendingState(BuildContext context, AuthService auth) {
     final l10n = LanguageScope.l10nOf(context, this.l10n);
     // Never the email as a display name (re-audit H4).
-    final name = safeDisplayName(auth.currentUser?.displayName,
+    final name = safeDisplayName(auth.currentDisplayName,
         fallback: l10n('trustPayUser'));
     return Center(
       child: Padding(

@@ -10,6 +10,7 @@ import '../language_scope.dart';
 import '../name_screening.dart';
 import '../open_url.dart';
 import '../services/auth_service.dart';
+import '../services/display_name_service.dart';
 import '../services/orders_service.dart';
 import '../services/stream_limits.dart';
 import '../services/telegram_service.dart';
@@ -24,6 +25,140 @@ import 'legal_screen.dart';
 import 'orders_screen.dart';
 import 'settings_screen.dart';
 import 'wallet_screen.dart';
+
+/// Edit-name dialog body. Owns its [TextEditingController]
+/// (disposed with the State, after the exit animation — a
+/// controller disposed when the showDialog future completes
+/// is still rebuilt by the closing route). Prefilled with the
+/// current name (edited name, else the Google name being
+/// replaced). Validation errors and save failures stay IN the
+/// dialog; language is read live from [LanguageScope] so a
+/// toggle rebuilds it in place with the typed text intact.
+class _EditNameDialog extends StatefulWidget {
+  final String uid;
+  final String initialName;
+  final L10n fallbackL10n;
+
+  const _EditNameDialog({
+    required this.uid,
+    required this.initialName,
+    required this.fallbackL10n,
+  });
+
+  @override
+  State<_EditNameDialog> createState() => _EditNameDialogState();
+}
+
+class _EditNameDialogState extends State<_EditNameDialog> {
+  late final TextEditingController _controller =
+      TextEditingController(text: widget.initialName);
+  String? _errorKey;
+  bool _busy = false;
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  Future<void> _save() async {
+    final error = validateEditedDisplayName(_controller.text);
+    if (error != null) {
+      setState(() => _errorKey = switch (error) {
+            DisplayNameError.tooShort => 'nameTooShort',
+            DisplayNameError.tooLong => 'nameTooLong',
+            DisplayNameError.reserved => 'nameNotAllowed',
+          });
+      return;
+    }
+    setState(() {
+      _busy = true;
+      _errorKey = null;
+    });
+    try {
+      DisplayNameService? svc;
+      try {
+        svc = context.read<DisplayNameService?>();
+      } catch (_) {
+        svc = null;
+      }
+      await (svc ?? FirestoreDisplayNameService())
+          .updateDisplayName(uid: widget.uid, name: _controller.text);
+      if (mounted) Navigator.of(context).pop(true);
+    } catch (_) {
+      if (mounted) {
+        setState(() {
+          _busy = false;
+          _errorKey = 'nameUpdateFailed';
+        });
+      }
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = LanguageScope.l10nOf(context, widget.fallbackL10n);
+    return AlertDialog(
+      key: const ValueKey('editNameDialog'),
+      title: Text(l10n('editName'),
+          style: const TextStyle(
+              fontSize: 16,
+              fontWeight: FontWeight.w700,
+              height: kMyLineHeight)),
+      content: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          TextField(
+            key: const ValueKey('editNameField'),
+            controller: _controller,
+            autofocus: true,
+            enabled: !_busy,
+            textInputAction: TextInputAction.done,
+            onSubmitted: (_) => _busy ? null : _save(),
+            onChanged: (_) {
+              if (_errorKey != null) setState(() => _errorKey = null);
+            },
+            decoration: InputDecoration(
+              labelText: l10n('displayName'),
+              errorText: _errorKey == null ? null : l10n(_errorKey!),
+              errorMaxLines: 3,
+            ),
+            style: const TextStyle(fontSize: 14.5, height: kMyLineHeight),
+          ),
+          const SizedBox(height: 8),
+          Text(l10n('displayNameNote'),
+              style: const TextStyle(
+                  fontSize: 12,
+                  color: TpColors.muted,
+                  height: kMyLineHeight)),
+        ],
+      ),
+      actions: [
+        TextButton(
+          key: const ValueKey('editNameCancelButton'),
+          onPressed:
+              _busy ? null : () => Navigator.of(context).pop(false),
+          child: Text(l10n('cancel'),
+              style: const TextStyle(height: kMyLineHeight)),
+        ),
+        FilledButton(
+          key: const ValueKey('editNameSaveButton'),
+          onPressed: _busy ? null : _save,
+          child: _busy
+              ? const SizedBox(
+                  width: 16,
+                  height: 16,
+                  child: CircularProgressIndicator(strokeWidth: 2))
+              : Text(l10n('save'),
+                  style: const TextStyle(
+                      fontWeight: FontWeight.w700,
+                      height: kMyLineHeight)),
+        ),
+      ],
+    );
+  }
+}
 
 /// Profile tab with two in-Profile sub-tabs: Profile (clean
 /// account header + menu only) and Finance (role-based finance
@@ -188,7 +323,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
     final signedIn = auth != null && auth.isSignedIn;
     // Never the email as a public name (re-audit H4): a missing
     // or impersonating Google name shows the generic label.
-    final name = safeDisplayName(user?.displayName,
+    final name = safeDisplayName(auth?.currentDisplayName,
         fallback: l10n('trustPayUser'));
     final photoUrl = user?.photoURL;
     return Container(
@@ -231,6 +366,22 @@ class _ProfileScreenState extends State<ProfileScreen> {
                           const SizedBox(width: 6),
                           GreenMark(l10n),
                         ],
+                        // Edit display name (Gary 2026-12-22):
+                        // agents were stuck with the
+                        // email-derived Google name.
+                        if (signedIn)
+                          IconButton(
+                            key: const ValueKey('editNameButton'),
+                            tooltip: l10n('editName'),
+                            visualDensity: VisualDensity.compact,
+                            padding: EdgeInsets.zero,
+                            constraints: const BoxConstraints(
+                                minWidth: 36, minHeight: 36),
+                            icon: const Icon(Icons.edit_outlined,
+                                size: 18, color: TpColors.blue),
+                            onPressed: () =>
+                                _showEditNameDialog(context, auth),
+                          ),
                       ],
                     ),
                     const SizedBox(height: 2),
@@ -337,6 +488,30 @@ class _ProfileScreenState extends State<ProfileScreen> {
         ],
       ),
     );
+  }
+
+  /// Edit display name dialog (Gary 2026-12-22). Success
+  /// closes it and confirms with a snackbar; validation and
+  /// save failures stay inside the dialog (see
+  /// [_EditNameDialog]) — never silent.
+  Future<void> _showEditNameDialog(
+      BuildContext context, AuthService auth) async {
+    final uid = auth.uid;
+    if (uid == null) return;
+    final saved = await showDialog<bool>(
+      context: context,
+      builder: (_) => _EditNameDialog(
+        uid: uid,
+        initialName: auth.currentDisplayName?.trim() ?? '',
+        fallbackL10n: widget.l10n,
+      ),
+    );
+    if (saved == true && context.mounted) {
+      final l10n = LanguageScope.l10nOf(context, widget.l10n);
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(l10n('nameUpdated'))),
+      );
+    }
   }
 
   /// Application status, derived from the role. A rejected

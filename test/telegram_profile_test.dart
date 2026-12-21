@@ -54,6 +54,8 @@ class _FakeAuthService extends ChangeNotifier implements AuthService {
   String get currentRole => 'user';
   @override
   bool get currentVerified => false;
+  @override
+  String? get currentDisplayName => null;
 }
 
 class _FakeTelegramService implements TelegramService {

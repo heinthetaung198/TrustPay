@@ -957,7 +957,7 @@ class _EscrowScreenState extends State<EscrowScreen>
         final name = role == 'admin'
             ? 'Admin Gary'
             : ownDisplayName(
-                displayName: auth?.currentUser?.displayName,
+                displayName: auth?.currentDisplayName,
                 fallback: role == 'agent' ? 'Agent' : 'Buyer');
         await chat.sendMessage(
           orderId,

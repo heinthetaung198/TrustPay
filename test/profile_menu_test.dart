@@ -83,6 +83,8 @@ class _FakeAuthService extends ChangeNotifier implements AuthService {
   String get currentRole => role;
   @override
   bool get currentVerified => false;
+  @override
+  String? get currentDisplayName => null;
 }
 
 const _l10n = L10n(false);

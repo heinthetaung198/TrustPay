@@ -51,6 +51,12 @@ class AuthService extends ChangeNotifier {
   String _currentRole = 'user';
   bool _currentVerified = false;
 
+  /// users/{uid}.displayName as last seen on the doc stream —
+  /// the user-EDITED name (Profile edit-name, Gary 2026-12-22).
+  /// Null until the doc loads, when no name is stored, or when
+  /// signed out.
+  String? _docDisplayName;
+
   final _roleController = StreamController<String>.broadcast();
   StreamSubscription<User?>? _authSub;
   StreamSubscription<DocumentSnapshot<Map<String, dynamic>>>? _docSub;
@@ -132,6 +138,21 @@ class AuthService extends ChangeNotifier {
   /// admin always counts verified. Default false.
   bool get currentVerified => isAdmin || _currentVerified;
 
+  /// The ONE display name the client shows/writes for the
+  /// signed-in user: the edited users/{uid}.displayName when
+  /// one is stored, else the Google profile name (which may be
+  /// email-derived — exactly what edit-name lets agents fix).
+  /// Every name consumer (Profile header, listing agentName,
+  /// account sellerName, chat senderName, dashboard, support)
+  /// reads THIS, never currentUser.displayName directly, so a
+  /// rename applies everywhere at once. Callers still screen
+  /// it (safeDisplayName / ownDisplayName) before publishing.
+  String? get currentDisplayName {
+    final doc = _docDisplayName?.trim();
+    if (doc != null && doc.isNotEmpty) return doc;
+    return currentUser?.displayName;
+  }
+
   static bool verifiedFor({required String? email, required Object? docVerified}) =>
       email == kAdminEmail || docVerified == true;
 
@@ -158,6 +179,7 @@ class AuthService extends ChangeNotifier {
     _docSub = null;
     if (user == null) {
       _currentVerified = false;
+      _docDisplayName = null;
       _emitRole('user');
       return;
     }
@@ -181,6 +203,8 @@ class AuthService extends ChangeNotifier {
               _currentVerified = verifiedFor(
                   email: user.email,
                   docVerified: snap.data()?['verified']);
+              final docName = snap.data()?['displayName'];
+              _docDisplayName = docName is String ? docName : null;
               _emitRole(roleFor(
                   email: user.email,
                   docRole: snap.data()?['role'] as String?));
@@ -269,6 +293,7 @@ class AuthService extends ChangeNotifier {
       // Same: never fail sign-out on the Google side either.
     }
     _currentVerified = false;
+    _docDisplayName = null;
     _emitRole('user');
     notifyListeners();
   }

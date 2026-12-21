@@ -643,6 +643,23 @@ const Map<String, (String, String)> _strings = {
   'nameNotAllowed': (
     'This name is not allowed — do not use Admin/TrustPay/Official names.',
     'ဒီအမည် သုံးလို့ မရပါ — Admin/TrustPay/Official အမည်များ မသုံးပါနှင့်။'),
+  // Edit display name (Gary 2026-12-22)
+  'editName': ('Edit name', 'အမည် ပြင်ရန်'),
+  'displayName': ('Display name', 'ပြသမည့် အမည်'),
+  'displayNameNote': (
+    'This name shows on your listings and in escrow chat.',
+    'ဒီအမည်က သင့် Listing တွေနဲ့ Escrow (ကြားခံငွေထိန်းသိမ်းမှု) chat မှာ ပြပါမယ်။'),
+  'nameTooShort': (
+    'Name must be at least 2 characters.',
+    'အမည်က အနည်းဆုံး စာလုံး ၂ လုံး ရှိရပါမယ်။'),
+  'nameTooLong': (
+    'Name must be at most 40 characters.',
+    'အမည်က စာလုံး ၄၀ ထက် မပိုရပါ။'),
+  'nameUpdated': ('Name updated', 'အမည် ပြင်ပြီးပါပြီ'),
+  'nameUpdateFailed': (
+    'Could not update your name. Please try again.',
+    'အမည် ပြင်လို့ မရပါ။ ထပ်စမ်းကြည့်ပါ။'),
+  'save': ('Save', 'သိမ်းရန်'),
   'signInToSell': ('Sign in to sell an account',
       'အကောင့် ရောင်းရန် ဝင်ရောက်ပေးပါ'),
   'signInToBuy': ('Sign in to buy', 'ဝယ်ရန် ဝင်ရောက်ပေးပါ'),

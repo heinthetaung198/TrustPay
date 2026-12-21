@@ -113,7 +113,7 @@ class ListingsStore extends ChangeNotifier {
     if (user != null) {
       withAgent = withAgent.copyWith(
           agentName: ownDisplayName(
-              displayName: user.displayName,
+              displayName: _auth?.currentDisplayName,
               fallback: 'Agent'),
           agentVerified: _auth?.currentVerified ?? false);
     }
@@ -143,7 +143,7 @@ class ListingsStore extends ChangeNotifier {
     if (user != null) {
       listing = listing.copyWith(
           agentName: ownDisplayName(
-              displayName: user.displayName,
+              displayName: _auth?.currentDisplayName,
               fallback: 'Agent'),
           agentVerified: _auth?.currentVerified ?? false);
     }

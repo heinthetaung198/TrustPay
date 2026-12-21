@@ -26,6 +26,42 @@
 /// Longest display name the client will write.
 const int kMaxDisplayNameLength = 60;
 
+/// Bounds for a user-EDITED display name (Profile edit-name,
+/// Gary 2026-12-22: agents show an email-derived Google name
+/// and must be able to change it). Tighter than
+/// [kMaxDisplayNameLength] so Marketplace rows stay compact;
+/// the rules cap users.displayName at 80 + screen it, so this
+/// client bound is the stricter side.
+const int kMinEditedDisplayNameLength = 2;
+const int kMaxEditedDisplayNameLength = 40;
+
+/// Why an edited display name was rejected (null = accepted).
+enum DisplayNameError { tooShort, tooLong, reserved }
+
+/// The name as it will be stored: trimmed, internal whitespace
+/// runs (spaces, tabs, newlines) collapsed to single spaces.
+String normalizeEditedDisplayName(String raw) =>
+    raw.trim().replaceAll(RegExp(r'\s+'), ' ');
+
+/// Validates a user-edited display name: 2-40 chars after
+/// [normalizeEditedDisplayName], plus the reserved /
+/// impersonation screen above (Admin/TrustPay/Official/Gary/
+/// KPay lookalikes, email-shaped names, links, bidi controls).
+/// Applies to everyone including the admin — chat already
+/// stamps the 'Admin Gary' literal itself, so no profile name
+/// needs a reserved word.
+DisplayNameError? validateEditedDisplayName(String raw) {
+  final name = normalizeEditedDisplayName(raw);
+  if (name.length < kMinEditedDisplayNameLength) {
+    return DisplayNameError.tooShort;
+  }
+  if (name.length > kMaxEditedDisplayNameLength) {
+    return DisplayNameError.tooLong;
+  }
+  if (isReservedDisplayName(name)) return DisplayNameError.reserved;
+  return null;
+}
+
 const List<String> _reservedWords = [
   'admin',
   'administrator',
@@ -232,7 +268,9 @@ String safeDisplayName(String? name, {required String fallback}) {
 }
 
 /// The ONE name the client writes as agentName / sellerName /
-/// chat senderName: the Google displayName when it passes
+/// chat senderName: the current display name (edited
+/// users/{uid}.displayName, else the Google name — see
+/// AuthService.currentDisplayName) when it passes
 /// screening, else the generic role [fallback] ('Agent' /
 /// 'Seller' / 'Buyer'). The email is NEVER used (re-audit
 /// H4) — no email parameter exists anymore, so no call site
