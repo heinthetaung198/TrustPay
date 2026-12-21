@@ -794,6 +794,9 @@ describe('display-name edit + listing name sync (2026-12-22)', () => {
     await assertSucceeds(batch.commit());
   });
   it('listing name must equal post-batch own name; name-only keys', async () => {
+    // NOTE: reuse one db() instance per batch — each db() call
+    // creates a new Firestore instance, and mixing instances in
+    // a WriteBatch throws invalid-argument before rules run.
     // Mismatched listing name in the batch.
     const d = db(AGENT);
     const bad = writeBatch(d);
@@ -803,25 +806,26 @@ describe('display-name edit + listing name sync (2026-12-22)', () => {
       { agentName: 'Someone Else', updatedAt: serverTimestamp() });
     await assertFails(bad.commit());
     // Reserved post-batch name (users write itself is screened).
-    const bad2 = writeBatch(db(AGENT));
-    bad2.update(doc(db(AGENT), 'users', AGENT.uid),
+    const bad2 = writeBatch(d);
+    bad2.update(doc(d, 'users', AGENT.uid),
       { displayName: 'TrustPay Official', updatedAt: serverTimestamp() });
-    bad2.update(doc(db(AGENT), 'listings', 'usd1'),
+    bad2.update(doc(d, 'listings', 'usd1'),
       { agentName: 'TrustPay Official', updatedAt: serverTimestamp() });
     await assertFails(bad2.commit());
     // Name sync may not smuggle a price change.
-    const bad3 = writeBatch(db(AGENT));
-    bad3.update(doc(db(AGENT), 'users', AGENT.uid),
+    const bad3 = writeBatch(d);
+    bad3.update(doc(d, 'users', AGENT.uid),
       { displayName: 'Shwe Money', updatedAt: serverTimestamp() });
-    bad3.update(doc(db(AGENT), 'listings', 'usd1'),
+    bad3.update(doc(d, 'listings', 'usd1'),
       { agentName: 'Shwe Money', sellPrice: 1, updatedAt: serverTimestamp() });
     await assertFails(bad3.commit());
     // Stranger cannot rename the agent's listing, even to the
     // stranger's own post-batch name.
-    const bad4 = writeBatch(db(STRANGER));
-    bad4.update(doc(db(STRANGER), 'users', STRANGER.uid),
+    const ds = db(STRANGER);
+    const bad4 = writeBatch(ds);
+    bad4.update(doc(ds, 'users', STRANGER.uid),
       { displayName: 'Stranger Shop', updatedAt: serverTimestamp() });
-    bad4.update(doc(db(STRANGER), 'listings', 'usd1'),
+    bad4.update(doc(ds, 'listings', 'usd1'),
       { agentName: 'Stranger Shop', updatedAt: serverTimestamp() });
     await assertFails(bad4.commit());
     // No users write in batch: renaming to an unstored name fails.
