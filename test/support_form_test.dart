@@ -1,4 +1,4 @@
-// Support form tab + edited Terms (Gary 2026-12-21).
+// Support form in Profile Help & Support + edited Terms (Gary 2026-12-21).
 import 'dart:io';
 
 import 'package:firebase_auth/firebase_auth.dart';
@@ -7,8 +7,9 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:provider/provider.dart';
 import 'package:trustpay/l10n.dart';
+import 'package:trustpay/main.dart';
+import 'package:trustpay/screens/help_screen.dart';
 import 'package:trustpay/screens/legal_screen.dart';
-import 'package:trustpay/screens/support_screen.dart';
 import 'package:trustpay/services/auth_service.dart';
 import 'package:trustpay/services/support_service.dart';
 import 'package:trustpay/widgets.dart';
@@ -92,7 +93,7 @@ Widget _wrap(_FakeAuth auth, _FakeSupport svc, L10n l10n) => MultiProvider(
   ],
   child: MaterialApp(
     theme: TpTheme.light(),
-    home: Scaffold(body: SupportScreen(l10n: l10n)),
+    home: HelpScreen(l10n: l10n, myanmar: l10n.my, onLanguageChanged: (_) {}),
   ),
 );
 
@@ -145,8 +146,13 @@ void main() {
       find.byKey(const ValueKey('supportMessageField')),
       'အော်ဒါ ပြဿနာ ရှိပါတယ်',
     );
+    await tester.ensureVisible(find.byKey(const ValueKey('supportCat-order')));
     await tester.tap(find.byKey(const ValueKey('supportCat-order')));
     await tester.pump();
+    await tester.ensureVisible(
+      find.byKey(const ValueKey('supportSendButton')),
+    );
+    await tester.pumpAndSettle();
     await tester.tap(find.byKey(const ValueKey('supportSendButton')));
     await tester.pumpAndSettle();
     expect(svc.sent, ['order:အော်ဒါ ပြဿနာ ရှိပါတယ်']);
@@ -158,12 +164,16 @@ void main() {
       find.byKey(const ValueKey('supportMessageField')),
       'help me',
     );
+    await tester.ensureVisible(
+      find.byKey(const ValueKey('supportSendButton')),
+    );
+    await tester.pumpAndSettle();
     await tester.tap(find.byKey(const ValueKey('supportSendButton')));
     await tester.pumpAndSettle();
     expect(find.textContaining(_my('supportFailed')), findsOneWidget);
   });
 
-  testWidgets('golden: support tab Myanmar 390px', (tester) async {
+  testWidgets('golden: help & support Myanmar 390px', (tester) async {
     tester.view.physicalSize = const Size(390, 844);
     tester.view.devicePixelRatio = 1.0;
     addTearDown(tester.view.resetPhysicalSize);
@@ -171,7 +181,40 @@ void main() {
     await tester.pumpAndSettle();
     await expectLater(
       find.byType(MaterialApp),
-      matchesGoldenFile('goldens/support_my_390.png'),
+      matchesGoldenFile('goldens/help_support_my_390.png'),
+    );
+  });
+
+  testWidgets('bottom nav has 4 tabs, no Support tab; Profile has Help & Support',
+      (tester) async {
+    tester.view.physicalSize = const Size(390, 844);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.resetPhysicalSize);
+    await tester.pumpWidget(const TrustPayApp());
+    await tester.pumpAndSettle();
+    final nav = tester.widget<BottomNavigationBar>(
+      find.byType(BottomNavigationBar),
+    );
+    expect(nav.items.length, 4);
+    expect(
+      nav.items.map((i) => i.label),
+      isNot(contains(_en('support'))),
+    );
+    // App defaults to Myanmar; switch only if in English.
+    if (find.text('EN').evaluate().isNotEmpty) {
+      await tester.tap(find.text('EN'));
+      await tester.pumpAndSettle();
+    }
+    await expectLater(
+      find.byType(MaterialApp),
+      matchesGoldenFile('goldens/bottom_nav_my_390.png'),
+    );
+    await tester.tap(find.text(_my('profile')));
+    await tester.pumpAndSettle();
+    expect(find.text(_my('help')), findsWidgets);
+    await expectLater(
+      find.byType(MaterialApp),
+      matchesGoldenFile('goldens/profile_menu_my_390.png'),
     );
   });
 

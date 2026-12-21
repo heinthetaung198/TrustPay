@@ -127,8 +127,9 @@ class ForegroundNotificationBanner extends StatelessWidget {
 /// no router — tabs are an IndexedStack — so only these known
 /// fragments navigate; anything else (external URL, unknown
 /// fragment) returns null and tapping the banner just dismisses it.
-/// Agent / dashboard links go to the Profile tab (4): the Agent
-/// tab is gone (2026-12-07) and agent actions live in Profile.
+/// Support / agent / dashboard links go to the Profile tab (3):
+/// Support lives in Profile → Help & Support (Gary 2026-12-21,
+/// no Support bottom tab) and agent actions live in Profile.
 int? tabIndexForNotificationUrl(String? url) {
   if (url == null) return null;
   final u = url.trim().toLowerCase();
@@ -136,8 +137,8 @@ int? tabIndexForNotificationUrl(String? url) {
   if (u.contains('escrow') || u.contains('orders')) return 2;
   if (u.contains('marketplace')) return 1;
   if (u.contains('support')) return 3;
-  if (u.contains('profile')) return 4;
-  if (u.contains('agent') || u.contains('dashboard')) return 4;
+  if (u.contains('profile')) return 3;
+  if (u.contains('agent') || u.contains('dashboard')) return 3;
   if (u == '/' || u == '/#/home' || u.contains('home')) return 0;
   return null;
 }

@@ -8,17 +8,18 @@ import '../services/auth_service.dart';
 import '../services/support_service.dart';
 import '../widgets.dart';
 
-/// Support form tab (Gary 2026-12-21): signed-in users message
+/// Support form section inside Profile → Help & Support
+/// (Gary 2026-12-21: NOT a bottom tab). Signed-in users message
 /// the Admin Team; own messages + open/resolved status below.
 /// Failures are visible with the Firebase error code.
-class SupportScreen extends StatefulWidget {
+class SupportFormSection extends StatefulWidget {
   final L10n l10n;
-  const SupportScreen({required this.l10n, super.key});
+  const SupportFormSection({required this.l10n, super.key});
   @override
-  State<SupportScreen> createState() => _SupportScreenState();
+  State<SupportFormSection> createState() => _SupportFormSectionState();
 }
 
-class _SupportScreenState extends State<SupportScreen> {
+class _SupportFormSectionState extends State<SupportFormSection> {
   final _controller = TextEditingController();
   String _category = 'general';
   bool _busy = false;
@@ -86,8 +87,8 @@ class _SupportScreenState extends State<SupportScreen> {
     final l10n = LanguageScope.l10nOf(context, widget.l10n);
     final auth = context.watch<AuthService?>();
     final svc = context.watch<SupportService?>() ?? _fallback;
-    return ListView(
-      padding: const EdgeInsets.only(bottom: 24),
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         TpScreenHeader(
           icon: Icons.support_agent_outlined,

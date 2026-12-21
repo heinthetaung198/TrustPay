@@ -4,6 +4,7 @@ import '../l10n.dart';
 import '../language_scope.dart';
 import '../tp_app_bar.dart';
 import '../widgets.dart';
+import 'support_screen.dart';
 
 /// Help & Support: plain-language FAQ about how TrustPay works.
 ///
@@ -45,6 +46,9 @@ class HelpScreen extends StatelessWidget {
             children: [
               TpScreenHeader(
                   icon: Icons.help_outline, title: l10n('help')),
+              // Support form lives here (Profile → Help &
+              // Support), not as a bottom tab — Gary 2026-12-21.
+              SupportFormSection(l10n: l10n),
               const SizedBox(height: 6),
               InfoCard(
                 title: l10n('howEscrowWorks'),

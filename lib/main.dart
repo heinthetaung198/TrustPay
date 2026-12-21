@@ -20,7 +20,7 @@ import 'screens/marketplace_screen.dart';
 import 'screens/notifications_screen.dart';
 import 'screens/orders_screen.dart';
 import 'screens/profile_screen.dart';
-import 'screens/support_screen.dart';
+import 'screens/help_screen.dart';
 import 'services/account_listings_service.dart';
 import 'services/admin_queues_service.dart';
 import 'services/applications_service.dart';
@@ -338,9 +338,23 @@ class _TrustPayAppState extends State<TrustPayApp> {
   void _onBannerTap() {
     final msg = _bannerMessage;
     if (msg == null) return;
-    final tab = tabIndexForNotificationUrl(msg.data['url'] as String?);
+    final url = msg.data['url'] as String?;
+    final tab = tabIndexForNotificationUrl(url);
     _dismissBanner();
     if (tab != null && tab != _index) setState(() => _index = tab);
+    // Support has no bottom tab: land on Profile, then open
+    // Help & Support (where the support form lives).
+    if ((url ?? '').toLowerCase().contains('support')) {
+      _navigatorKey.currentState?.push(
+        MaterialPageRoute(
+          builder: (_) => HelpScreen(
+            l10n: l10n,
+            myanmar: _myanmar,
+            onLanguageChanged: _setLanguage,
+          ),
+        ),
+      );
+    }
   }
 
   /// Marketplace order-card confirm: land in the escrow chat
@@ -463,7 +477,6 @@ class _TrustPayAppState extends State<TrustPayApp> {
         myanmar: _myanmar,
         onLanguageChanged: _setLanguage,
       ),
-      SupportScreen(l10n: l10n),
       ProfileScreen(
         l10n: l10n,
         onOpenOrders: () => setState(() => _index = 2),
@@ -504,6 +517,16 @@ class _TrustPayAppState extends State<TrustPayApp> {
         // import cycle). The route is built with the current
         // language and services.
         onGenerateRoute: (settings) {
+          if (settings.name == '/support' ||
+              settings.name == '/help') {
+            return MaterialPageRoute(
+              builder: (_) => HelpScreen(
+                l10n: l10n,
+                myanmar: _myanmar,
+                onLanguageChanged: _setLanguage,
+              ),
+            );
+          }
           if (settings.name == '/notifications') {
             return MaterialPageRoute(
               builder: (_) => NotificationsScreen(
@@ -576,10 +599,6 @@ class _TrustPayAppState extends State<TrustPayApp> {
                   ),
                 ),
                 label: l10n('orders')),
-            BottomNavigationBarItem(
-                icon: const Icon(Icons.support_agent_outlined),
-                activeIcon: const Icon(Icons.support_agent),
-                label: l10n('support')),
             BottomNavigationBarItem(
                 icon: const Icon(Icons.person_outline),
                 activeIcon: const Icon(Icons.person),

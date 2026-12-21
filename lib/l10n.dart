@@ -443,7 +443,7 @@ const Map<String, (String, String)> _strings = {
   'boostListing': ('Boost My Listing', 'ကျွန်ုပ်၏ Listing ကို Boost လုပ်ရန်'),
   'wallet': ('Wallet', 'ပိုက်ဆံအိတ်'),
   'settings': ('Settings', 'ဆက်တင်များ'),
-  'help': ('Help & Support', 'အကူအညီ'),
+  'help': ('Help & Support', 'အကူအညီနှင့် Support'),
   'orderHistory': ('Order History', 'အော်ဒါမှတ်တမ်း'),
   'tradingStats': ('Trading summary', 'ရောင်းဝယ် စာရင်းချုပ်'),
   'totalBought': ('Total bought', 'ဝယ်ယူမှု စုစုပေါင်း'),
