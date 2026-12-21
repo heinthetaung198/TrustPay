@@ -228,8 +228,8 @@ const Map<String, (String, String)> _strings = {
   'stepAccountHandedOver': (
     'Account handed over', 'အကောင့် လွှဲပြီးပြီ'),
   'stepAccountHandedOverBody': (
-    'Only tap after you have handed over the account details in this chat.',
-    'ဒီ chat မှာ အကောင့် အချက်အလက်တွေ လွှဲပြီးမှသာ နှိပ်ပါ။'),
+    'Only tap after you have handed over the account details on a private messenger (Telegram, Facebook or Viber) — never in this app chat.',
+    'private messenger (Telegram, Facebook, Viber) မှာ အကောင့် အချက်အလက်တွေ လွှဲပြီးမှသာ နှိပ်ပါ — ဒီ App chat ထဲမှာ လုံးဝ မပို့ပါနဲ့။'),
   'stepAccountHandedOverDone': (
     'Seller has handed over the account. Buyer, secure it with the checklist, then confirm receipt.',
     'ရောင်းသူ အကောင့် လွှဲပြီးပါပြီ။ ဝယ်သူ checklist အတိုင်း လုံခြုံအောင်လုပ်ပြီး ရကြောင်း အတည်ပြုပေးပါ။'),
@@ -642,8 +642,8 @@ const Map<String, (String, String)> _strings = {
   'listingStatusSold': ('Sold', 'ရောင်းပြီး'),
   'yourListing': ('Your listing', 'သင့် Listing'),
   'accountEscrowNote': (
-      'Pay the total to Admin Gary (KPay) first. After Admin confirms, the seller sends the account details in this chat.',
-      'စုစုပေါင်းကို Admin Gary (KPay) ထံ အရင် ပေးချေပါ။ Admin အတည်ပြုပြီးမှ ရောင်းသူက အကောင့် အချက်အလက်ကို ဒီ chat မှာ ပို့ပေးပါမယ်။'),
+      'Pay the total to Admin Gary (KPay) first. After Admin confirms, the seller sends the account details on a private messenger (Telegram, Facebook or Viber) — never in this app chat. Only the handed-over / checked confirmation goes in this chat.',
+      'စုစုပေါင်းကို Admin Gary (KPay) ထံ အရင် ပေးချေပါ။ Admin အတည်ပြုပြီးမှ ရောင်းသူက အကောင့် အချက်အလက်ကို private messenger (Telegram, Facebook, Viber) မှာ ပို့ပေးပါမယ် — ဒီ App chat ထဲမှာ လုံးဝ မပို့ပါနဲ့။ လွှဲပြီးပြီ / စစ်ပြီးပြီ အတည်ပြုချက်ကိုပဲ ဒီ chat မှာ ရေးပါ။'),
   'monetization': ('Monetization', 'Monetization'),
   'gameAccountTab': ('Game Accounts', 'ဂိမ်း အကောင့်'),
   // Full handover checklist (Gary 2026-12-17): shown as a
@@ -660,7 +660,7 @@ const Map<String, (String, String)> _strings = {
       '6. YouTube/Facebook Page: check the Owner/Admin role is yours and the seller has no role left.\n'
       '7. Check no payment method, personal info or linked apps remain.\n'
       '8. Only then write "Account received, everything changed" here — Admin then pays the seller.\n'
-      'Seller: give account details only in this chat; do not take the account back or change the password before the buyer confirms; remove your payment/personal info first.\n'
+      'Seller: give account details only on a private messenger (Telegram, Facebook or Viber) — never send passwords or account details in this app chat; write only the handed-over confirmation here; do not take the account back or change the password before the buyer confirms; remove your payment/personal info first.\n'
       'Security: never give an OTP code to anyone, including Admin. Do not confirm before changing email/password/2FA — confirming releases the money.',
       'ဝယ်သူ စစ်ရန် — အကုန်ပြီးမှ confirm လုပ်ပါ:\n'
       '1. Email ကို ကိုယ့် email ပြောင်းပါ။ Recovery email နဲ့ recovery phone ကိုလည်း ကိုယ့်ဟာ ပြောင်းပါ။\n'
@@ -671,7 +671,7 @@ const Map<String, (String, String)> _strings = {
       '6. YouTube/Facebook Page ဆိုရင် Owner/Admin role က ကိုယ့်ဆီ ရောက်ပြီလား၊ seller role ကျန်သေးလား စစ်ပါ။\n'
       '7. Payment method၊ ကိုယ်ရေးအချက်အလက်နဲ့ linked app တွေ ကျန်သေးလား စစ်ပါ။\n'
       '8. အကုန်ပြီးမှ "Account ရပြီ၊ အကုန် ပြောင်းပြီးပြီ" လို့ ဒီမှာ ရေးပါ — ပြီးမှ Admin က seller ကို ငွေ လွှဲပါမယ်။\n'
-      'ရောင်းသူ: အကောင့် အချက်အလက်ကို ဒီ chat ထဲမှာပဲ ပေးပါ။ Buyer confirm မလုပ်ခင် account ပြန်မယူပါနဲ့၊ password မပြောင်းပါနဲ့။ ကိုယ့် payment/ကိုယ်ရေးအချက်အလက် ပါရင် အရင် ဖယ်ထားပါ။\n'
+      'ရောင်းသူ: အကောင့် အချက်အလက်ကို private messenger (Telegram, Facebook, Viber) မှာပဲ ပေးပါ — password နဲ့ အကောင့် အချက်အလက်ကို ဒီ App chat ထဲမှာ လုံးဝ မပို့ပါနဲ့။ လွှဲပြီးပြီ ဆိုတဲ့ အတည်ပြုချက်ကိုပဲ ဒီမှာ ရေးပါ။ Buyer confirm မလုပ်ခင် account ပြန်မယူပါနဲ့၊ password မပြောင်းပါနဲ့။ ကိုယ့် payment/ကိုယ်ရေးအချက်အလက် ပါရင် အရင် ဖယ်ထားပါ။\n'
       'လုံခြုံရေး: OTP code ကို Admin အပါအဝင် ဘယ်သူ့ကိုမှ မပေးပါနဲ့။ Email/password/2FA မပြောင်းရသေးဘဲ confirm မလုပ်ပါနဲ့ — confirm ပြီးရင် ငွေ release လုပ်ပါမယ်။'),
   // Privacy Policy + Terms of Use (legal_screen.dart).
   // Content must stay accurate to the real escrow model:
@@ -682,8 +682,8 @@ const Map<String, (String, String)> _strings = {
   'privacyPolicy': ('Privacy Policy', 'ကိုယ်ရေးအချက်အလက် မူဝါဒ'),
   'termsOfUse': ('Terms of Use', 'အသုံးပြုမှု စည်းကမ်းများ'),
   'legalUpdated': (
-      'Last updated: 20 December 2026',
-      'နောက်ဆုံး အပ်ဒိတ်: ၂၀ ဒီဇင်ဘာ ၂၀၂၆'),
+      'Last updated: 21 December 2026',
+      'နောက်ဆုံး အပ်ဒိတ်: ၂၁ ဒီဇင်ဘာ ၂၀၂၆'),
   'pvWhatTitle': ('What TrustPay is', 'TrustPay ဆိုတာ ဘာလဲ'),
   'pvWhatBody': (
       'TrustPay is a peer-to-peer escrow service run by Admin Gary. Buyers and agents/sellers trade money transfers and game or monetized accounts, and Admin Gary holds the payment in escrow until the trade is confirmed. This policy explains what data the app collects and why.',
@@ -698,6 +698,7 @@ const Map<String, (String, String)> _strings = {
       '• Chat: messages you send in an order chat, with your name and role in that trade.\n'
       '• Notifications: a push-notification token for your device/browser, plus basic device info (platform, browser user-agent, installed-app or browser). If you connect Telegram, your Telegram link (chat and username) is stored so alerts can reach you there.\n'
       '• Reports and pings: listing reports you send and order-chat ping records.\n'
+      '• Support messages: the category and message you send in the support form, with your name and email, so the Admin Team can reply.\n'
       '• On your device only: your language choice and unread-message markers.\n'
       'Payments are manual and outside the app (for example KPay to Admin Gary). TrustPay does not collect your bank or KPay password, PIN or OTP codes — never share those with anyone, including Admin.',
       '• Google profile: Google နဲ့ ဝင်ရောက်တဲ့အခါ သင့်အမည်၊ email၊ profile ပုံ link နဲ့ TrustPay role (user, agent, admin) ကို သိမ်းပါတယ်။\n'
@@ -707,6 +708,7 @@ const Map<String, (String, String)> _strings = {
       '• Chat: အော်ဒါ chat မှာ သင်ပို့တဲ့ စာတွေနဲ့ အဲဒီအရောင်းအဝယ်မှာ သင့်အမည်နဲ့ role။\n'
       '• အကြောင်းကြားချက်: သင့်ဖုန်း/browser အတွက် push notification token နဲ့ အခြေခံ device အချက်အလက် (platform၊ browser user-agent၊ installed app လား browser လား)။ Telegram ချိတ်ရင် အကြောင်းကြားချက်ပို့နိုင်အောင် Telegram link (chat နဲ့ username) ကို သိမ်းပါတယ်။\n'
       '• တိုင်ကြားချက်နဲ့ ping: သင်ပို့တဲ့ listing တိုင်ကြားချက်တွေနဲ့ အော်ဒါ chat ping မှတ်တမ်းတွေ။\n'
+      '• Support စာများ: Admin Team ပြန်ဖြေနိုင်အောင် support form မှာ ပို့တဲ့ အမျိုးအစား၊ စာနဲ့ သင့်အမည်၊ email။\n'
       '• သင့် device မှာပဲ: ဘာသာစကား ရွေးချယ်မှုနဲ့ မဖတ်ရသေးတဲ့ စာ အမှတ်အသားတွေ။\n'
       'ပေးချေမှုက App အပြင်မှာ လူကိုယ်တိုင် လုပ်ရပါတယ် (ဥပမာ Admin Gary ထံ KPay)။ TrustPay က သင့်ဘဏ်/KPay password၊ PIN၊ OTP code တွေကို မစုဆောင်းပါ — Admin အပါအဝင် ဘယ်သူ့ကိုမှ မပေးပါနဲ့။'),
   'pvUseTitle': (
@@ -714,10 +716,10 @@ const Map<String, (String, String)> _strings = {
       'အချက်အလက် သုံးပုံနဲ့ မြင်ရသူများ'),
   'pvUseBody': (
       'Data is used only to run TrustPay: showing listings, creating orders, escrow chat, confirming payments, sending order notifications, handling disputes and reports, and preventing scams. We do not sell your personal data.\n'
-      'Listings are public in the app: other users see the agent/seller name, prices and listing details. Your email is not shown as your public name. An order chat is visible only to its three participants: the buyer, the agent/seller and Admin Gary. Admin Gary can see all orders and chats to run escrow and resolve disputes. Anything you write in a chat — including payment or account details you choose to share — is visible to the other participants, so never put passwords or OTP codes in chat except the account details a seller must hand over after Admin confirms payment, and change them immediately as buyer.\n'
+      'Listings are public in the app: other users see the agent/seller name, prices and listing details. Your email is not shown as your public name. An order chat is visible only to its three participants: the buyer, the agent/seller and Admin Gary. Admin Gary can see all orders and chats to run escrow and resolve disputes. Anything you write in a chat — including payment or account details you choose to share — is visible to the other participants, so never put passwords, OTP codes or account details in chat. Account details are handed over on a private messenger (Telegram, Facebook or Viber) after Admin confirms payment; only the handed-over / checked confirmation goes in the app chat, and the buyer changes everything immediately.\n'
       'TrustPay runs on Google Firebase (sign-in, database, push notifications). If you connect Telegram, order alerts are also sent through Telegram. Those providers process data under their own policies.',
       'အချက်အလက်ကို TrustPay လည်ပတ်ဖို့ပဲ သုံးပါတယ်: listing ပြရန်၊ အော်ဒါဖန်တီးရန်၊ escrow chat၊ ငွေပေးချေမှု အတည်ပြုရန်၊ အော်ဒါ အကြောင်းကြားချက်ပို့ရန်၊ အငြင်းပွားမှုနဲ့ တိုင်ကြားချက်များ ကိုင်တွယ်ရန်နဲ့ လိမ်လည်မှု ကာကွယ်ရန်။ သင့်ကိုယ်ရေးအချက်အလက်ကို မရောင်းပါ။\n'
-      'Listing တွေက App ထဲမှာ public ဖြစ်ပါတယ်: တခြားအသုံးပြုသူတွေက Agent/ရောင်းသူ အမည်၊ ဈေးနဲ့ listing အသေးစိတ်ကို မြင်ရပါတယ်။ သင့် email ကို public အမည်အဖြစ် မပြပါ။ အော်ဒါ chat ကို ပါဝင်သူ သုံးဦးပဲ မြင်ရပါတယ်: ဝယ်သူ၊ Agent/ရောင်းသူနဲ့ Admin Gary။ Escrow ကိုင်တွယ်ဖို့နဲ့ အငြင်းပွားမှု ဖြေရှင်းဖို့ Admin Gary က အော်ဒါနဲ့ chat အားလုံးကို မြင်နိုင်ပါတယ်။ Chat မှာ သင်ရေးသမျှ — ပေးချေမှု သို့မဟုတ် အကောင့် အချက်အလက် ပါဝင်ပါတယ် — ကို တခြားပါဝင်သူတွေ မြင်ရတာမို့ password/OTP code တွေကို chat မှာ လုံးဝ မထည့်ပါနဲ့။ ရောင်းသူက Admin ငွေရတာ အတည်ပြုပြီးမှ လွှဲပေးရတဲ့ အကောင့် အချက်အလက်ကလွဲလို့ပါ၊ ဝယ်သူက ချက်ချင်း ပြောင်းရပါမယ်။\n'
+      'Listing တွေက App ထဲမှာ public ဖြစ်ပါတယ်: တခြားအသုံးပြုသူတွေက Agent/ရောင်းသူ အမည်၊ ဈေးနဲ့ listing အသေးစိတ်ကို မြင်ရပါတယ်။ သင့် email ကို public အမည်အဖြစ် မပြပါ။ အော်ဒါ chat ကို ပါဝင်သူ သုံးဦးပဲ မြင်ရပါတယ်: ဝယ်သူ၊ Agent/ရောင်းသူနဲ့ Admin Gary။ Escrow ကိုင်တွယ်ဖို့နဲ့ အငြင်းပွားမှု ဖြေရှင်းဖို့ Admin Gary က အော်ဒါနဲ့ chat အားလုံးကို မြင်နိုင်ပါတယ်။ Chat မှာ သင်ရေးသမျှ — ပေးချေမှု သို့မဟုတ် အကောင့် အချက်အလက် ပါဝင်ပါတယ် — ကို တခြားပါဝင်သူတွေ မြင်ရတာမို့ password/OTP code နဲ့ အကောင့် အချက်အလက်တွေကို chat မှာ လုံးဝ မထည့်ပါနဲ့။ Admin ငွေရတာ အတည်ပြုပြီးမှ အကောင့် အချက်အလက်ကို private messenger (Telegram, Facebook, Viber) မှာ လွှဲပေးပြီး၊ လွှဲပြီးပြီ / စစ်ပြီးပြီ အတည်ပြုချက်ကိုပဲ App chat မှာ ရေးရပါမယ်။ ဝယ်သူက အကုန် ချက်ချင်း ပြောင်းရပါမယ်။\n'
       'TrustPay က Google Firebase (ဝင်ရောက်ခြင်း၊ database၊ push notification) ပေါ်မှာ လည်ပတ်ပါတယ်။ Telegram ချိတ်ရင် အော်ဒါ အကြောင်းကြားချက်ကို Telegram ကနေလည်း ပို့ပါတယ်။ အဲဒီ provider တွေက သူတို့မူဝါဒနဲ့ အချက်အလက်ကို ကိုင်တွယ်ပါတယ်။'),
   'pvRetentionTitle': (
       'How long data is kept', 'အချက်အလက် သိမ်းထားချိန်'),
@@ -734,54 +736,58 @@ const Map<String, (String, String)> _strings = {
   'pvContactBody': (
       'For any privacy question, message Admin Gary in an order chat. This policy may be updated as TrustPay changes; the date above shows the latest version.',
       'ကိုယ်ရေးအချက်အလက်နဲ့ ပတ်သက်တဲ့ မေးခွန်းရှိရင် အော်ဒါ chat မှာ Admin Gary ကို စာပို့ပါ။ TrustPay ပြောင်းလဲတာနဲ့အမျှ ဒီမူဝါဒကို အပ်ဒိတ်လုပ်နိုင်ပါတယ်။ အပေါ်က ရက်စွဲက နောက်ဆုံးဗားရှင်း ဖြစ်ပါတယ်။'),
-  'tmEscrowTitle': ('How escrow works', 'Escrow အလုပ်လုပ်ပုံ'),
-  'tmEscrowBody': (
-      'TrustPay is a peer-to-peer escrow service. Admin Gary is the escrow holder for every trade:\n'
-      '1. The buyer places an order. The agent/seller must confirm the price first — do NOT pay before that confirmation.\n'
-      '2. After confirmation, the buyer pays Admin Gary manually (KPay). Admin Gary sends the KPay number in the order chat — never pay a number sent by anyone else, and never pay outside the order chat.\n'
-      '3. Admin Gary confirms the payment arrived, then the agent sends the foreign currency (how and where is the agent\'s own business) or the seller hands over the account in the chat.\n'
-      '4. The buyer checks everything and taps Received. Only then is the escrow released to the agent/seller (Admin pays the agent by KPay for money trades).\n'
-      'There is no in-app balance and no automatic payment. Keep the whole trade inside the order chat.',
-      'TrustPay က P2P escrow ဝန်ဆောင်မှု ဖြစ်ပါတယ်။ အရောင်းအဝယ်တိုင်းမှာ Admin Gary က escrow ကိုင်သူ ဖြစ်ပါတယ်:\n'
-      '၁။ ဝယ်သူက အော်ဒါ တင်ပါတယ်။ Agent/ရောင်းသူက ဈေးကို အရင် အတည်ပြုရပါမယ် — အတည်မပြုခင် ငွေ လုံးဝ မပေးချေပါနဲ့။\n'
-      '၂။ အတည်ပြုပြီးမှ ဝယ်သူက Admin Gary ထံ လူကိုယ်တိုင် (KPay) ပေးချေပါတယ်။ KPay နံပါတ်ကို Admin Gary က အော်ဒါ chat ထဲမှာ ပို့ပေးပါမယ် — တခြားသူ ပို့တဲ့ နံပါတ်ကို လုံးဝ မပေးချေပါနဲ့၊ အော်ဒါ chat အပြင်မှာလည်း မပေးချေပါနဲ့။\n'
-      '၃။ Admin Gary က ငွေရတာ အတည်ပြုပြီးမှ Agent က နိုင်ငံခြားငွေ ပို့ပါတယ် (ဘယ်လို၊ ဘယ်နေရာက Agent ကိုယ့်ကိစ္စ ဖြစ်ပါတယ်) သို့မဟုတ် ရောင်းသူက အကောင့်ကို chat ထဲမှာ လွှဲပေးပါတယ်။\n'
-      '၄။ ဝယ်သူက အားလုံး စစ်ပြီး ရပြီ ကို နှိပ်ပါတယ်။ အဲဒီအခါမှသာ escrow ကို Agent/ရောင်းသူထံ ထုတ်ပေးပါတယ် (ငွေလွှဲအရောင်းအဝယ်မှာ Admin က Agent ကို KPay နဲ့ ပေးပါတယ်)။\n'
-      'App ထဲမှာ လက်ကျန်ငွေ မရှိပါ၊ အလိုအလျောက် ပေးချေမှုလည်း မရှိပါ။ အရောင်းအဝယ် တစ်ခုလုံးကို အော်ဒါ chat ထဲမှာပဲ ထားပါ။'),
-  'tmFeeTitle': ('The 1% escrow fee', '1% escrow အခ'),
-  'tmFeeBody': (
-      'Every trade costs a 1% escrow fee on the exchange value, for money transfers and account trades alike. The rate, amount, fee and total are shown on the order card before you confirm, and the price is locked when the order is placed. Boost is separate paid promotion for merchants; its price is set by Admin Gary and is not fixed in the app.',
-      'အရောင်းအဝယ်တိုင်းမှာ လဲလှယ်တန်ဖိုးရဲ့ 1% escrow အခ ကောက်ပါတယ် — ငွေလွှဲနဲ့ အကောင့် အရောင်းအဝယ် နှစ်ခုလုံးမှာ ဖြစ်ပါတယ်။ နှုန်း၊ ပမာဏ၊ အခနဲ့ စုစုပေါင်းကို အတည်ပြုခင် အော်ဒါကတ်မှာ ပြပေးပြီး၊ အော်ဒါ တင်လိုက်တာနဲ့ ဈေး lock ဖြစ်သွားပါတယ်။ Boost က merchant တွေအတွက် သီးခြား ငွေပေးကြော်ငြာခြင်း ဖြစ်ပါတယ်။ ဈေးကို Admin Gary က သတ်မှတ်ပြီး App ထဲမှာ သတ်မှတ်ဈေး မရှိပါ။'),
-  'tmExpiryTitle': (
-      'Order expiry and rejection', 'အော်ဒါ သက်တမ်းကုန်ခြင်းနဲ့ ပယ်ချခြင်း'),
-  'tmExpiryBody': (
-      'An unpaid order does not stay open forever: money orders expire after 30 minutes and account orders after 2 hours if they are not completed in time, and the agent/seller may reject an order before payment. Once the buyer has paid, the order does NOT auto-cancel — Admin Gary closes, completes, cancels or refunds it. Do not pay an expired or rejected order; place a new order instead.',
-      'ငွေမပေးချေရသေးတဲ့ အော်ဒါက ထာဝရ ဖွင့်မနေပါ: ငွေလွှဲအော်ဒါက မိနစ် ၃၀၊ အကောင့်အော်ဒါက ၂ နာရီ အတွင်း မပြီးရင် သက်တမ်းကုန်ပြီး၊ ငွေမပေးချေခင် Agent/ရောင်းသူက အော်ဒါကို ပယ်ချနိုင်ပါတယ်။ ဝယ်သူ ငွေပေးချေပြီးရင် အော်ဒါက အလိုအလျောက် မပယ်ဖျက်ပါ — Admin Gary က ပိတ်၊ ပြီးစီး၊ ပယ်ဖျက် သို့မဟုတ် ပြန်အမ်းပေးပါမယ်။ သက်တမ်းကုန် သို့မဟုတ် ပယ်ချထားတဲ့ အော်ဒါကို ငွေ မပေးချေပါနဲ့။ အော်ဒါ အသစ် ပြန်တင်ပါ။'),
-  'tmDisputeTitle': ('Disputes', 'အငြင်းပွားမှုများ'),
-  'tmDisputeBody': (
-      'If something goes wrong after payment, raise a dispute from the order and explain the problem in the chat. Admin Gary reviews the order and chat and decides: complete the trade and release the escrow, cancel it, or refund the buyer. While an order is disputed it does not auto-cancel. Admin Gary\'s decision on the escrow is final within TrustPay. Before payment there is no dispute — the exits are agent rejection, buyer cancellation or expiry.',
-      'ငွေပေးချေပြီးမှ တစ်ခုခု မှားယွင်းရင် အော်ဒါကနေ အငြင်းပွားမှု တင်ပြီး chat မှာ ပြဿနာကို ရှင်းပြပါ။ Admin Gary က အော်ဒါနဲ့ chat ကို စစ်ပြီး ဆုံးဖြတ်ပေးပါမယ်: အရောင်းအဝယ် ပြီးစီးပြီး escrow ထုတ်ပေးရန်၊ ပယ်ဖျက်ရန် သို့မဟုတ် ဝယ်သူကို ပြန်အမ်းရန်။ အငြင်းပွားနေချိန် အော်ဒါက အလိုအလျောက် မပယ်ဖျက်ပါ။ Escrow နဲ့ ပတ်သက်တဲ့ Admin Gary ရဲ့ ဆုံးဖြတ်ချက်က TrustPay အတွင်းမှာ နောက်ဆုံး ဖြစ်ပါတယ်။ ငွေမပေးချေခင်မှာ အငြင်းပွားမှု မရှိပါ — Agent ပယ်ချခြင်း၊ ဝယ်သူ ပယ်ဖျက်ခြင်း သို့မဟုတ် သက်တမ်းကုန်ခြင်းပဲ ရှိပါတယ်။'),
-  'tmAccountTitle': (
-      'Game and monetized accounts', 'Game နဲ့ monetized အကောင့်များ'),
-  'tmAccountBody': (
-      'Account listings publish directly; a verified-seller badge marks agent/admin sellers. The buyer pays Admin Gary first, and only after Admin confirms does the seller hand over the account details in the chat. The buyer must secure the account with the in-app handover checklist (recovery email/phone, password, 2FA and backup codes, log out all devices, linked accounts and Owner/Admin roles) BEFORE tapping Received — confirming releases the money and cannot be undone. Sellers must not take the account back, change the password after handover, or sell accounts they do not own. Admin Gary may delete unsuitable listings.',
-      'အကောင့် listing တွေက တိုက်ရိုက် တက်ပါတယ်။ အတည်ပြုပြီး ရောင်းသူ badge က Agent/Admin ရောင်းသူတွေကို မှတ်သားပေးပါတယ်။ ဝယ်သူက Admin Gary ထံ အရင် ပေးချေပြီး၊ Admin အတည်ပြုပြီးမှသာ ရောင်းသူက အကောင့် အချက်အလက်ကို chat ထဲမှာ လွှဲပေးပါတယ်။ ဝယ်သူက ရပြီ မနှိပ်ခင် App ထဲက လွှဲပြောင်း checklist အတိုင်း အကောင့်ကို လုံခြုံအောင် လုပ်ရပါမယ် (recovery email/phone၊ password၊ 2FA နဲ့ backup code၊ device အားလုံး log out၊ ချိတ်ထားတဲ့ အကောင့်နဲ့ Owner/Admin role) — အတည်ပြုလိုက်ရင် ငွေ ထုတ်ပေးပြီး ပြန်လုပ်လို့ မရပါ။ ရောင်းသူက အကောင့်ကို ပြန်မယူရ၊ လွှဲပြီးမှ password မပြောင်းရ၊ ကိုယ်မပိုင်တဲ့ အကောင့် မရောင်းရပါ။ Admin Gary က မသင့်တော်တဲ့ listing ကို ဖျက်နိုင်ပါတယ်။'),
-  'tmRulesTitle': ('Rules and safety', 'စည်းကမ်းနဲ့ လုံခြုံရေး'),
-  'tmRulesBody': (
-      '• Never share an OTP code, password or PIN with anyone, including Admin Gary. Admin will never ask for them.\n'
-      '• Only pay the KPay number Admin Gary sends in your order chat. A number from anyone else is a scam, even if the name looks like Admin or TrustPay.\n'
-      '• Do not impersonate Admin, TrustPay or another user, fake payment proof, or take a TrustPay trade outside escrow to avoid the fee.\n'
-      '• Agents set their own prices; reference/street rates in the app are a guide only, not a guaranteed trading rate. Check the locked rate and total before you confirm.\n'
-      '• Admin Gary may cancel orders, delete listings, reject agent applications and remove users who break these rules.\n'
-      '• You are responsible for the accuracy of payment details and account information you provide, and for following the laws that apply to you.',
-      '• OTP code၊ password၊ PIN ကို Admin Gary အပါအဝင် ဘယ်သူ့ကိုမှ မပေးပါနဲ့။ Admin က ဘယ်တော့မှ မတောင်းပါ။\n'
-      '• သင့်အော်ဒါ chat ထဲမှာ Admin Gary ပို့တဲ့ KPay နံပါတ်ကိုပဲ ပေးချေပါ။ တခြားသူ့ နံပါတ်က လိမ်လည်မှု ဖြစ်ပါတယ် — အမည်က Admin သို့မဟုတ် TrustPay လို ဖြစ်နေရင်တောင် ဖြစ်ပါတယ်။\n'
-      '• Admin၊ TrustPay သို့မဟုတ် တခြားအသုံးပြုသူ အယောင်မဆောင်ရ၊ ငွေပေးချေမှု အထောက်အထား အတု မလုပ်ရ၊ အခ ရှောင်ဖို့ TrustPay အရောင်းအဝယ်ကို escrow အပြင်မှာ မလုပ်ရ။\n'
-      '• Agent တွေက ကိုယ့်ဈေး ကိုယ်သတ်မှတ်ပါတယ်။ App ထဲက reference/လမ်းပေါက်ဈေးက လမ်းညွှန်သာ ဖြစ်ပြီး အာမခံထားတဲ့ ရောင်းဝယ်နှုန်း မဟုတ်ပါ။ အတည်ပြုခင် lock ဖြစ်တဲ့ နှုန်းနဲ့ စုစုပေါင်းကို စစ်ပါ။\n'
-      '• Admin Gary က အော်ဒါ ပယ်ဖျက်ခြင်း၊ listing ဖျက်ခြင်း၊ Agent လျှောက်လွှာ ပယ်ချခြင်းနဲ့ စည်းကမ်းချိုးတဲ့ အသုံးပြုသူကို ဖယ်ရှားခြင်း လုပ်နိုင်ပါတယ်။\n'
-      '• သင်ပေးတဲ့ ပေးချေမှု အချက်အလက်နဲ့ အကောင့် အချက်အလက် မှန်ကန်မှုနဲ့ သင့်ကို သက်ဆိုင်တဲ့ ဥပဒေ လိုက်နာမှုက သင့်တာဝန် ဖြစ်ပါတယ်။'),
-  'tmContactTitle': ('Contact and changes', 'ဆက်သွယ်ရန်နဲ့ ပြောင်းလဲမှုများ'),
-  'tmContactBody': (
-      'For help, a dispute or any question about these terms, message Admin Gary in an order chat. These terms may be updated as TrustPay changes; the date above shows the latest version, and continuing to use TrustPay means you accept the current terms and the Privacy Policy.',
-      'အကူအညီ၊ အငြင်းပွားမှု သို့မဟုတ် ဒီစည်းကမ်းနဲ့ ပတ်သက်တဲ့ မေးခွန်းရှိရင် အော်ဒါ chat မှာ Admin Gary ကို စာပို့ပါ။ TrustPay ပြောင်းလဲတာနဲ့အမျှ ဒီစည်းကမ်းကို အပ်ဒိတ်လုပ်နိုင်ပါတယ်။ အပေါ်က ရက်စွဲက နောက်ဆုံးဗားရှင်း ဖြစ်ပြီး၊ TrustPay ကို ဆက်သုံးခြင်းက လက်ရှိ စည်းကမ်းနဲ့ ကိုယ်ရေးအချက်အလက် မူဝါဒကို လက်ခံခြင်း ဖြစ်ပါတယ်။'),
+  'tmEscrowTitle': ('How escrow works',
+      'Escrow (ကြားခံငွေထိန်းသိမ်းမှု) အလုပ်လုပ်ပုံ'),
+  'tmEscrowBody': ('TrustPay is a P2P escrow service. Admin is the escrow holder for every trade:\n\n1. The buyer places an order. The agent/seller must confirm the price first — do NOT pay before that confirmation.\n\n2. After confirmation, the buyer pays Admin manually (KPay). Admin sends the KPay number in the order chat — never pay a number sent by anyone else, and never pay outside the order chat.\n\n3. After Admin confirms the payment arrived, the agent sends the foreign currency (how and where is the agent\'s own business).\n\n4. The buyer checks everything and, only after receiving the money, taps Received. Only then is the money held by Admin released to the agent.\n\nThere is no in-app balance and no automatic payment. Keep the whole trade inside the order chat.',
+      'TrustPay က P2P escrow (ကြားခံငွေထိန်းသိမ်းမှု) ဝန်ဆောင်မှု ဖြစ်ပါတယ်။ အရောင်းအဝယ်တိုင်းမှာ Admin က ကြားခံငွေ ကိုင်သူ ဖြစ်ပါတယ်:\n\n၁။ ဝယ်သူက အော်ဒါ တင်ပါတယ်။ Agent/ရောင်းသူက ဈေးကို အရင် အတည်ပြုရပါမယ် — အတည်မပြုခင် ငွေ လုံးဝ မပေးချေပါနဲ့။\n\n၂။ အတည်ပြုပြီးမှ ဝယ်သူက Admin ထံ လူကိုယ်တိုင် (KPay) ပေးချေပါတယ်။ KPay နံပါတ်ကို Admin က အော်ဒါ chat ထဲမှာ ပို့ပေးပါမယ် — တခြားသူ ပို့တဲ့ နံပါတ်ကို လုံးဝ မပေးချေပါနဲ့၊ အော်ဒါ chat အပြင်မှာလည်း မပေးချေပါနဲ့။\n\n၃။ Admin က ငွေရတာ အတည်ပြုပြီးမှ Agent က နိုင်ငံခြားငွေ ပို့ပါမယ် (ဘယ်လို၊ ဘယ်နေရာက ပို့ပို့ Agent ကိစ္စ ဖြစ်ပါတယ်)။\n\n၄။ ဝယ်သူက အားလုံး စစ်ပြီး ငွေလက်ခံရရှိမှ ရပြီ ခလုတ်ကို နှိပ်ရပါမယ်။ အဲဒီအခါမှသာ Admin ထိန်းသိမ်းထားသောငွေကို Agent ထံ ထုတ်ပေးပါတယ်။\n\nApp ထဲမှာ လက်ကျန်ငွေ မရှိပါ၊ အလိုအလျောက် ပေးချေမှုလည်း မရှိပါ။ အရောင်းအဝယ် တစ်ခုလုံးကို အော်ဒါ chat ထဲမှာပဲ ထားပါ။'),
+  'tmFeeTitle': ('The 1% escrow fee',
+      '1% escrow (ကြားခံငွေထိန်းသိမ်းမှု) အခ'),
+  'tmFeeBody': ('Every trade costs a 1% escrow fee on the exchange value — for money transfers and account trades alike. The rate, amount, fee and total are shown on the order card before you confirm it it, and the price is locked when the order is placed. Boost is separate paid promotion for merchants. Its price is set by Admin and there is no fixed price in the app.',
+      'အရောင်းအဝယ်တိုင်းမှာ လဲလှယ်တန်ဖိုးရဲ့ 1% escrow (ကြားခံငွေထိန်းသိမ်းမှု) အခ ကောက်ပါတယ် — ငွေလွှဲနဲ့ အကောင့် အရောင်းအဝယ် နှစ်ခုလုံးမှာ ဖြစ်ပါတယ်။ နှုန်း၊ ပမာဏ၊ အခနဲ့ စုစုပေါင်းကို အတည်မပြုခင် အော်ဒါကတ်မှာ ပြပေးပြီး၊ အော်ဒါ တင်လိုက်တာနဲ့ ဈေး lock ဖြစ်သွားပါတယ်။ Boost က merchant တွေအတွက် သီးခြား ငွေပေးကြော်ငြာခြင်း ဖြစ်ပါတယ်။ ဈေးကို Admin က သတ်မှတ်ပြီး App ထဲမှာ သတ်မှတ်ဈေး မရှိပါ။'),
+  'tmExpiryTitle': ('Order expiry and rejection',
+      'အော်ဒါ သက်တမ်းကုန်ခြင်းနဲ့ ပယ်ချခြင်း'),
+  'tmExpiryBody': ('An unpaid order does not stay open forever: money orders expire after 30 minutes and account orders after 2 hours if they are not completed in time, and the order closes automatically. Once the buyer has paid, the order does NOT auto-cancel — it closes only when Admin closes, completes, cancels or refunds it. Do not pay an expired or rejected order. Place a new order instead.',
+      'ငွေမပေးချေရသေးတဲ့ အော်ဒါက အမြဲ ဖွင့်မနေပါ: ငွေလွှဲအော်ဒါက မိနစ် ၃၀၊ အကောင့်အော်ဒါက ၂ နာရီ အတွင်း မပြီးရင် သက်တမ်းကုန်ပြီး အော်ဒါ အလိုအလျောက် ပိတ်ပါမယ်။ ဝယ်သူ ငွေပေးချေပြီးရင် အော်ဒါက အလိုအလျောက် မပယ်ဖျက်တော့ပါ — Admin က ပိတ်၊ ပြီးစီး၊ ပယ်ဖျက် သို့မဟုတ် ပြန်အမ်းလုပ်မှသာ ပိတ်ပါမယ်။ သက်တမ်းကုန် သို့မဟုတ် ပယ်ချထားတဲ့ အော်ဒါကို ငွေ မပေးချေပါနဲ့။ အော်ဒါ အသစ် ပြန်တင်ပါ။'),
+  'tmDisputeTitle': ('Disputes',
+      'အငြင်းပွားမှုများ'),
+  'tmDisputeBody': ('If something goes wrong after payment, raise a dispute from the order and explain the problem in the chat. Admin reviews the order and chat and decides: complete the trade and release the escrow, cancel it, or refund the buyer. While an order is disputed it does not auto-cancel. Admin\'s decision on the escrow is final within TrustPay. Before payment there is no dispute — the exits are agent rejection, buyer cancellation or expiry.',
+      'ငွေပေးချေပြီးမှ တစ်ခုခု မှားယွင်းရင် အော်ဒါကနေ အငြင်းပွားမှု တင်ပြီး chat မှာ ပြဿနာကို ရှင်းပြပါ။ Admin က အော်ဒါနဲ့ chat ကို စစ်ပြီး ဆုံးဖြတ်ပေးပါမယ်: အရောင်းအဝယ် ပြီးစီးပြီး escrow (ကြားခံငွေထိန်းသိမ်းမှု) ထုတ်ပေးရန်၊ ပယ်ဖျက်ရန် သို့မဟုတ် ဝယ်သူကို ပြန်အမ်းရန်။ အငြင်းပွားနေချိန် အော်ဒါက အလိုအလျောက် မပယ်ဖျက်ပါ။ Escrow (ကြားခံငွေထိန်းသိမ်းမှု) နဲ့ ပတ်သက်တဲ့ Admin ရဲ့ ဆုံးဖြတ်ချက်က TrustPay အတွင်းမှာ နောက်ဆုံး ဖြစ်ပါတယ်။ ငွေမပေးချေခင်မှာ အငြင်းပွားမှု မရှိပါ — Agent ပယ်ချခြင်း၊ ဝယ်သူ ပယ်ဖျက်ခြင်း သို့မဟုတ် သက်တမ်းကုန်ခြင်းပဲ ရှိပါတယ်။'),
+  'tmAccountTitle': ('Game and monetized accounts',
+      'Game နဲ့ monetized အကောင့်များ'),
+  'tmAccountBody': ('Anyone can publish an account listing directly. The buyer pays Admin first, and only after Admin confirms does the seller hand over the account details on a private messenger of their choice (for example Telegram, Facebook or Viber). Do not send account passwords or details in the app chat. Write only the confirmation — handed over, checked — in the app chat. Before tapping Received, the buyer must secure the account with the in-app handover checklist (recovery email/phone, password, 2FA and backup codes, log out all devices, linked accounts and Owner/Admin roles) and check it carefully themselves. Only confirm when sure: Admin releases the money only after the buyer confirms, and once released it cannot be undone and the Admin team is not responsible. Sellers must not take the account back, change the password after handover, or sell accounts they do not own. Admin may delete unsuitable listings.',
+      'အကောင့် listing တွေက လူတိုင်းတိုက်ရိုက် တင်နိုင်ပါတယ်။ ဝယ်သူက Admin ထံ အရင်ငွေ ပေးချေပြီး၊ Admin အတည်ပြုပြီးမှသာ ရောင်းသူက အကောင့် အချက်အလက်ကို ကြိုက်နှစ်သက်ရာ private messenger (ဥပမာ - Telegram, Facebook, Viber) မှာ လွှဲပြောင်းပေးရမှာ ဖြစ်ပါတယ်။ အကောင့် password နဲ့ အချက်အလက်တွေကို App chat ထဲမှာ မပို့ပါနဲ့။ လွှဲပြီးပြီ၊ စစ်ပြီးပြီ ဆိုတဲ့ အတည်ပြုချက်ကိုပဲ App chat ထဲမှာ ရေးပါ။ ဝယ်သူက ရပြီ မနှိပ်ခင် App ထဲက လွှဲပြောင်း checklist အတိုင်း အကောင့်ကို လုံခြုံအောင် လုပ်ရပါမယ် (recovery email/phone၊ password၊ 2FA နဲ့ backup code၊ device အားလုံး log out၊ ချိတ်ထားတဲ့ အကောင့်နဲ့ Owner/Admin role) ကိုယ်တိုင် သေချာစစ်ပါ။ သေချာပြီဆိုမှ အတည်ပြုကို နှိပ်ပါ။ ဝယ်သူ အတည်ပြုမှ Admin ငွေ ထုတ်ပေးမှာ ဖြစ်ပါတယ်။ ငွေထုတ်ပေးပြီးမှ တစ်ခုခုဖြစ်ရင် ပြန်လုပ်လို့ မရပါ။ Admin team က တာဝန်မယူပါ။ မိမိဝယ်ထားတဲ့အကောင့်ကို သေချာစွာ စစ်ဆေးပြီးမှ အတည်ပြုပါ။ ရောင်းသူက အကောင့်ကို ပြန်မယူရ၊ လွှဲပြီးမှ password မပြောင်းရ၊ ကိုယ်မပိုင်တဲ့ အကောင့် မရောင်းရပါ။ Admin က မသင့်တော်တဲ့ listing ကို ဖျက်နိုင်ပါတယ်။'),
+  'tmRulesTitle': ('Rules and safety',
+      'စည်းကမ်းနဲ့ လုံခြုံရေး'),
+  'tmRulesBody': ('• Never share an OTP code, password or PIN with anyone, including Admin. Admin will never ask for them.\n• Only pay the KPay number Admin sends in your order chat. A number from anyone else is a scam — even if the name looks like Admin or TrustPay.\n• Do not impersonate Admin, TrustPay or another user, fake payment proof, or take a TrustPay trade outside escrow to avoid the escrow fee. If you trade outside escrow and are scammed, it has nothing to do with TrustPay.\n• Agents set their own prices. Reference/street rates in the app are a guide only, not a guaranteed trading rate. Check the locked rate and total before you confirm.\n• Admin may cancel orders, delete listings, reject agent applications and remove users who break these rules.\n• Making sure the information you provide is correct, and following the law, is your responsibility.',
+      '• OTP code၊ password၊ PIN ကို Admin အပါအဝင် ဘယ်သူ့ကိုမှ မပေးပါနဲ့။ Admin က ဘယ်တော့မှ မတောင်းပါ။\n• သင့်အော်ဒါ chat ထဲမှာ Admin ပို့တဲ့ KPay နံပါတ်ကိုပဲ ပေးချေပါ။ တခြားသူ့ နံပါတ်က လိမ်လည်မှု ဖြစ်ပါတယ် — အမည်က Admin သို့မဟုတ် TrustPay လို ဖြစ်နေရင်တောင် ဖြစ်ပါတယ်။\n• Admin၊ TrustPay သို့မဟုတ် တခြားအသုံးပြုသူ အယောင်မဆောင်ရ၊ ငွေပေးချေမှု အထောက်အထား အတု မလုပ်ရ၊ ကြားခံငွေထိန်းသိမ်းအခ ရှောင်ဖို့ TrustPay အရောင်းအဝယ်ကို escrow (ကြားခံငွေထိန်းသိမ်းမှု) အပြင်မှာ မလုပ်ရ။ အပြင်မှာ လုပ်၍ အလိမ်ခံရလျှင် TrustPay နှင့် လုံးဝ မသက်ဆိုင်တာကို သိထားရပါမယ်။\n• Agent တွေက ကိုယ့်ဈေး ကိုယ်သတ်မှတ်ပါတယ်။ App ထဲက reference/လမ်းပေါက်ဈေးက လမ်းညွှန်သာ ဖြစ်ပြီး အာမခံထားတဲ့ ရောင်းဝယ်နှုန်း မဟုတ်ပါ။ အတည်မပြုခင် lock ဖြစ်တဲ့ နှုန်းနဲ့ စုစုပေါင်းကို စစ်ပါ။\n• Admin က အော်ဒါ ပယ်ဖျက်ခြင်း၊ listing ဖျက်ခြင်း၊ Agent လျှောက်လွှာ ပယ်ချခြင်းနဲ့ စည်းကမ်းချိုးတဲ့ အသုံးပြုသူကို ဖယ်ရှားခြင်း လုပ်နိုင်ပါတယ်။\n• သင်ပေးတဲ့ အချက်အလက်တွေ မှန်ကန်ဖို့နဲ့ ဥပဒေ လိုက်နာဖို့က သင့်တာဝန် ဖြစ်ပါတယ်။'),
+  'tmContactTitle': ('Contact and changes',
+      'ဆက်သွယ်ရန်နဲ့ ပြောင်းလဲမှုများ'),
+  'tmContactBody': ('For help, a dispute or any question about these terms, message the Admin Team in the support form. These terms may be updated as TrustPay changes. The date above shows the latest version, and continuing to use TrustPay means you accept the current terms and the Privacy Policy.',
+      'အကူအညီ၊ အငြင်းပွားမှု သို့မဟုတ် ဒီစည်းကမ်းနဲ့ ပတ်သက်တဲ့ မေးခွန်းရှိရင် support form မှာ Admin Team ကို စာပို့ပါ။ TrustPay ပြောင်းလဲတာနဲ့အမျှ ဒီစည်းကမ်းကို အပ်ဒိတ်လုပ်နိုင်ပါတယ်။ အပေါ်က ရက်စွဲက နောက်ဆုံးဗားရှင်း ဖြစ်ပြီး၊ TrustPay ကို ဆက်သုံးခြင်းက လက်ရှိ စည်းကမ်းနဲ့ ကိုယ်ရေးအချက်အလက် မူဝါဒကို လက်ခံခြင်း ဖြစ်ပါတယ်။'),
+
+  // Support form tab (Gary 2026-12-21).
+  'support': ('Support', 'Support'),
+  'supportTitle': ('Support form', 'Support form'),
+  'supportIntro': ('Message the Admin Team. We reply in the app / order chat — never share an OTP, password or PIN here.', 'Admin Team ကို စာပို့ပါ။ App / အော်ဒါ chat မှာ ပြန်ဖြေပါမယ် — OTP, password, PIN ကို ဒီမှာ လုံးဝ မပို့ပါနဲ့။'),
+  'supportCategory': ('Category', 'အမျိုးအစား'),
+  'supportCatGeneral': ('General question', 'အထွေထွေ မေးခွန်း'),
+  'supportCatOrder': ('Order problem', 'အော်ဒါ ပြဿနာ'),
+  'supportCatPayment': ('Payment', 'ငွေပေးချေမှု'),
+  'supportCatAccount': ('Account trade', 'အကောင့် အရောင်းအဝယ်'),
+  'supportCatAgent': ('Agent / listing', 'Agent / listing'),
+  'supportCatOther': ('Other', 'အခြား'),
+  'supportMessage': ('Your message', 'သင့်စာ'),
+  'supportMessageHint': ('Write your problem clearly…', 'ပြဿနာကို ရှင်းရှင်း ရေးပါ…'),
+  'supportSend': ('Send to Admin Team', 'Admin Team ထံ ပို့ရန်'),
+  'supportSent': ('Sent. The Admin Team will review it.', 'ပို့ပြီးပါပြီ။ Admin Team က စစ်ပေးပါမယ်။'),
+  'supportFailed': ('Could not send. Please try again.', 'ပို့လို့ မရပါ။ ထပ်ကြိုးစားပါ။'),
+  'supportTooShort': ('Please write a little more.', 'နည်းနည်း ပိုရေးပေးပါ။'),
+  'signInToSupport': ('Sign in to message the Admin Team', 'Admin Team ကို စာပို့ရန် ဝင်ရောက်ပေးပါ'),
+  'mySupportMessages': ('My messages', 'ကျွန်ုပ်၏ စာများ'),
+  'noSupportMessages': ('No support messages yet', 'Support စာ မရှိသေးပါ'),
+  'supportQueue': ('Support messages', 'Support စာများ'),
+  'noSupportQueue': ('No open support messages', 'ဖွင့်ထားသော support စာ မရှိပါ'),
+  'supportResolved': ('Support message marked resolved', 'Support စာကို ဖြေရှင်းပြီးဟု မှတ်ပြီးပြီ'),
+  'statusOpen': ('Open', 'ဖွင့်ထား'),
+  'statusResolved': ('Resolved', 'ဖြေရှင်းပြီး'),
 };

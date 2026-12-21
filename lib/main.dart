@@ -20,6 +20,7 @@ import 'screens/marketplace_screen.dart';
 import 'screens/notifications_screen.dart';
 import 'screens/orders_screen.dart';
 import 'screens/profile_screen.dart';
+import 'screens/support_screen.dart';
 import 'services/account_listings_service.dart';
 import 'services/admin_queues_service.dart';
 import 'services/applications_service.dart';
@@ -29,6 +30,7 @@ import 'services/chat_service.dart';
 import 'services/fcm_service.dart';
 import 'services/listings_store.dart';
 import 'services/orders_service.dart';
+import 'services/support_service.dart';
 import 'services/unread_badges.dart';
 import 'unread_storage.dart';
 import 'tp_app_bar.dart';
@@ -94,6 +96,7 @@ class TrustPayApp extends StatefulWidget {
   final ChatService? chatService;
   final AccountListingsService? accountListingsService;
   final AdminQueuesService? adminQueuesService;
+  final SupportService? supportService;
 
   /// Test seam: foreground-notification chime player. Null in
   /// production (real WebAudio chime + vibration); tests
@@ -117,6 +120,7 @@ class TrustPayApp extends StatefulWidget {
     this.chatService,
     this.accountListingsService,
     this.adminQueuesService,
+    this.supportService,
     this.notificationSoundPlayer,
     this.appBadgeSetter,
     this.unreadStorage,
@@ -155,6 +159,8 @@ class _TrustPayAppState extends State<TrustPayApp> {
       widget.accountListingsService ?? FirestoreAccountListingsService();
   late final AdminQueuesService _adminQueuesService =
       widget.adminQueuesService ?? FirestoreAdminQueuesService();
+  late final SupportService _supportService =
+      widget.supportService ?? FirestoreSupportService();
 
   int _index = 0;
   String _marketSection = 'money';
@@ -457,6 +463,7 @@ class _TrustPayAppState extends State<TrustPayApp> {
         myanmar: _myanmar,
         onLanguageChanged: _setLanguage,
       ),
+      SupportScreen(l10n: l10n),
       ProfileScreen(
         l10n: l10n,
         onOpenOrders: () => setState(() => _index = 2),
@@ -477,6 +484,7 @@ class _TrustPayAppState extends State<TrustPayApp> {
             value: _accountListingsService),
         Provider<AdminQueuesService>.value(
             value: _adminQueuesService),
+        Provider<SupportService>.value(value: _supportService),
         ChangeNotifierProvider(create: (_) => RatesStore()),
       ],
       child: MaterialApp(
@@ -568,6 +576,10 @@ class _TrustPayAppState extends State<TrustPayApp> {
                   ),
                 ),
                 label: l10n('orders')),
+            BottomNavigationBarItem(
+                icon: const Icon(Icons.support_agent_outlined),
+                activeIcon: const Icon(Icons.support_agent),
+                label: l10n('support')),
             BottomNavigationBarItem(
                 icon: const Icon(Icons.person_outline),
                 activeIcon: const Icon(Icons.person),

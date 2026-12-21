@@ -136,9 +136,10 @@ void main() {
     expect(tabIndexForNotificationUrl('/#/escrow'), 2);
     expect(tabIndexForNotificationUrl('/#/orders'), 2);
     expect(tabIndexForNotificationUrl('/#/marketplace'), 1);
-    expect(tabIndexForNotificationUrl('/#/profile'), 3);
-    expect(tabIndexForNotificationUrl('/#/agent'), 3);
-    expect(tabIndexForNotificationUrl('/#/dashboard'), 3);
+    expect(tabIndexForNotificationUrl('/#/support'), 3);
+    expect(tabIndexForNotificationUrl('/#/profile'), 4);
+    expect(tabIndexForNotificationUrl('/#/agent'), 4);
+    expect(tabIndexForNotificationUrl('/#/dashboard'), 4);
     expect(tabIndexForNotificationUrl('/'), 0);
     expect(tabIndexForNotificationUrl('/#/home'), 0);
     expect(tabIndexForNotificationUrl(null), isNull);

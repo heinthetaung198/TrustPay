@@ -69,3 +69,6 @@ const int kApprovedAgentsLimit = 100;
 /// a capped client lookup can at worst miss the client-side
 /// early answer, never bypass the real cooldown.
 const int kPingLookupLimit = 50;
+
+/// Support messages: a user's own list.
+const int kSupportMessagesLimit = 50;

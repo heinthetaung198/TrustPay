@@ -10,6 +10,7 @@ import '../services/admin_queues_service.dart';
 import '../services/applications_service.dart';
 import '../services/auth_service.dart';
 import '../services/orders_service.dart';
+import '../services/support_service.dart';
 import '../services/stream_limits.dart';
 import '../widgets.dart';
 import 'escrow_screen.dart';
@@ -109,6 +110,7 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
                     height: kMyLineHeight)),
           ),
         _allOrders(),
+        _supportQueue(),
         _reportsQueue(),
         _orderFlagsQueue(),
         StreamBuilder<List<AgentApplication>>(
@@ -241,6 +243,138 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
   /// Listing reports queue (re-audit: reports were write-only).
   /// Open reports only; resolving writes status/resolvedAt/
   /// resolvedBy and the card leaves the queue via the stream.
+  Widget _supportQueue() {
+    final svc = context.watch<SupportService?>() ?? FirestoreSupportService();
+    return StreamBuilder<List<SupportMessage>>(
+      stream: svc.watchAll(),
+      builder: (context, snapshot) {
+        final open = (snapshot.data ?? const <SupportMessage>[])
+            .where((m) => m.isOpen)
+            .toList();
+        final title = SectionTitle(
+          l10n('supportQueue'),
+          badgeCount: open.length,
+        );
+        if (snapshot.hasError) {
+          return Column(
+            children: [
+              title,
+              _centered(
+                Text(
+                  l10n('somethingWentWrong'),
+                  key: const ValueKey('supportQueueError'),
+                  style: const TextStyle(
+                    fontSize: 13,
+                    color: TpColors.red,
+                    height: kMyLineHeight,
+                  ),
+                ),
+              ),
+            ],
+          );
+        }
+        if (open.isEmpty) {
+          return Column(
+            children: [
+              title,
+              _centered(
+                Text(
+                  l10n('noSupportQueue'),
+                  key: const ValueKey('noSupportQueue'),
+                  style: const TextStyle(
+                    fontSize: 13,
+                    color: TpColors.muted,
+                    height: kMyLineHeight,
+                  ),
+                ),
+              ),
+            ],
+          );
+        }
+        return Column(
+          children: [
+            title,
+            ...open.map(
+              (m) => Card(
+                key: ValueKey('supportMsg_${m.id}'),
+                margin: const EdgeInsets.only(bottom: 8),
+                elevation: 0,
+                color: TpColors.card,
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(12),
+                  side: const BorderSide(color: TpColors.border),
+                ),
+                child: Padding(
+                  padding: const EdgeInsets.all(12),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        '${m.category} · ${m.userName} ${m.userEmail}',
+                        style: const TextStyle(
+                          fontSize: 12,
+                          color: TpColors.muted,
+                          height: kMyLineHeight,
+                        ),
+                      ),
+                      const SizedBox(height: 4),
+                      Text(
+                        m.message,
+                        style: const TextStyle(
+                          fontSize: 13,
+                          height: kMyLineHeight,
+                        ),
+                      ),
+                      const SizedBox(height: 8),
+                      SizedBox(
+                        height: 38,
+                        child: OutlinedButton.icon(
+                          key: ValueKey('supportResolve_${m.id}'),
+                          onPressed: () async {
+                            final uid = context.read<AuthService?>()?.uid ?? '';
+                            final messenger = ScaffoldMessenger.of(context);
+                            final resolvedText = l10n('supportResolved');
+                            final errorText = l10n('somethingWentWrong');
+                            try {
+                              await svc.markResolved(m.id, adminUid: uid);
+                              messenger.showSnackBar(
+                                SnackBar(content: Text(resolvedText)),
+                              );
+                            } catch (_) {
+                              messenger.showSnackBar(
+                                SnackBar(content: Text(errorText)),
+                              );
+                            }
+                          },
+                          style: OutlinedButton.styleFrom(
+                            foregroundColor: TpColors.green,
+                            side: const BorderSide(color: TpColors.green),
+                          ),
+                          icon: const Icon(
+                            Icons.check_circle_outline,
+                            size: 16,
+                          ),
+                          label: Text(
+                            l10n('markResolved'),
+                            style: const TextStyle(
+                              fontSize: 13,
+                              fontWeight: FontWeight.w700,
+                              height: kMyLineHeight,
+                            ),
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ],
+        );
+      },
+    );
+  }
+
   Widget _reportsQueue() {
     final queues = _queues;
     return StreamBuilder<List<ListingReport>>(
