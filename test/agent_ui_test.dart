@@ -474,7 +474,7 @@ void main() {
       expect(find.text(_l10n('signInWithGoogle')), findsOneWidget);
     });
 
-    testWidgets('signed-in non-agent sees apply button, intro first',
+    testWidgets('signed-in non-agent sees NO apply button (Profile only)',
         (tester) async {
       await _pump(
           tester,
@@ -483,16 +483,27 @@ void main() {
               auth: FakeAuthService(signedIn: true, role: 'user'),
               listings: FakeListingsStore()));
       expect(find.byKey(const ValueKey('postListingButton')), findsNothing);
-      expect(find.byKey(const ValueKey('applyAgentButton')), findsOneWidget);
-      await tester.tap(find.byKey(const ValueKey('applyAgentButton')));
-      await tester.pumpAndSettle();
-      expect(find.byKey(const ValueKey('agentApplyIntro')), findsOneWidget);
-      expect(find.byKey(const ValueKey('applicationNameField')),
+      expect(find.byKey(const ValueKey('applyAgentButton')), findsNothing);
+      expect(find.text(_l10n('applyToBeAgent')), findsNothing);
+      expect(find.byKey(const ValueKey('marketplaceSignInButton')),
           findsNothing);
-      await tester.tap(find.byKey(const ValueKey('introApplyButton')));
-      await tester.pumpAndSettle();
-      expect(find.byKey(const ValueKey('applicationNameField')),
-          findsOneWidget);
+    });
+
+    testWidgets('marketplace Myanmar 390 signed-in user, no apply button',
+        (tester) async {
+      tester.view.physicalSize = const Size(390, 844);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.resetPhysicalSize);
+      await _pump(
+          tester,
+          _wrap(
+              MarketplaceScreen(l10n: const L10n(true), onOpenEscrow: (_) {}, myanmar: true, onLanguageChanged: (_) {}),
+              auth: FakeAuthService(signedIn: true, role: 'user'),
+              listings: FakeListingsStore()));
+      expect(find.byKey(const ValueKey('applyAgentButton')), findsNothing);
+      expect(find.text(const L10n(true)('applyToBeAgent')), findsNothing);
+      await expectLater(find.byType(MaterialApp),
+          matchesGoldenFile('goldens/marketplace_no_apply_my_390.png'));
     });
 
     testWidgets('agent sees no dashboard button on the Marketplace',

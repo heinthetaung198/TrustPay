@@ -22,13 +22,12 @@ import 'orders_screen.dart';
 import 'settings_screen.dart';
 import 'wallet_screen.dart';
 
-/// Profile tab: account header, menu, and order history.
-/// No orders exist yet — the history shows an empty state, and there
-/// are no fake trade stats until real trades happen.
-/// Shows sign-in state (Google sign-in when signed out; name /
-/// avatar / role + sign out when signed in), application status
-/// from the role, and links to the Dashboard / Apply form.
-class ProfileScreen extends StatelessWidget {
+/// Profile tab with two in-Profile sub-tabs: Profile (clean
+/// account header + menu only) and Finance (role-based finance
+/// dashboard: totals, monthly summary, full history). Trading
+/// stats/history deliberately do NOT mix into the main Profile
+/// page (Gary, 2026-12-21).
+class ProfileScreen extends StatefulWidget {
   final L10n l10n;
 
   /// My Orders: main.dart switches to the Orders tab (index 2).
@@ -44,6 +43,13 @@ class ProfileScreen extends StatelessWidget {
     required this.onLanguageChanged,
     super.key,
   });
+
+  @override
+  State<ProfileScreen> createState() => _ProfileScreenState();
+}
+
+class _ProfileScreenState extends State<ProfileScreen> {
+  int _tab = 0; // 0 Profile, 1 Finance
 
   String _roleLabel(L10n l10n, String role) => switch (role) {
         'agent' => l10n('roleAgent'),
@@ -66,31 +72,115 @@ class ProfileScreen extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final l10n = LanguageScope.l10nOf(context, this.l10n);
+    final l10n = LanguageScope.l10nOf(context, widget.l10n);
     final auth = context.watch<AuthService?>();
+    final signedIn = auth != null && auth.isSignedIn && auth.uid != null;
     return ListView(
       children: [
-        _safe(() => _header(context, auth)),
-        if (auth != null && auth.isSignedIn)
-          _safe(() => _statusCard(context, auth)),
-        if (auth != null && auth.isSignedIn && auth.uid != null)
+        _tabBar(l10n),
+        if (_tab == 0) ...[
+          _safe(() => _header(context, auth)),
+          if (auth != null && auth.isSignedIn)
+            _safe(() => _statusCard(context, auth)),
+          if (signedIn) _safe(() => _telegramCard(context, auth.uid!)),
+          SectionTitle(l10n('profile')),
+          _safe(() => _menu(context, auth)),
+        ] else if (signedIn)
           _safe(() => _ProfileStatsSection(
-              l10n: l10n, auth: auth, onLanguageChanged: onLanguageChanged)),
-        if (auth != null && auth.isSignedIn && auth.uid != null)
-          _safe(() => _telegramCard(context, auth.uid!)),
-        SectionTitle(l10n('profile')),
-        _safe(() => _menu(context, auth)),
-        if (auth == null || !auth.isSignedIn) ...[
-          SectionTitle(l10n('orderHistory')),
-          _emptyOrders(l10n),
-        ],
+              l10n: l10n,
+              auth: auth,
+              onLanguageChanged: widget.onLanguageChanged))
+        else
+          _safe(() => _emptyFinance(l10n)),
         const SizedBox(height: 24),
       ],
     );
   }
 
+  Widget _tabBar(L10n l10n) {
+    Widget tab(int i, IconData icon, String label, Key key) {
+      final selected = _tab == i;
+      return Expanded(
+        child: InkWell(
+          key: key,
+          borderRadius: BorderRadius.circular(10),
+          onTap: () => setState(() => _tab = i),
+          child: Container(
+            padding: const EdgeInsets.symmetric(vertical: 9),
+            decoration: BoxDecoration(
+              color: selected ? TpColors.blue : Colors.transparent,
+              borderRadius: BorderRadius.circular(10),
+            ),
+            child: Row(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                Icon(icon,
+                    size: 17,
+                    color: selected ? Colors.white : TpColors.blue),
+                const SizedBox(width: 6),
+                Flexible(
+                  child: Text(label,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                          fontSize: 13.5,
+                          fontWeight: FontWeight.w700,
+                          color:
+                              selected ? Colors.white : TpColors.blue,
+                          height: kMyLineHeight)),
+                ),
+              ],
+            ),
+          ),
+        ),
+      );
+    }
+
+    return Container(
+      margin: const EdgeInsets.fromLTRB(16, 12, 16, 4),
+      padding: const EdgeInsets.all(4),
+      decoration: BoxDecoration(
+        color: TpColors.blueLight,
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: TpColors.border),
+      ),
+      child: Row(children: [
+        tab(0, Icons.person_outline, l10n('profile'),
+            const ValueKey('profileSubTab')),
+        tab(1, Icons.account_balance_wallet_outlined, l10n('finance'),
+            const ValueKey('financeSubTab')),
+      ]),
+    );
+  }
+
+  Widget _emptyFinance(L10n l10n) {
+    return Card(
+      margin: const EdgeInsets.fromLTRB(16, 12, 16, 0),
+      elevation: 0,
+      color: TpColors.card,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(12),
+        side: const BorderSide(color: TpColors.border),
+      ),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(vertical: 24, horizontal: 16),
+        child: Column(children: [
+          const Icon(Icons.account_balance_wallet_outlined,
+              size: 32, color: TpColors.muted),
+          const SizedBox(height: 8),
+          Text(l10n('financeSignIn'),
+              textAlign: TextAlign.center,
+              style: const TextStyle(
+                  fontSize: 13.5,
+                  fontWeight: FontWeight.w700,
+                  height: kMyLineHeight)),
+        ]),
+      ),
+    );
+  }
+
   Widget _header(BuildContext context, AuthService? auth) {
-    final l10n = LanguageScope.l10nOf(context, this.l10n);
+    final l10n = LanguageScope.l10nOf(context, widget.l10n);
     final user = auth?.currentUser;
     final signedIn = auth != null && auth.isSignedIn;
     // Never the email as a public name (re-audit H4): a missing
@@ -220,7 +310,7 @@ class ProfileScreen extends StatelessWidget {
                       PrivacyScreen(
                           l10n: l10n,
                           myanmar: l10n.my,
-                          onLanguageChanged: onLanguageChanged)),
+                          onLanguageChanged: widget.onLanguageChanged)),
                   child: Text(l10n('privacyPolicy'),
                       style: const TextStyle(
                           fontSize: 12.5, height: kMyLineHeight)),
@@ -234,7 +324,7 @@ class ProfileScreen extends StatelessWidget {
                       TermsScreen(
                           l10n: l10n,
                           myanmar: l10n.my,
-                          onLanguageChanged: onLanguageChanged)),
+                          onLanguageChanged: widget.onLanguageChanged)),
                   child: Text(l10n('termsOfUse'),
                       style: const TextStyle(
                           fontSize: 12.5, height: kMyLineHeight)),
@@ -251,7 +341,7 @@ class ProfileScreen extends StatelessWidget {
   /// past rejection cannot be told apart from never applying —
   /// that case shows the plain user state.
   Widget _statusCard(BuildContext context, AuthService auth) {
-    final l10n = LanguageScope.l10nOf(context, this.l10n);
+    final l10n = LanguageScope.l10nOf(context, widget.l10n);
     return _LiveStream<String>(
       streamFactory: () => auth.roleStream,
       initialData: auth.currentRole,
@@ -296,7 +386,7 @@ class ProfileScreen extends StatelessWidget {
                 builder: (_) => DashboardScreen(
                     l10n: l10n,
                     myanmar: l10n.my,
-                    onLanguageChanged: onLanguageChanged),
+                    onLanguageChanged: widget.onLanguageChanged),
               ),
             ),
           ),
@@ -314,7 +404,7 @@ class ProfileScreen extends StatelessWidget {
   /// with a Disconnect button. Failures are shown, not
   /// swallowed.
   Widget _telegramCard(BuildContext context, String uid) {
-    final l10n = LanguageScope.l10nOf(context, this.l10n);
+    final l10n = LanguageScope.l10nOf(context, widget.l10n);
     final telegram = context.watch<TelegramService?>();
     if (telegram == null) return const SizedBox.shrink();
     return _LiveStream<TelegramLink?>(
@@ -458,10 +548,10 @@ class ProfileScreen extends StatelessWidget {
   /// own screen. Hairline dividers between rows, like the rate
   /// card.
   Widget _menu(BuildContext context, AuthService? auth) {
-    final l10n = LanguageScope.l10nOf(context, this.l10n);
+    final l10n = LanguageScope.l10nOf(context, widget.l10n);
     final signedIn = auth != null && auth.isSignedIn;
     final items = <(IconData, String, VoidCallback)>[
-      (Icons.receipt_long, l10n('myOrders'), onOpenOrders),
+      (Icons.receipt_long, l10n('myOrders'), widget.onOpenOrders),
       (
         Icons.rocket_launch,
         l10n('boostListing'),
@@ -470,7 +560,7 @@ class ProfileScreen extends StatelessWidget {
             BoostScreen(
                 l10n: l10n,
                 myanmar: l10n.my,
-                onLanguageChanged: onLanguageChanged)),
+                onLanguageChanged: widget.onLanguageChanged)),
       ),
       (
         Icons.account_balance_wallet,
@@ -480,7 +570,7 @@ class ProfileScreen extends StatelessWidget {
             WalletScreen(
                 l10n: l10n,
                 myanmar: l10n.my,
-                onLanguageChanged: onLanguageChanged)),
+                onLanguageChanged: widget.onLanguageChanged)),
       ),
       (
         Icons.settings,
@@ -490,7 +580,7 @@ class ProfileScreen extends StatelessWidget {
           SettingsScreen(
             l10n: l10n,
             myanmar: l10n.my,
-            onLanguageChanged: onLanguageChanged,
+            onLanguageChanged: widget.onLanguageChanged,
           ),
         ),
       ),
@@ -502,7 +592,7 @@ class ProfileScreen extends StatelessWidget {
             HelpScreen(
                 l10n: l10n,
                 myanmar: l10n.my,
-                onLanguageChanged: onLanguageChanged)),
+                onLanguageChanged: widget.onLanguageChanged)),
       ),
       (
         Icons.privacy_tip_outlined,
@@ -512,7 +602,7 @@ class ProfileScreen extends StatelessWidget {
             PrivacyScreen(
                 l10n: l10n,
                 myanmar: l10n.my,
-                onLanguageChanged: onLanguageChanged)),
+                onLanguageChanged: widget.onLanguageChanged)),
       ),
       (
         Icons.description_outlined,
@@ -522,7 +612,7 @@ class ProfileScreen extends StatelessWidget {
             TermsScreen(
                 l10n: l10n,
                 myanmar: l10n.my,
-                onLanguageChanged: onLanguageChanged)),
+                onLanguageChanged: widget.onLanguageChanged)),
       ),
     ];
     return Card(
@@ -559,7 +649,7 @@ class ProfileScreen extends StatelessWidget {
   }
 
   Widget _agentMenuEntry(BuildContext context, AuthService auth) {
-    final l10n = LanguageScope.l10nOf(context, this.l10n);
+    final l10n = LanguageScope.l10nOf(context, widget.l10n);
     return _LiveStream<String>(
       streamFactory: () => auth.roleStream,
       initialData: auth.currentRole,
@@ -590,7 +680,7 @@ class ProfileScreen extends StatelessWidget {
                   builder: (_) => AgentApplyIntroScreen(
                       l10n: l10n,
                       myanmar: l10n.my,
-                      onLanguageChanged: onLanguageChanged),
+                      onLanguageChanged: widget.onLanguageChanged),
                 ),
               ),
             ),
@@ -601,13 +691,13 @@ class ProfileScreen extends StatelessWidget {
   }
 
   void _openDashboard(BuildContext context) {
-    final l10n = LanguageScope.l10nOf(context, this.l10n);
+    final l10n = LanguageScope.l10nOf(context, widget.l10n);
     Navigator.of(context).push(
       MaterialPageRoute(
         builder: (_) => DashboardScreen(
             l10n: l10n,
             myanmar: l10n.my,
-            onLanguageChanged: onLanguageChanged),
+            onLanguageChanged: widget.onLanguageChanged),
       ),
     );
   }
@@ -625,44 +715,7 @@ class ProfileScreen extends StatelessWidget {
     );
   }
 
-  Widget _emptyOrders(L10n l10n) {
-    return Card(
-      margin: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
-      elevation: 0,
-      color: TpColors.card,
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(12),
-        side: const BorderSide(color: TpColors.border),
-      ),
-      child: Padding(
-        padding: const EdgeInsets.symmetric(vertical: 24, horizontal: 16),
-        child: Column(
-          children: [
-            const Icon(Icons.receipt_long_outlined,
-                size: 32, color: TpColors.muted),
-            const SizedBox(height: 8),
-            Text(
-              l10n('noOrders'),
-              style: const TextStyle(
-                  fontSize: 14,
-                  fontWeight: FontWeight.w700,
-                  height: kMyLineHeight),
-            ),
-            const SizedBox(height: 4),
-            Text(
-              l10n('noOrdersSub'),
-              style: const TextStyle(
-                  fontSize: 12.5,
-                  color: TpColors.muted,
-                  height: kMyLineHeight),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
 }
-
 
 /// Role-based trading totals computed from the role-scoped
 /// orders stream. Only COMPLETED orders count toward volume
@@ -678,6 +731,12 @@ class ProfileStats {
   final int openCount;
   final int asBuyerMmk;
   final int asBuyerCount;
+  final int cancelledCount;
+  final int agentSoldMmk;
+  final int agentBoughtMmk;
+  final int moneyMmk;
+  final int accountMmk;
+  final Map<String, int> currencyMmk;
   const ProfileStats({
     this.boughtMmk = 0,
     this.soldMmk = 0,
@@ -687,37 +746,65 @@ class ProfileStats {
     this.openCount = 0,
     this.asBuyerMmk = 0,
     this.asBuyerCount = 0,
+    this.cancelledCount = 0,
+    this.agentSoldMmk = 0,
+    this.agentBoughtMmk = 0,
+    this.moneyMmk = 0,
+    this.accountMmk = 0,
+    this.currencyMmk = const {},
   });
+
+  /// Completed share of finished (completed+cancelled/refunded).
+  double get successRate {
+    final finished = completedCount + cancelledCount;
+    return finished == 0 ? 0 : completedCount / finished;
+  }
 }
 
 ProfileStats computeProfileStats(
     List<Order> orders, String uid, String role) {
-  final completed = orders.where((o) => o.status == 'completed');
-  final open = orders.where((o) => !isFinalOrder(o)).length;
-  int sum(Iterable<Order> os) =>
-      os.fold(0, (a, o) => a + o.exchangeMmk);
+  final seen = <String>{};
+  final all = orders.where((o) => o.id.isEmpty || seen.add(o.id)).toList();
+  final completed = all.where((o) => o.status == 'completed').toList();
+  final open = all.where((o) => !isFinalOrder(o)).length;
+  int sum(Iterable<Order> os) => os.fold(0, (a, o) => a + o.exchangeMmk);
+  int fees(Iterable<Order> os) => os.fold(0, (a, o) => a + o.feeMmk);
+  bool cancelled(Order o) => o.status == 'cancelled' || o.status == 'refunded';
   if (role == 'admin') {
+    final currency = <String, int>{};
+    for (final o in completed.where((o) => !o.isAccount)) {
+      currency[o.currency] = (currency[o.currency] ?? 0) + o.exchangeMmk;
+    }
     return ProfileStats(
       tradedMmk: sum(completed),
-      feesMmk: completed.fold(0, (a, o) => a + o.feeMmk),
+      feesMmk: fees(completed),
       completedCount: completed.length,
       openCount: open,
+      cancelledCount: all.where(cancelled).length,
+      moneyMmk: sum(completed.where((o) => !o.isAccount)),
+      accountMmk: sum(completed.where((o) => o.isAccount)),
+      currencyMmk: currency,
     );
   }
-  final asAgent =
-      completed.where((o) => o.resolvedAgentId == uid).toList();
+  final asAgent = completed.where((o) => o.resolvedAgentId == uid).toList();
   final asBuyer = completed.where((o) => o.buyerId == uid).toList();
   if (role == 'agent') {
     return ProfileStats(
       tradedMmk: sum(asAgent),
+      feesMmk: fees(asBuyer),
       completedCount: asAgent.length,
       openCount: open,
       asBuyerMmk: sum(asBuyer),
       asBuyerCount: asBuyer.length,
+      cancelledCount: all
+          .where((o) => o.resolvedAgentId == uid && cancelled(o))
+          .length,
+      agentSoldMmk:
+          sum(asAgent.where((o) => o.direction == 'buy' || o.isAccount)),
+      agentBoughtMmk:
+          sum(asAgent.where((o) => o.direction != 'buy' && !o.isAccount)),
     );
   }
-  // User / agent-pending: bought = money buy + account buy;
-  // sold = money sell + account sales as seller.
   final bought = asBuyer.where((o) => o.direction == 'buy');
   final sold = [
     ...asBuyer.where((o) => o.direction != 'buy' && !o.isAccount),
@@ -727,12 +814,50 @@ ProfileStats computeProfileStats(
   return ProfileStats(
     boughtMmk: sum(bought),
     soldMmk: sum(sold),
+    feesMmk: fees(asBuyer),
     completedCount: mine.length,
     openCount: open,
+    cancelledCount: all
+        .where((o) =>
+            (o.buyerId == uid || o.resolvedAgentId == uid) && cancelled(o))
+        .length,
   );
 }
 
-/// Stats card + recent completed history, fed by the same
+/// Completed exchange volume per month for the last [months]
+/// months, oldest first, anchored on the latest completed
+/// order (so real data always shows) or now when empty.
+/// Legacy orders without createdAt are skipped here only.
+List<(DateTime, int)> monthlyVolume(List<Order> orders,
+    {int months = 6, String? uid, String role = 'admin'}) {
+  final seen = <String>{};
+  var completed = orders
+      .where((o) => o.id.isEmpty || seen.add(o.id))
+      .where((o) => o.status == 'completed' && o.createdAt != null);
+  if (role == 'agent' && uid != null) {
+    completed = completed.where((o) => o.resolvedAgentId == uid);
+  } else if (role != 'admin' && uid != null) {
+    completed =
+        completed.where((o) => o.buyerId == uid || o.resolvedAgentId == uid);
+  }
+  final list = completed.toList();
+  final anchor = list.isEmpty
+      ? DateTime.now()
+      : list.map((o) => o.createdAt!).reduce((a, b) => a.isAfter(b) ? a : b);
+  final out = <(DateTime, int)>[];
+  for (var i = months - 1; i >= 0; i--) {
+    final month = DateTime(anchor.year, anchor.month - i);
+    final total = list
+        .where((o) =>
+            o.createdAt!.year == month.year &&
+            o.createdAt!.month == month.month)
+        .fold(0, (a, o) => a + o.exchangeMmk);
+    out.add((month, total));
+  }
+  return out;
+}
+
+/// Finance dashboard (summary + monthly + full history), fed by the same
 /// role-scoped stream as the Orders tab (admin all; everyone
 /// else incoming-as-agent/seller merged with own-as-buyer, so
 /// account sales show too). Stateful so the stream is created
@@ -848,40 +973,36 @@ class _ProfileStatsSectionState extends State<_ProfileStatsSection> {
                 height: kMyLineHeight)),
       );
 
+  Widget _safeSection(Widget Function() build) {
+    try {
+      return build();
+    } catch (_) {
+      return const Padding(
+        padding: EdgeInsets.fromLTRB(16, 8, 16, 0),
+        child: TpErrorCard(),
+      );
+    }
+  }
+
   Widget _statsAndHistory(BuildContext context, List<Order> orders,
       String uid, String role) {
     final stats = computeProfileStats(orders, uid, role);
-    // Dedupe by id (merged streams / legacy docs can repeat an
-    // order; duplicate keys in the history Column throw and
-    // grey the tab in release).
     final seen = <String>{};
-    final recent = orders
-        .where((o) => o.status == 'completed')
-        .where((o) => o.id.isEmpty || seen.add(o.id))
-        .take(5)
-        .toList();
+    final history = orders.where((o) => o.id.isEmpty || seen.add(o.id)).toList()
+      ..sort((a, b) => (b.createdAt ?? DateTime(2000))
+          .compareTo(a.createdAt ?? DateTime(2000)));
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        SectionTitle(l10n('tradingStats')),
-        _statsCard(role, stats),
-        SectionTitle(l10n('orderHistory'),
-            action: l10n('seeAll'),
-            onAction: () => Navigator.of(context).push(
-                  MaterialPageRoute(
-                    builder: (_) => OrderHistoryScreen(
-                      l10n: l10n,
-                      myanmar: l10n.my,
-                      onLanguageChanged:
-                          widget.onLanguageChanged,
-                      streamFactory: _factory!,
-                    ),
-                  ),
-                )),
-        if (recent.isEmpty)
+        SectionTitle(l10n('finance')),
+        _safeSection(() => _statsCard(role, stats)),
+        SectionTitle(l10n('monthlySummary')),
+        _safeSection(() => _monthlyCard(orders, uid, role)),
+        if (role == 'admin') _safeSection(() => _adminSplitCard(stats)),
+        SectionTitle(l10n('orderHistory')),
+        if (history.isEmpty)
           Padding(
-            padding:
-                const EdgeInsets.symmetric(horizontal: 16),
+            padding: const EdgeInsets.symmetric(horizontal: 16),
             child: Text(l10n('noHistoryOrders'),
                 style: const TextStyle(
                     fontSize: 12.5,
@@ -890,37 +1011,19 @@ class _ProfileStatsSectionState extends State<_ProfileStatsSection> {
           )
         else
           Padding(
-            padding:
-                const EdgeInsets.symmetric(horizontal: 16),
-            child: Column(
-                children: [
-                  for (var i = 0; i < recent.length; i++)
-                    _safeRow(context, recent[i], i),
-                ]),
+            padding: const EdgeInsets.symmetric(horizontal: 16),
+            child: Column(children: [
+              for (var i = 0; i < history.length; i++)
+                _safeRow(context, history[i], i),
+            ]),
           ),
       ],
     );
   }
 
-  Widget _statsCard(String role, ProfileStats s) {
-    String mmk(int v) => '${formatMmk(v)} MMK';
-    final tiles = <(String, String)>[
-      if (role == 'admin') ...[
-        (l10n('platformVolume'), mmk(s.tradedMmk)),
-        (l10n('feesCollected'), mmk(s.feesMmk)),
-      ] else if (role == 'agent') ...[
-        (l10n('totalTraded'), mmk(s.tradedMmk)),
-        if (s.asBuyerCount > 0)
-          (l10n('asBuyer'), '${mmk(s.asBuyerMmk)} (${s.asBuyerCount})'),
-      ] else ...[
-        (l10n('totalBought'), mmk(s.boughtMmk)),
-        (l10n('totalSold'), mmk(s.soldMmk)),
-      ],
-      (l10n('completedOrdersCount'), '${s.completedCount}'),
-      (l10n('openOrdersCount'), '${s.openCount}'),
-    ];
+  Widget _cardShell({required Key key, required Widget child}) {
     return Card(
-      key: const ValueKey('profileStatsCard'),
+      key: key,
       margin: const EdgeInsets.symmetric(horizontal: 16),
       elevation: 0,
       color: TpColors.card,
@@ -928,34 +1031,153 @@ class _ProfileStatsSectionState extends State<_ProfileStatsSection> {
         borderRadius: BorderRadius.circular(12),
         side: const BorderSide(color: TpColors.border),
       ),
-      child: Padding(
-        padding: const EdgeInsets.all(12),
-        child: Wrap(
-          spacing: 12,
-          runSpacing: 12,
-          children: tiles
-              .map((t) => SizedBox(
-                    width: 150,
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(t.$1,
-                            style: const TextStyle(
-                                fontSize: 12,
-                                color: TpColors.muted,
-                                height: kMyLineHeight)),
-                        const SizedBox(height: 2),
-                        Text(t.$2,
-                            style: const TextStyle(
-                                fontSize: 15,
-                                fontWeight: FontWeight.w800,
-                                color: TpColors.blue,
-                                height: kMyLineHeight)),
-                      ],
-                    ),
-                  ))
-              .toList(),
+      child: Padding(padding: const EdgeInsets.all(12), child: child),
+    );
+  }
+
+  Widget _monthlyCard(List<Order> orders, String uid, String role) {
+    final months = monthlyVolume(orders, uid: uid, role: role);
+    final maxV = months.fold(0, (a, m) => m.$2 > a ? m.$2 : a);
+    return _cardShell(
+      key: const ValueKey('financeMonthlyCard'),
+      child: Column(children: [
+        for (final (month, total) in months)
+          Padding(
+            padding: const EdgeInsets.symmetric(vertical: 3),
+            child: Row(children: [
+              SizedBox(
+                width: 62,
+                child: Text(
+                    '${month.month.toString().padLeft(2, '0')}/${month.year}',
+                    style: const TextStyle(
+                        fontSize: 12,
+                        color: TpColors.muted,
+                        height: kMyLineHeight)),
+              ),
+              Expanded(
+                child: ClipRRect(
+                  borderRadius: BorderRadius.circular(4),
+                  child: LinearProgressIndicator(
+                    value: maxV == 0 ? 0 : total / maxV,
+                    minHeight: 10,
+                    backgroundColor: TpColors.blueLight,
+                    color: TpColors.blue,
+                  ),
+                ),
+              ),
+              const SizedBox(width: 8),
+              Flexible(
+                child: Text(formatMmk(total),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    textAlign: TextAlign.right,
+                    style: const TextStyle(
+                        fontSize: 12,
+                        fontWeight: FontWeight.w700,
+                        height: kMyLineHeight)),
+              ),
+            ]),
+          ),
+      ]),
+    );
+  }
+
+  Widget _adminSplitCard(ProfileStats s) {
+    final currencies = s.currencyMmk.entries.toList()
+      ..sort((a, b) => b.value.compareTo(a.value));
+    Widget row(String label, int value, Color color) => Padding(
+          padding: const EdgeInsets.symmetric(vertical: 3),
+          child: Row(children: [
+            Expanded(
+              child: Text(label,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style:
+                      const TextStyle(fontSize: 12.5, height: kMyLineHeight)),
+            ),
+            Text('${formatMmk(value)} MMK',
+                style: TextStyle(
+                    fontSize: 12.5,
+                    fontWeight: FontWeight.w700,
+                    color: color,
+                    height: kMyLineHeight)),
+          ]),
+        );
+    return Padding(
+      padding: const EdgeInsets.only(top: 12),
+      child: _cardShell(
+        key: const ValueKey('financeAdminSplitCard'),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            row(l10n('moneyTrades'), s.moneyMmk, TpColors.blue),
+            row(l10n('accountTrades'), s.accountMmk, TpColors.gold),
+            if (currencies.isNotEmpty) ...[
+              const Divider(height: 16, color: TpColors.border),
+              Text(l10n('currencySplit'),
+                  style: const TextStyle(
+                      fontSize: 12,
+                      fontWeight: FontWeight.w700,
+                      color: TpColors.muted,
+                      height: kMyLineHeight)),
+              for (final e in currencies) row(e.key, e.value, TpColors.green),
+            ],
+          ],
         ),
+      ),
+    );
+  }
+
+  Widget _statsCard(String role, ProfileStats s) {
+    String mmk(int v) => '${formatMmk(v)} MMK';
+    final tiles = <(String, String, Color)>[
+      if (role == 'admin') ...[
+        (l10n('platformVolume'), mmk(s.tradedMmk), TpColors.blue),
+        (l10n('feesCollected'), mmk(s.feesMmk), TpColors.gold),
+      ] else if (role == 'agent') ...[
+        (l10n('totalTraded'), mmk(s.tradedMmk), TpColors.blue),
+        (l10n('agentSold'), mmk(s.agentSoldMmk), TpColors.green),
+        (l10n('agentBought'), mmk(s.agentBoughtMmk), TpColors.red),
+        (l10n('successRate'), '${(s.successRate * 100).round()}%', TpColors.gold),
+        if (s.asBuyerCount > 0)
+          (l10n('asBuyer'), '${mmk(s.asBuyerMmk)} (${s.asBuyerCount})',
+              TpColors.blue),
+      ] else ...[
+        (l10n('totalBought'), mmk(s.boughtMmk), TpColors.green),
+        (l10n('totalSold'), mmk(s.soldMmk), TpColors.red),
+        (l10n('feesPaid'), mmk(s.feesMmk), TpColors.gold),
+      ],
+      (l10n('completedOrdersCount'), '${s.completedCount}', TpColors.blue),
+      (l10n('openOrdersCount'), '${s.openCount}', TpColors.blue),
+      (l10n('cancelledOrders'), '${s.cancelledCount}', TpColors.red),
+    ];
+    return _cardShell(
+      key: const ValueKey('profileStatsCard'),
+      child: Wrap(
+        spacing: 12,
+        runSpacing: 12,
+        children: tiles
+            .map((t) => SizedBox(
+                  width: 150,
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(t.$1,
+                          style: const TextStyle(
+                              fontSize: 12,
+                              color: TpColors.muted,
+                              height: kMyLineHeight)),
+                      const SizedBox(height: 2),
+                      Text(t.$2,
+                          style: TextStyle(
+                              fontSize: 15,
+                              fontWeight: FontWeight.w800,
+                              color: t.$3,
+                              height: kMyLineHeight)),
+                    ],
+                  ),
+                ))
+            .toList(),
       ),
     );
   }

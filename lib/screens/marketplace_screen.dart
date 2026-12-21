@@ -10,7 +10,6 @@ import '../services/auth_service.dart';
 import '../services/listings_store.dart';
 import '../widgets.dart';
 import 'account_market_screen.dart';
-import 'agent_apply_intro_screen.dart';
 
 /// Marketplace tab, Binance P2P style.
 ///
@@ -280,47 +279,13 @@ class _MarketplaceScreenState extends State<MarketplaceScreen> {
         _ => l10n('listingPausedBounds'),
       };
 
-  /// The top action button, by role — null when there is none.
-  /// The public "+ Listing တင်ရန်" button is gone: only approved
-  /// agents post listings, from their dashboard (Profile menu).
-  /// Agents/admins get no button here: the "Agent Dashboard"
-  /// button was removed 2026-12-07 as redundant with the Profile
-  /// menu entry. Auth is read nullable so the Marketplace still renders
-  /// if the auth provider is not wired yet.
+  /// The top action button: signed-out users get the Google
+  /// sign-in prompt; signed-in users get none. Agent
+  /// application lives only in Profile (Gary, 2026-12-21) —
+  /// no "Apply to be an agent" entry in Marketplace.
   Widget? _roleActionButton(BuildContext context) {
     final auth = context.watch<AuthService?>();
-    final signedIn = auth != null && auth.isSignedIn;
-    final isAgentOrAdmin = auth != null &&
-        auth.isSignedIn &&
-        (auth.currentRole == 'agent' || auth.currentRole == 'admin');
-    // Agents/admins reach the dashboard via the Profile menu.
-    if (isAgentOrAdmin) return null;
-    if (signedIn) {
-      return OutlinedButton.icon(
-        key: const ValueKey('applyAgentButton'),
-        onPressed: () => Navigator.of(context).push(
-          MaterialPageRoute(
-            builder: (_) => AgentApplyIntroScreen(
-                l10n: l10n,
-                myanmar: l10n.my,
-                onLanguageChanged: widget.onLanguageChanged),
-          ),
-        ),
-        icon: const Icon(Icons.person_add_outlined, size: 18),
-        label: Text(l10n('applyToBeAgent'),
-            style: const TextStyle(
-                fontSize: 14,
-                fontWeight: FontWeight.w700,
-                height: kMyLineHeight)),
-        style: OutlinedButton.styleFrom(
-          foregroundColor: TpColors.blue,
-          side: const BorderSide(color: TpColors.blue),
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(10),
-          ),
-        ),
-      );
-    }
+    if (auth != null && auth.isSignedIn) return null;
     return GoogleSignInButton(
       key: const ValueKey('marketplaceSignInButton'),
       label: l10n('signInWithGoogle'),

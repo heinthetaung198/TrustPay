@@ -186,6 +186,8 @@ void main() {
       expect(s.soldMmk, 130000); // 50k money sell + 80k account sale
       expect(s.completedCount, 3);
       expect(s.openCount, 1);
+      expect(s.feesMmk, 1500);
+      expect(s.cancelledCount, 1);
     });
     test('agent: traded volume + as-buyer separate', () {
       final orders = [
@@ -203,6 +205,9 @@ void main() {
       expect(s.asBuyerMmk, 30000);
       expect(s.asBuyerCount, 1);
       expect(s.openCount, 1);
+      expect(s.agentSoldMmk, 200000);
+      expect(s.agentBoughtMmk, 0);
+      expect(s.successRate, 1.0);
     });
     test('admin: platform volume + fees, completed only', () {
       final s = computeProfileStats(_sample(), 'me', 'admin');
@@ -210,12 +215,22 @@ void main() {
       expect(s.feesMmk, 2300);
       expect(s.completedCount, 3);
       expect(s.openCount, 1);
+      expect(s.cancelledCount, 1);
+      expect(s.moneyMmk, 150000);
+      expect(s.accountMmk, 80000);
+      expect(s.currencyMmk, {'USD': 150000});
+    });
+    test('monthlyVolume last 6 months anchored on latest', () {
+      final months = monthlyVolume(_sample(), uid: 'me', role: 'user');
+      expect(months.length, 6);
+      expect(months.last.$2, 230000);
+      expect(months.first.$2, 0);
     });
   });
 
-  group('Profile stats UI Myanmar 390', () {
+  group('Finance dashboard UI Myanmar 390', () {
     for (final role in ['admin', 'agent', 'user']) {
-      testWidgets('$role stats + history, no overflow', (tester) async {
+      testWidgets('$role finance dashboard, no overflow', (tester) async {
         tester.view.physicalSize = const Size(390, 844);
         tester.view.devicePixelRatio = 1.0;
         addTearDown(tester.view.resetPhysicalSize);
@@ -238,10 +253,20 @@ void main() {
         ));
         await tester.pumpAndSettle();
         expect(find.byKey(const ValueKey('profileStatsCard')),
+            findsNothing);
+        if (role == 'admin') {
+          await expectLater(find.byType(MaterialApp),
+              matchesGoldenFile('goldens/profile_clean_my_390.png'));
+        }
+        await tester.tap(find.byKey(const ValueKey('financeSubTab')));
+        await tester.pumpAndSettle();
+        expect(find.byKey(const ValueKey('profileStatsCard')),
+            findsOneWidget);
+        expect(find.byKey(const ValueKey('financeMonthlyCard')),
             findsOneWidget);
         expect(tester.takeException(), isNull);
         await expectLater(find.byType(MaterialApp),
-            matchesGoldenFile('goldens/profile_${role}_my_390.png'));
+            matchesGoldenFile('goldens/finance_${role}_my_390.png'));
       });
     }
   });
@@ -289,13 +314,16 @@ void main() {
       ]);
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 100));
+      expect(find.text('Telegram connected'), findsOneWidget);
+      await tester.tap(find.byKey(const ValueKey('financeSubTab')));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 100));
       expect(tester.takeException(), isNull);
       expect(find.byKey(const ValueKey('profileStatsCard')),
           findsOneWidget);
-      expect(find.text('Trading summary'), findsOneWidget);
-      expect(find.text('Telegram connected'), findsOneWidget);
+      expect(find.text('Finance'), findsWidgets);
       await expectLater(find.byType(MaterialApp),
-          matchesGoldenFile('goldens/profile_admin_en_390.png'));
+          matchesGoldenFile('goldens/finance_admin_en_390.png'));
       expect(orders.orders, isEmpty); // fake unused guard
     });
 
@@ -350,10 +378,12 @@ void main() {
         ),
       ));
       await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('financeSubTab')));
+      await tester.pumpAndSettle();
       expect(tester.takeException(), isNull);
       expect(find.byKey(const ValueKey('profileStatsCard')),
           findsOneWidget);
-      expect(find.text('Trading summary'), findsOneWidget);
+      expect(find.text('Finance'), findsWidgets);
       ErrorWidget.builder = oldBuilder;
     });
 
@@ -382,9 +412,12 @@ void main() {
         ),
       ));
       await tester.pumpAndSettle();
-      // Header/menu/telegram still render; stats shows error line.
       expect(find.text('Telegram connected'), findsOneWidget);
       expect(find.text('My Orders'), findsOneWidget);
+      await tester.tap(find.byKey(const ValueKey('financeSubTab')));
+      await tester.pumpAndSettle();
+      expect(find.text('Something went wrong. Please try again.'),
+          findsOneWidget);
       expect(tester.takeException(), isNull);
       ErrorWidget.builder = oldBuilder;
     });

@@ -253,12 +253,17 @@ void main() {
     expect(find.byKey(const ValueKey('ordersSignInPrompt')),
         findsOneWidget);
 
-    // Profile order history is empty.
+    // Clean Profile: no history mixed in; Finance tab asks
+    // signed-out users to sign in.
     await tester.tap(find.descendant(
         of: find.byType(BottomNavigationBar),
         matching: find.text('Profile')));
     await tester.pumpAndSettle();
-    expect(find.text('No orders yet'), findsOneWidget);
+    expect(find.text('No orders yet'), findsNothing);
+    await tester.tap(find.byKey(const ValueKey('financeSubTab')));
+    await tester.pumpAndSettle();
+    expect(find.text('Sign in to see your finance dashboard.'),
+        findsOneWidget);
   });
 
   testWidgets(
