@@ -145,6 +145,11 @@ void main() {
 
     await tester.pumpWidget(_wrap(_FakeAuth(true), svc, _my));
     await tester.pumpAndSettle();
+    // Form collapsed behind button until tapped.
+    expect(find.byKey(const ValueKey('supportMessageField')), findsNothing);
+    expect(find.byKey(const ValueKey('supportOpenButton')), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('supportOpenButton')));
+    await tester.pumpAndSettle();
     expect(find.byKey(const ValueKey('supportMessageField')), findsOneWidget);
     await tester.enterText(
       find.byKey(const ValueKey('supportMessageField')),
@@ -186,6 +191,21 @@ void main() {
     await expectLater(
       find.byType(MaterialApp),
       matchesGoldenFile('goldens/help_support_my_390.png'),
+    );
+  });
+
+  testWidgets('golden: support form open Myanmar 390px', (tester) async {
+    tester.view.physicalSize = const Size(390, 844);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.resetPhysicalSize);
+    await tester.pumpWidget(_wrap(_FakeAuth(true), _FakeSupport(), _my));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('supportOpenButton')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('supportMessageField')), findsOneWidget);
+    await expectLater(
+      find.byType(MaterialApp),
+      matchesGoldenFile('goldens/support_form_open_my_390.png'),
     );
   });
 

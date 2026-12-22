@@ -131,7 +131,7 @@ class ChatService {
       throw StateError('Firestore is not available.');
     }
     final safeName = senderRole == 'admin'
-        ? 'Admin Gary'
+        ? 'Admin'
         : safeDisplayName(senderName,
             fallback: senderRole == 'agent' ? 'Agent' : 'Buyer');
     await messages.add({

@@ -492,7 +492,8 @@ void main() {
     // Chat opens on the Orders tab with all three participants.
     expect(find.text('You'), findsOneWidget);
     expect(find.text('Test Agent'), findsWidgets);
-    expect(find.text('Admin Gary'), findsOneWidget);
+    expect(find.text('Admin'), findsWidgets);
+    expect(find.text('Admin Gary'), findsNothing);
     // Agent-confirm step: buyer waits, must not pay yet.
     expect(find.textContaining('Do NOT pay yet'), findsOneWidget);
     expect(find.textContaining('Order summary: Buy 10 USD'), findsOneWidget);

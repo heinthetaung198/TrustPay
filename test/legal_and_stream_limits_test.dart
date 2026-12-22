@@ -134,7 +134,7 @@ void main() {
       ]) {
         expect(collect, contains(word), reason: word);
       }
-      expect(_en('pvDeleteBody'), contains('message Admin Gary'));
+      expect(_en('pvDeleteBody'), contains('message Admin'));
       expect(tester.takeException(), isNull);
     });
 

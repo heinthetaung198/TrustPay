@@ -23,6 +23,7 @@ class _SupportFormSectionState extends State<SupportFormSection> {
   final _controller = TextEditingController();
   String _category = 'general';
   bool _busy = false;
+  bool _formOpen = false;
   String? _notice;
   bool _noticeError = false;
   late final SupportService _fallback = FirestoreSupportService();
@@ -117,6 +118,21 @@ class _SupportFormSectionState extends State<SupportFormSection> {
             ),
           )
         else ...[
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 6, 16, 6),
+            child: FilledButton.icon(
+              key: const ValueKey('supportOpenButton'),
+              onPressed: () => setState(() => _formOpen = !_formOpen),
+              icon: Icon(_formOpen
+                  ? Icons.expand_less
+                  : Icons.support_agent_outlined),
+              label: Text(
+                l10n(_formOpen ? 'supportClose' : 'supportOpen'),
+                style: const TextStyle(height: kMyLineHeight),
+              ),
+            ),
+          ),
+          if (_formOpen)
           Card(
             margin: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
             child: Padding(

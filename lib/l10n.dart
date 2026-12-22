@@ -186,8 +186,8 @@ const Map<String, (String, String)> _strings = {
       'Waiting for the agent/seller to confirm the price. Do NOT pay yet — pay only after confirmation. The agent should confirm quickly.',
       'Agent/ရောင်းသူက ဈေး အတည်ပြုရန် စောင့်နေပါသည်။ ငွေ မပေးချေပါနှင့် — အတည်ပြုပြီးမှသာ ပေးချေပါ။ Agent က မြန်မြန် အတည်ပြုပေးပါ။'),
   'agentConfirmedPayNow': (
-      'Price confirmed. Buyer may now pay Admin Gary — Admin Gary will send the KPay number in this chat.',
-      'ဈေး အတည်ပြုပြီးပါပြီ။ ဝယ်သူက Admin Gary ထံ ငွေ ပေးချေနိုင်ပါပြီ — KPay နံပါတ်ကို Admin Gary က ဒီ chat မှာ ပို့ပေးပါမယ်။'),
+      'Price confirmed. Buyer may now pay Admin — Admin will send the KPay number in this chat.',
+      'ဈေး အတည်ပြုပြီးပါပြီ။ ဝယ်သူက Admin ထံ ငွေ ပေးချေနိုင်ပါပြီ — KPay နံပါတ်ကို Admin က ဒီ chat မှာ ပို့ပေးပါမယ်။'),
   'orderRejected': ('Order rejected', 'အော်ဒါ ပယ်ချလိုက်ပါပြီ'),
   // Order window (Gary 2026-12-19: money 30 min, account
   // 2 hours; paid/disputed never auto-cancel).
@@ -206,18 +206,18 @@ const Map<String, (String, String)> _strings = {
   // step; from 'paid' on there is no auto-cancel.
   'stepPaid': ('I have paid', 'ငွေလွှဲပြီးပြီ'),
   'stepPaidBody': (
-    'Only tap after you have sent the money to Admin Gary. After this, the order will not auto-cancel.',
-    'Admin Gary ထံ ငွေ လွှဲပြီးမှသာ နှိပ်ပါ။ ဒီနောက်ပိုင်း အော်ဒါ အလိုအလျောက် ပယ်ဖျက်မည် မဟုတ်ပါ။'),
+    'Only tap after you have sent the money to Admin. After this, the order will not auto-cancel.',
+    'Admin ထံ ငွေ လွှဲပြီးမှသာ နှိပ်ပါ။ ဒီနောက်ပိုင်း အော်ဒါ အလိုအလျောက် ပယ်ဖျက်မည် မဟုတ်ပါ။'),
   'stepPaidDone': (
-    'Buyer has paid. Admin Gary will confirm receipt.',
-    'ဝယ်သူ ငွေလွှဲပြီးပါပြီ။ Admin Gary က ငွေရကြောင်း အတည်ပြုပေးပါမည်။'),
+    'Buyer has paid. Admin will confirm receipt.',
+    'ဝယ်သူ ငွေလွှဲပြီးပါပြီ။ Admin က ငွေရကြောင်း အတည်ပြုပေးပါမည်။'),
   'stepPaymentReceived': ('Payment received', 'ငွေရပြီ'),
   'stepPaymentReceivedBody': (
     'Only tap after the money has arrived. The agent/seller will then send.',
     'ငွေ ရောက်ပြီးမှသာ နှိပ်ပါ။ ပြီးရင် Agent/ရောင်းသူက ပို့ပေးပါမည်။'),
   'stepPaymentReceivedDone': (
-    'Admin Gary received the payment. Agent/seller, please send now.',
-    'Admin Gary ငွေ ရပြီးပါပြီ။ Agent/ရောင်းသူ အခု ပို့ပေးပါ။'),
+    'Admin received the payment. Agent/seller, please send now.',
+    'Admin ငွေ ရပြီးပါပြီ။ Agent/ရောင်းသူ အခု ပို့ပေးပါ။'),
   'stepSent': ('Sent', 'ပို့ပြီးပြီ'),
   'stepSentBody': (
     'Only tap after you have sent the money to the buyer.',
@@ -266,15 +266,15 @@ const Map<String, (String, String)> _strings = {
   'statusCompleted': ('Completed', 'ပြီးစီးပြီး'),
   'statusDisputed': ('Disputed', 'အငြင်းပွားနေ'),
   // Dispute path (audit M9): any participant can raise it from
-  // an open order; Admin Gary then resolves it.
+  // an open order; Admin then resolves it.
   'raiseDispute': ('Raise dispute', 'အငြင်းပွားမှု တင်ရန်'),
   'disputeConfirmTitle': ('Raise a dispute?', 'အငြင်းပွားမှု တင်မလား?'),
   'disputeConfirmBody': (
-    'Only raise a dispute after payment. Admin Gary will review this order and decide. The order will not auto-cancel while disputed. Explain the problem in the chat.',
-    'ငွေ ပေးချေပြီးမှသာ အငြင်းပွားမှု တင်ပါ။ Admin Gary က ဒီအော်ဒါကို စစ်ပြီး ဆုံးဖြတ်ပေးပါမယ်။ အငြင်းပွားနေချိန် အော်ဒါ အလိုအလျောက် ပယ်ဖျက်မည် မဟုတ်ပါ။ ပြဿနာကို chat မှာ ရှင်းပြပေးပါ။'),
+    'Only raise a dispute after payment. Admin will review this order and decide. The order will not auto-cancel while disputed. Explain the problem in the chat.',
+    'ငွေ ပေးချေပြီးမှသာ အငြင်းပွားမှု တင်ပါ။ Admin က ဒီအော်ဒါကို စစ်ပြီး ဆုံးဖြတ်ပေးပါမယ်။ အငြင်းပွားနေချိန် အော်ဒါ အလိုအလျောက် ပယ်ဖျက်မည် မဟုတ်ပါ။ ပြဿနာကို chat မှာ ရှင်းပြပေးပါ။'),
   'disputeRaised': (
-    'Dispute raised. Admin Gary will review this order.',
-    'အငြင်းပွားမှု တင်ပြီးပါပြီ။ Admin Gary က ဒီအော်ဒါကို စစ်ပေးပါမယ်။'),
+    'Dispute raised. Admin will review this order.',
+    'အငြင်းပွားမှု တင်ပြီးပါပြီ။ Admin က ဒီအော်ဒါကို စစ်ပေးပါမယ်။'),
   // Admin dispute resolution (re-audit 2026-12-20): distinct
   // outcomes — completed releases/marks sold, cancelled and
   // refunded return an account listing to active.
@@ -318,10 +318,10 @@ const Map<String, (String, String)> _strings = {
   'statusRefunded': ('Refunded', 'ငွေပြန်အမ်းပြီး'),
   // Chat participants & notification
   'you': ('You', 'သင်'),
-  'adminGary': ('Admin Gary', 'Admin Gary'),
+  'adminLabel': ('Admin', 'Admin'),
   'adminWillSendKpay': (
-      'Admin Gary will send the KPay number in this chat',
-      'Admin Gary က ဒီ chat ထဲမှာ KPay နံပါတ် ပို့ပေးပါမယ်'),
+      'Admin will send the KPay number in this chat',
+      'Admin က ဒီ chat ထဲမှာ KPay နံပါတ် ပို့ပေးပါမယ်'),
   'notifyAdminAgent': ('Notify Admin & Agent',
       'Admin နှင့် Agent ကို အကြောင်းကြားရန်'),
   'notiSent': ('Notification sent to Admin & Agent',
@@ -357,8 +357,8 @@ const Map<String, (String, String)> _strings = {
   'applicationPending': ('Application pending',
       'လျှောက်လွှာ စောင့်ဆိုင်းနေသည်'),
   'applicationUnderReview': (
-      'Your application is under review. Admin Gary will approve it soon.',
-      'သင့်လျှောက်လွှာကို စစ်ဆေးနေပါတယ်။ Admin Gary က မကြာခင် အတည်ပြုပေးပါမယ်။'),
+      'Your application is under review. Admin will approve it soon.',
+      'သင့်လျှောက်လွှာကို စစ်ဆေးနေပါတယ်။ Admin က မကြာခင် အတည်ပြုပေးပါမယ်။'),
   'applicationApproved': ('Application approved',
       'လျှောက်လွှာ အတည်ပြုပြီး'),
   'applicationRejected': ('Application rejected',
@@ -416,11 +416,11 @@ const Map<String, (String, String)> _strings = {
   'boostActive': ('Boost active', 'Boost active ဖြစ်နေသည်'),
   'requestBoost': ('Request Boost', 'Boost တောင်းရန်'),
   'boostComingSoon': (
-      'Boost requests are coming soon — please contact Admin Gary for now.',
-      'Boost တောင်းခြင်းက မကြာခင် ရပါမယ် — အခု Admin Gary ကို ဆက်သွယ်ပေးပါ။'),
+      'Boost requests are coming soon — please contact Admin for now.',
+      'Boost တောင်းခြင်းက မကြာခင် ရပါမယ် — အခု Admin ကို ဆက်သွယ်ပေးပါ။'),
   'boostRequestedNote': (
-      'Boost requested. Admin Gary will contact you.',
-      'Boost တောင်းပြီးပြီ။ Admin Gary က ဆက်သွယ်ပါမယ်။'),
+      'Boost requested. Admin will contact you.',
+      'Boost တောင်းပြီးပြီ။ Admin က ဆက်သွယ်ပါမယ်။'),
   'signInWithGoogle': ('Sign in with Google', 'Google ဖြင့် ဝင်ရောက်ရန်'),
   'signInToContinue': ('Sign in to continue',
       'ဆက်လုပ်ရန် ဝင်ရောက်ပေးပါ'),
@@ -519,34 +519,34 @@ const Map<String, (String, String)> _strings = {
       'လက်ခံရရှိတဲ့ အကြောင်းကြားချက်တွေ ဒီမှာ ပေါ်လာမယ်'),
   'about': ('About', 'အကြောင်း'),
   'aboutBody': (
-      'TrustPay is a P2P escrow platform. Your money stays with Admin Gary, the escrow holder, until the trade is confirmed — so you cannot be scammed.',
-      'TrustPay က P2P escrow (ကြားခံငွေထိန်းသိမ်းမှု) platform ဖြစ်ပါတယ်။ အရောင်းအဝယ် အတည်ပြုပြီးမှသာ ငွေကို လွှဲပေးတာမို့ လိမ်မခံရပါဘူး — အဲဒီအချိန်အထိ ငွေက escrow (ကြားခံငွေထိန်းသိမ်းမှု) ကိုင်သူ Admin Gary ထံမှာ ရှိနေပါတယ်။'),
+      'TrustPay is a P2P escrow platform. Your money stays with Admin, the escrow holder, until the trade is confirmed — so you cannot be scammed.',
+      'TrustPay က P2P escrow (ကြားခံငွေထိန်းသိမ်းမှု) platform ဖြစ်ပါတယ်။ အရောင်းအဝယ် အတည်ပြုပြီးမှသာ ငွေကို လွှဲပေးတာမို့ လိမ်မခံရပါဘူး — အဲဒီအချိန်အထိ ငွေက escrow (ကြားခံငွေထိန်းသိမ်းမှု) ကိုင်သူ Admin ထံမှာ ရှိနေပါတယ်။'),
   'appVersion': ('Version 0.1.0', 'ဗားရှင်း 0.1.0'),
   // Help
   'howEscrowWorks': ('How escrow works', 'Escrow (ကြားခံငွေထိန်းသိမ်းမှု) က ဘယ်လို အလုပ်လုပ်လဲ'),
   'howEscrowWorksBody': (
-      '1. Pick a listing and place an order.\n2. Send the payment to Admin Gary with KPay — Admin Gary will send the KPay number in the chat.\n3. Admin Gary confirms the payment and tells the agent to send the money.\n4. You receive the money. If anything goes wrong, Admin Gary holds the money until it is sorted out.',
-      '၁။ Listing ရွေးပြီး အော်ဒါ တင်ပါ။\n၂။ Admin Gary ထံ KPay နဲ့ ပေးချေပါ — KPay နံပါတ်ကို Admin Gary က chat ထဲမှာ ပို့ပေးပါမယ်။\n၃။ Admin Gary က ငွေရတာ အတည်ပြုပြီး agent ကို ငွေပို့ခိုင်းပါမယ်။\n၄။ သင် ငွေ လက်ခံရရှိပါမယ်။ တစ်ခုခု မှားယွင်းရင် Admin Gary က ငွေ ကိုင်ထားပြီး ဖြေရှင်းပေးပါမယ်။'),
+      '1. Pick a listing and place an order.\n2. Send the payment to Admin with KPay — Admin will send the KPay number in the chat.\n3. Admin confirms the payment and tells the agent to send the money.\n4. You receive the money. If anything goes wrong, Admin holds the money until it is sorted out.',
+      '၁။ Listing ရွေးပြီး အော်ဒါ တင်ပါ။\n၂။ Admin ထံ KPay နဲ့ ပေးချေပါ — KPay နံပါတ်ကို Admin က chat ထဲမှာ ပို့ပေးပါမယ်။\n၃။ Admin က ငွေရတာ အတည်ပြုပြီး agent ကို ငွေပို့ခိုင်းပါမယ်။\n၄။ သင် ငွေ လက်ခံရရှိပါမယ်။ တစ်ခုခု မှားယွင်းရင် Admin က ငွေ ကိုင်ထားပြီး ဖြေရှင်းပေးပါမယ်။'),
   'howToBuy': ('How to buy', 'ဘယ်လို ဝယ်မလဲ'),
   'howToBuyBody': (
-      'Go to Marketplace, pick a currency and a listing, enter the amount and confirm. The order opens a chat with the agent and Admin Gary.',
-      'Marketplace မှာ ငွေကြေးနဲ့ Listing ရွေးပြီး ပမာဏ ထည့်ကာ အတည်ပြုပါ။ အော်ဒါက agent နဲ့ Admin Gary ပါတဲ့ chat ကို ဖွင့်ပေးပါမယ်။'),
+      'Go to Marketplace, pick a currency and a listing, enter the amount and confirm. The order opens a chat with the agent and Admin.',
+      'Marketplace မှာ ငွေကြေးနဲ့ Listing ရွေးပြီး ပမာဏ ထည့်ကာ အတည်ပြုပါ။ အော်ဒါက agent နဲ့ Admin ပါတဲ့ chat ကို ဖွင့်ပေးပါမယ်။'),
   'howToSell': ('How to sell', 'ဘယ်လို ရောင်းမလဲ'),
   'howToSellBody': (
-      'Go to Marketplace, switch to Sell, pick a listing, enter the amount and confirm. The agent sends you the money after Admin Gary confirms the trade.',
-      'Marketplace မှာ Sell ကို ပြောင်းပြီး Listing ရွေးကာ ပမာဏ ထည့်ပြီး အတည်ပြုပါ။ Admin Gary က အရောင်းအဝယ် အတည်ပြုပြီးမှ agent က သင့်ကို ငွေပို့ပါမယ်။'),
+      'Go to Marketplace, switch to Sell, pick a listing, enter the amount and confirm. The agent sends you the money after Admin confirms the trade.',
+      'Marketplace မှာ Sell ကို ပြောင်းပြီး Listing ရွေးကာ ပမာဏ ထည့်ပြီး အတည်ပြုပါ။ Admin က အရောင်းအဝယ် အတည်ပြုပြီးမှ agent က သင့်ကို ငွေပို့ပါမယ်။'),
   'escrowFeeTitle': ('The 1% fee', '1% အခ'),
   'escrowFeeBody': (
       'Every trade costs a 1% escrow fee on the exchange value. You always see the fee and the total before you confirm.',
       'အရောင်းအဝယ်တိုင်းမှာ လဲလှယ်တန်ဖိုးရဲ့ 1% အခ ကောက်ပါတယ်။ အတည်ပြုခင် အခနဲ့ စုစုပေါင်းကို အမြဲ မြင်ရပါမယ်။'),
   'paymentsManualTitle': ('Payments are manual', 'ပေးချေမှုက လူကိုယ်တိုင် လုပ်ရပါတယ်'),
   'paymentsManualBody': (
-      'There is no automatic payment inside the app. You pay Admin Gary with KPay, and the agent sends the money the same way. Admin Gary will send the KPay number in the chat — never send money to a KPay number from anyone else.',
-      'App ထဲမှာ အလိုအလျောက် ပေးချေမှု မရှိပါ။ Admin Gary ကို KPay နဲ့ ပေးချေပြီး agent ကလည်း အဲဒီလိုပဲ ငွေပို့ပါတယ်။ KPay နံပါတ်ကို Admin Gary က chat ထဲမှာ ပို့ပေးပါမယ် — တခြားသူ့ရဲ့ KPay နံပါတ်ကို ငွေ လုံးဝ မပို့ပါနဲ့။'),
+      'There is no automatic payment inside the app. You pay Admin with KPay, and the agent sends the money the same way. Admin will send the KPay number in the chat — never send money to a KPay number from anyone else.',
+      'App ထဲမှာ အလိုအလျောက် ပေးချေမှု မရှိပါ။ Admin ကို KPay နဲ့ ပေးချေပြီး agent ကလည်း အဲဒီလိုပဲ ငွေပို့ပါတယ်။ KPay နံပါတ်ကို Admin က chat ထဲမှာ ပို့ပေးပါမယ် — တခြားသူ့ရဲ့ KPay နံပါတ်ကို ငွေ လုံးဝ မပို့ပါနဲ့။'),
   'needMoreHelp': ('Still need help?', 'နောက်ထပ် အကူအညီ လိုသေးလား'),
   'needMoreHelpBody': (
-      'Message Admin Gary in any order chat.',
-      'အော်ဒါ chat တစ်ခုခုမှာ Admin Gary ကို စာပို့ပါ။'),
+      'Message Admin in any order chat.',
+      'အော်ဒါ chat တစ်ခုခုမှာ Admin ကို စာပို့ပါ။'),
   // Boost
   'whatIsBoost': ('What is Boost?', 'Boost ဆိုတာ ဘာလဲ'),
   'whatIsBoostBody': (
@@ -554,25 +554,25 @@ const Map<String, (String, String)> _strings = {
       'Boost ဆိုတာ merchant တွေအတွက် ငွေပေးကြော်ငြာခြင်း ဖြစ်ပါတယ်။ Boost လုပ်ထားတဲ့ merchant ရဲ့ Listing တွေက ပင်မစာမျက်နှာရဲ့ အပေါ်ဆုံးမှာ ပေါ်ပြီး ဝယ်သူတွေ အရင်ဆုံး မြင်ရတာမို့ merchant က ပိုလွယ်လွယ်ရောင်းရပါတယ်။'),
   'boostPriceTitle': ('How much does Boost cost?', 'Boost က ဘယ်လောက် ကျလဲ'),
   'boostPriceBody': (
-      'Boost pricing is set by Admin Gary. There is no fixed price in the app — message Admin Gary to ask about the current Boost price.',
-      'Boost ဈေးကို Admin Gary က သတ်မှတ်ပါတယ်။ App ထဲမှာ သတ်မှတ်ဈေး မရှိပါ — လက်ရှိ Boost ဈေးကို Admin Gary ကို မေးပေးပါ။'),
+      'Boost pricing is set by Admin. There is no fixed price in the app — message Admin to ask about the current Boost price.',
+      'Boost ဈေးကို Admin က သတ်မှတ်ပါတယ်။ App ထဲမှာ သတ်မှတ်ဈေး မရှိပါ — လက်ရှိ Boost ဈေးကို Admin ကို မေးပေးပါ။'),
   'boostNextStep': ('How to get Boost', 'Boost ဘယ်လို ရမလဲ'),
   'boostNextStepBody': (
-      'Message Admin Gary in any order chat and ask about Boost. He will tell you the current price and turn it on for your listings.',
-      'အော်ဒါ chat တစ်ခုခုမှာ Admin Gary ကို စာပို့ပြီး Boost အကြောင်း မေးပါ။ လက်ရှိဈေးကို ပြောပြပြီး သင့် Listing တွေအတွက် ဖွင့်ပေးပါမယ်။'),
+      'Message Admin in any order chat and ask about Boost. He will tell you the current price and turn it on for your listings.',
+      'အော်ဒါ chat တစ်ခုခုမှာ Admin ကို စာပို့ပြီး Boost အကြောင်း မေးပါ။ လက်ရှိဈေးကို ပြောပြပြီး သင့် Listing တွေအတွက် ဖွင့်ပေးပါမယ်။'),
   // Wallet
   'walletNoBalance': ('No in-app balance', 'App ထဲမှာ လက်ကျန်ငွေ မရှိပါ'),
   'walletNoBalanceBody': (
-      'TrustPay does not hold a balance for you in the app. Every payment is made manually with KPay to Admin Gary, who holds the money in escrow until the trade is confirmed.',
-      'TrustPay က App ထဲမှာ သင့်အတွက် လက်ကျန်ငွေ မကိုင်ထားပါ။ ပေးချေမှုတိုင်းကို Admin Gary ထံ KPay နဲ့ လူကိုယ်တိုင် ပေးချေရပြီး၊ အရောင်းအဝယ် အတည်ပြုပြီးမှ ငွေ လွှဲပေးပါတယ်။'),
+      'TrustPay does not hold a balance for you in the app. Every payment is made manually with KPay to Admin, who holds the money in escrow until the trade is confirmed.',
+      'TrustPay က App ထဲမှာ သင့်အတွက် လက်ကျန်ငွေ မကိုင်ထားပါ။ ပေးချေမှုတိုင်းကို Admin ထံ KPay နဲ့ လူကိုယ်တိုင် ပေးချေရပြီး၊ အရောင်းအဝယ် အတည်ပြုပြီးမှ ငွေ လွှဲပေးပါတယ်။'),
   'walletFeeTitle': ('Escrow fee: 1%', 'Escrow (ကြားခံငွေထိန်းသိမ်းမှု) အခ: 1%'),
   'walletFeeBody': (
       'Every trade costs a 1% fee on the exchange value. The fee and the total are shown before you confirm any order.',
       'အရောင်းအဝယ်တိုင်းမှာ လဲလှယ်တန်ဖိုးရဲ့ 1% အခ ကောက်ပါတယ်။ အော်ဒါ အတည်ပြုခင် အခနဲ့ စုစုပေါင်းကို ပြပေးပါတယ်။'),
   'walletHowToPay': ('How to pay', 'ဘယ်လို ပေးချေမလဲ'),
   'walletHowToPayBody': (
-      'Place an order in the Marketplace. Admin Gary will send the KPay number in the order chat — send the exact total shown on the order, then confirm in the chat.',
-      'Marketplace မှာ အော်ဒါ တင်ပါ။ Admin Gary က KPay နံပါတ်ကို အော်ဒါ chat ထဲမှာ ပို့ပေးပါမယ် — အော်ဒါမှာ ပြထားတဲ့ စုစုပေါင်း အတိအကျကို ပို့ပြီး chat မှာ အတည်ပြုပေးပါ။'),
+      'Place an order in the Marketplace. Admin will send the KPay number in the order chat — send the exact total shown on the order, then confirm in the chat.',
+      'Marketplace မှာ အော်ဒါ တင်ပါ။ Admin က KPay နံပါတ်ကို အော်ဒါ chat ထဲမှာ ပို့ပေးပါမယ် — အော်ဒါမှာ ပြထားတဲ့ စုစုပေါင်း အတိအကျကို ပို့ပြီး chat မှာ အတည်ပြုပေးပါ။'),
 
   // Account marketplace (game / monetized accounts)
   'accountMarket': ('Account Market', 'အကောင့်ဈေးကွက်'),
@@ -617,8 +617,8 @@ const Map<String, (String, String)> _strings = {
   'reportListing': ('Report listing', 'Listing ကို တိုင်ကြားရန်'),
   'reportReasonHint': ('Why are you reporting this? (optional)',
       'ဘာကြောင့် တိုင်ကြားတာလဲ? (မထည့်လည်း ရသည်)'),
-  'reportSent': ('Report sent. Admin Gary will review it.',
-      'တိုင်ကြားချက် ပို့ပြီးပါပြီ။ Admin Gary က စစ်ပေးပါမယ်။'),
+  'reportSent': ('Report sent. Admin will review it.',
+      'တိုင်ကြားချက် ပို့ပြီးပါပြီ။ Admin က စစ်ပေးပါမယ်။'),
   'signInToReport': ('Sign in to report a listing',
       'Listing တိုင်ကြားရန် ဝင်ရောက်ပေးပါ'),
   // Admin queues (re-audit: reports/orderFlags were write-only)
@@ -679,8 +679,8 @@ const Map<String, (String, String)> _strings = {
   'listingStatusSold': ('Sold', 'ရောင်းပြီး'),
   'yourListing': ('Your listing', 'သင့် Listing'),
   'accountEscrowNote': (
-      'Pay the total to Admin Gary (KPay) first. After Admin confirms, the seller sends the account details on a private messenger (Telegram, Facebook or Viber) — never in this app chat. Only the handed-over / checked confirmation goes in this chat.',
-      'စုစုပေါင်းကို Admin Gary (KPay) ထံ အရင် ပေးချေပါ။ Admin အတည်ပြုပြီးမှ ရောင်းသူက အကောင့် အချက်အလက်ကို private messenger (Telegram, Facebook, Viber) မှာ ပို့ပေးပါမယ် — ဒီ App chat ထဲမှာ လုံးဝ မပို့ပါနဲ့။ လွှဲပြီးပြီ / စစ်ပြီးပြီ အတည်ပြုချက်ကိုပဲ ဒီ chat မှာ ရေးပါ။'),
+      'Pay the total to Admin (KPay) first. After Admin confirms, the seller sends the account details on a private messenger (Telegram, Facebook or Viber) — never in this app chat. Only the handed-over / checked confirmation goes in this chat.',
+      'စုစုပေါင်းကို Admin (KPay) ထံ အရင် ပေးချေပါ။ Admin အတည်ပြုပြီးမှ ရောင်းသူက အကောင့် အချက်အလက်ကို private messenger (Telegram, Facebook, Viber) မှာ ပို့ပေးပါမယ် — ဒီ App chat ထဲမှာ လုံးဝ မပို့ပါနဲ့။ လွှဲပြီးပြီ / စစ်ပြီးပြီ အတည်ပြုချက်ကိုပဲ ဒီ chat မှာ ရေးပါ။'),
   'monetization': ('Monetization', 'Monetization'),
   'gameAccountTab': ('Game Accounts', 'ဂိမ်း အကောင့်'),
   // Full handover checklist (Gary 2026-12-17): shown as a
@@ -712,10 +712,10 @@ const Map<String, (String, String)> _strings = {
       'လုံခြုံရေး: OTP code ကို Admin အပါအဝင် ဘယ်သူ့ကိုမှ မပေးပါနဲ့။ Email/password/2FA မပြောင်းရသေးဘဲ confirm မလုပ်ပါနဲ့ — confirm ပြီးရင် ငွေ release လုပ်ပါမယ်။'),
   // Privacy Policy + Terms of Use (legal_screen.dart).
   // Content must stay accurate to the real escrow model:
-  // Admin Gary holds the money, 1% fee, manual KPay payment,
+  // Admin holds the money, 1% fee, manual KPay payment,
   // money orders expire in 30 min / account orders in 2 hours
   // before payment, dispute after payment, deletion requests
-  // go to Admin Gary in an order chat. No KPay number here.
+  // go to Admin in an order chat. No KPay number here.
   'privacyPolicy': ('Privacy Policy', 'ကိုယ်ရေးအချက်အလက် မူဝါဒ'),
   'termsOfUse': ('Terms of Use', 'အသုံးပြုမှု စည်းကမ်းများ'),
   'legalUpdated': (
@@ -723,8 +723,8 @@ const Map<String, (String, String)> _strings = {
       'နောက်ဆုံး အပ်ဒိတ်: ၂၁ ဒီဇင်ဘာ ၂၀၂၆'),
   'pvWhatTitle': ('What TrustPay is', 'TrustPay ဆိုတာ ဘာလဲ'),
   'pvWhatBody': (
-      'TrustPay is a peer-to-peer escrow service run by Admin Gary. Buyers and agents/sellers trade money transfers and game or monetized accounts, and Admin Gary holds the payment in escrow until the trade is confirmed. This policy explains what data the app collects and why.',
-      'TrustPay က Admin Gary ကိုယ်တိုင် ကိုင်တွယ်တဲ့ P2P escrow (ကြားခံငွေထိန်းသိမ်းမှု) ဝန်ဆောင်မှု ဖြစ်ပါတယ်။ ဝယ်သူတွေနဲ့ Agent/ရောင်းသူတွေက ငွေလွှဲနဲ့ game/monetized အကောင့်တွေကို ရောင်းဝယ်ကြပြီး၊ အရောင်းအဝယ် အတည်ပြုပြီးတဲ့အထိ ငွေကို Admin Gary က escrow (ကြားခံငွေထိန်းသိမ်းမှု) အနေနဲ့ ကိုင်ထားပေးပါတယ်။ ဒီမူဝါဒက App က ဘယ်အချက်အလက်တွေကို ဘာကြောင့် စုဆောင်းလဲဆိုတာ ရှင်းပြထားပါတယ်။'),
+      'TrustPay is a peer-to-peer escrow service run by Admin. Buyers and agents/sellers trade money transfers and game or monetized accounts, and Admin holds the payment in escrow until the trade is confirmed. This policy explains what data the app collects and why.',
+      'TrustPay က Admin ကိုယ်တိုင် ကိုင်တွယ်တဲ့ P2P escrow (ကြားခံငွေထိန်းသိမ်းမှု) ဝန်ဆောင်မှု ဖြစ်ပါတယ်။ ဝယ်သူတွေနဲ့ Agent/ရောင်းသူတွေက ငွေလွှဲနဲ့ game/monetized အကောင့်တွေကို ရောင်းဝယ်ကြပြီး၊ အရောင်းအဝယ် အတည်ပြုပြီးတဲ့အထိ ငွေကို Admin က escrow (ကြားခံငွေထိန်းသိမ်းမှု) အနေနဲ့ ကိုင်ထားပေးပါတယ်။ ဒီမူဝါဒက App က ဘယ်အချက်အလက်တွေကို ဘာကြောင့် စုဆောင်းလဲဆိုတာ ရှင်းပြထားပါတယ်။'),
   'pvCollectTitle': (
       'Data we collect', 'စုဆောင်းသော အချက်အလက်များ'),
   'pvCollectBody': (
@@ -737,7 +737,7 @@ const Map<String, (String, String)> _strings = {
       '• Reports and pings: listing reports you send and order-chat ping records.\n'
       '• Support messages: the category and message you send in the support form, with your name and email, so the Admin Team can reply.\n'
       '• On your device only: your language choice and unread-message markers.\n'
-      'Payments are manual and outside the app (for example KPay to Admin Gary). TrustPay does not collect your bank or KPay password, PIN or OTP codes — never share those with anyone, including Admin.',
+      'Payments are manual and outside the app (for example KPay to Admin). TrustPay does not collect your bank or KPay password, PIN or OTP codes — never share those with anyone, including Admin.',
       '• Google profile: Google နဲ့ ဝင်ရောက်တဲ့အခါ သင့်အမည်၊ email၊ profile ပုံ link နဲ့ TrustPay role (user, agent, admin) ကို သိမ်းပါတယ်။\n'
       '• Agent လျှောက်လွှာ: Agent လျှောက်ရင် တင်သွင်းတဲ့ အမည်၊ ဆက်သွယ်ရန် (ဖုန်း သို့မဟုတ် Telegram) နဲ့ ငွေကြေးများ။\n'
       '• Listing များ: Agent listing (အမည်၊ ငွေကြေး၊ ဈေး၊ ပမာဏ) နဲ့ အကောင့် listing (ခေါင်းစဉ်၊ အသေးစိတ်၊ ဈေးနဲ့ သင်ထည့်တဲ့ ပုံ link)။\n'
@@ -747,16 +747,16 @@ const Map<String, (String, String)> _strings = {
       '• တိုင်ကြားချက်နဲ့ ping: သင်ပို့တဲ့ listing တိုင်ကြားချက်တွေနဲ့ အော်ဒါ chat ping မှတ်တမ်းတွေ။\n'
       '• Support စာများ: Admin Team ပြန်ဖြေနိုင်အောင် support form မှာ ပို့တဲ့ အမျိုးအစား၊ စာနဲ့ သင့်အမည်၊ email။\n'
       '• သင့် device မှာပဲ: ဘာသာစကား ရွေးချယ်မှုနဲ့ မဖတ်ရသေးတဲ့ စာ အမှတ်အသားတွေ။\n'
-      'ပေးချေမှုက App အပြင်မှာ လူကိုယ်တိုင် လုပ်ရပါတယ် (ဥပမာ Admin Gary ထံ KPay)။ TrustPay က သင့်ဘဏ်/KPay password၊ PIN၊ OTP code တွေကို မစုဆောင်းပါ — Admin အပါအဝင် ဘယ်သူ့ကိုမှ မပေးပါနဲ့။'),
+      'ပေးချေမှုက App အပြင်မှာ လူကိုယ်တိုင် လုပ်ရပါတယ် (ဥပမာ Admin ထံ KPay)။ TrustPay က သင့်ဘဏ်/KPay password၊ PIN၊ OTP code တွေကို မစုဆောင်းပါ — Admin အပါအဝင် ဘယ်သူ့ကိုမှ မပေးပါနဲ့။'),
   'pvUseTitle': (
       'How data is used and who sees it',
       'အချက်အလက် သုံးပုံနဲ့ မြင်ရသူများ'),
   'pvUseBody': (
       'Data is used only to run TrustPay: showing listings, creating orders, escrow chat, confirming payments, sending order notifications, handling disputes and reports, and preventing scams. We do not sell your personal data.\n'
-      'Listings are public in the app: other users see the agent/seller name, prices and listing details. Your email is not shown as your public name. An order chat is visible only to its three participants: the buyer, the agent/seller and Admin Gary. Admin Gary can see all orders and chats to run escrow and resolve disputes. Anything you write in a chat — including payment or account details you choose to share — is visible to the other participants, so never put passwords, OTP codes or account details in chat. Account details are handed over on a private messenger (Telegram, Facebook or Viber) after Admin confirms payment; only the handed-over / checked confirmation goes in the app chat, and the buyer changes everything immediately.\n'
+      'Listings are public in the app: other users see the agent/seller name, prices and listing details. Your email is not shown as your public name. An order chat is visible only to its three participants: the buyer, the agent/seller and Admin. Admin can see all orders and chats to run escrow and resolve disputes. Anything you write in a chat — including payment or account details you choose to share — is visible to the other participants, so never put passwords, OTP codes or account details in chat. Account details are handed over on a private messenger (Telegram, Facebook or Viber) after Admin confirms payment; only the handed-over / checked confirmation goes in the app chat, and the buyer changes everything immediately.\n'
       'TrustPay runs on Google Firebase (sign-in, database, push notifications). If you connect Telegram, order alerts are also sent through Telegram. Those providers process data under their own policies.',
       'အချက်အလက်ကို TrustPay လည်ပတ်ဖို့ပဲ သုံးပါတယ်: listing ပြရန်၊ အော်ဒါဖန်တီးရန်၊ escrow (ကြားခံငွေထိန်းသိမ်းမှု) chat၊ ငွေပေးချေမှု အတည်ပြုရန်၊ အော်ဒါ အကြောင်းကြားချက်ပို့ရန်၊ အငြင်းပွားမှုနဲ့ တိုင်ကြားချက်များ ကိုင်တွယ်ရန်နဲ့ လိမ်လည်မှု ကာကွယ်ရန်။ သင့်ကိုယ်ရေးအချက်အလက်ကို မရောင်းပါ။\n'
-      'Listing တွေက App ထဲမှာ public ဖြစ်ပါတယ်: တခြားအသုံးပြုသူတွေက Agent/ရောင်းသူ အမည်၊ ဈေးနဲ့ listing အသေးစိတ်ကို မြင်ရပါတယ်။ သင့် email ကို public အမည်အဖြစ် မပြပါ။ အော်ဒါ chat ကို ပါဝင်သူ သုံးဦးပဲ မြင်ရပါတယ်: ဝယ်သူ၊ Agent/ရောင်းသူနဲ့ Admin Gary။ Escrow (ကြားခံငွေထိန်းသိမ်းမှု) ကိုင်တွယ်ဖို့နဲ့ အငြင်းပွားမှု ဖြေရှင်းဖို့ Admin Gary က အော်ဒါနဲ့ chat အားလုံးကို မြင်နိုင်ပါတယ်။ Chat မှာ သင်ရေးသမျှ — ပေးချေမှု သို့မဟုတ် အကောင့် အချက်အလက် ပါဝင်ပါတယ် — ကို တခြားပါဝင်သူတွေ မြင်ရတာမို့ password/OTP code နဲ့ အကောင့် အချက်အလက်တွေကို chat မှာ လုံးဝ မထည့်ပါနဲ့။ Admin ငွေရတာ အတည်ပြုပြီးမှ အကောင့် အချက်အလက်ကို private messenger (Telegram, Facebook, Viber) မှာ လွှဲပေးပြီး၊ လွှဲပြီးပြီ / စစ်ပြီးပြီ အတည်ပြုချက်ကိုပဲ App chat မှာ ရေးရပါမယ်။ ဝယ်သူက အကုန် ချက်ချင်း ပြောင်းရပါမယ်။\n'
+      'Listing တွေက App ထဲမှာ public ဖြစ်ပါတယ်: တခြားအသုံးပြုသူတွေက Agent/ရောင်းသူ အမည်၊ ဈေးနဲ့ listing အသေးစိတ်ကို မြင်ရပါတယ်။ သင့် email ကို public အမည်အဖြစ် မပြပါ။ အော်ဒါ chat ကို ပါဝင်သူ သုံးဦးပဲ မြင်ရပါတယ်: ဝယ်သူ၊ Agent/ရောင်းသူနဲ့ Admin။ Escrow (ကြားခံငွေထိန်းသိမ်းမှု) ကိုင်တွယ်ဖို့နဲ့ အငြင်းပွားမှု ဖြေရှင်းဖို့ Admin က အော်ဒါနဲ့ chat အားလုံးကို မြင်နိုင်ပါတယ်။ Chat မှာ သင်ရေးသမျှ — ပေးချေမှု သို့မဟုတ် အကောင့် အချက်အလက် ပါဝင်ပါတယ် — ကို တခြားပါဝင်သူတွေ မြင်ရတာမို့ password/OTP code နဲ့ အကောင့် အချက်အလက်တွေကို chat မှာ လုံးဝ မထည့်ပါနဲ့။ Admin ငွေရတာ အတည်ပြုပြီးမှ အကောင့် အချက်အလက်ကို private messenger (Telegram, Facebook, Viber) မှာ လွှဲပေးပြီး၊ လွှဲပြီးပြီ / စစ်ပြီးပြီ အတည်ပြုချက်ကိုပဲ App chat မှာ ရေးရပါမယ်။ ဝယ်သူက အကုန် ချက်ချင်း ပြောင်းရပါမယ်။\n'
       'TrustPay က Google Firebase (ဝင်ရောက်ခြင်း၊ database၊ push notification) ပေါ်မှာ လည်ပတ်ပါတယ်။ Telegram ချိတ်ရင် အော်ဒါ အကြောင်းကြားချက်ကို Telegram ကနေလည်း ပို့ပါတယ်။ အဲဒီ provider တွေက သူတို့မူဝါဒနဲ့ အချက်အလက်ကို ကိုင်တွယ်ပါတယ်။'),
   'pvRetentionTitle': (
       'How long data is kept', 'အချက်အလက် သိမ်းထားချိန်'),
@@ -767,12 +767,12 @@ const Map<String, (String, String)> _strings = {
       'Your choices and deleting your data',
       'သင့်ရွေးချယ်မှုနဲ့ အချက်အလက် ဖျက်ခြင်း'),
   'pvDeleteBody': (
-      'You can sign out at any time, disconnect Telegram in Profile, turn off browser notifications, and delete your own account listings. To ask for your account and personal data to be deleted, message Admin Gary in any order chat from the signed-in account. Admin Gary will verify it is your account and delete your profile, notification tokens and Telegram link. Order and chat records may be kept where they are needed for an open dispute, scam prevention or trade records, and messages already seen by other participants cannot be taken back. If you have no order chat, sign in first so Admin Gary can verify which account is yours.',
-      'အချိန်မရွေး sign out လုပ်နိုင်ပါတယ်၊ Profile မှာ Telegram ဖြုတ်နိုင်ပါတယ်၊ browser notification ပိတ်နိုင်ပါတယ်၊ ကိုယ့်အကောင့် listing ကို ဖျက်နိုင်ပါတယ်။ အကောင့်နဲ့ ကိုယ်ရေးအချက်အလက် ဖျက်ရန် တောင်းချင်ရင် ဝင်ရောက်ထားတဲ့ အကောင့်ကနေ အော်ဒါ chat တစ်ခုခုမှာ Admin Gary ကို စာပို့ပါ။ Admin Gary က သင့်အကောင့် ဟုတ်မဟုတ် စစ်ပြီး profile၊ notification token နဲ့ Telegram link ကို ဖျက်ပေးပါမယ်။ ဖွင့်ထားတဲ့ အငြင်းပွားမှု၊ လိမ်လည်မှု ကာကွယ်မှု သို့မဟုတ် အရောင်းအဝယ် မှတ်တမ်းအတွက် လိုအပ်ရင် အော်ဒါနဲ့ chat မှတ်တမ်းကို ဆက်သိမ်းထားနိုင်ပြီး၊ တခြားပါဝင်သူတွေ မြင်ပြီးသား စာတွေကို ပြန်ယူလို့ မရပါ။ အော်ဒါ chat မရှိရင် Admin Gary က ဘယ်အကောင့် သင့်ဟာလဲ စစ်နိုင်အောင် အရင် ဝင်ရောက်ပေးပါ။'),
+      'You can sign out at any time, disconnect Telegram in Profile, turn off browser notifications, and delete your own account listings. To ask for your account and personal data to be deleted, message Admin in any order chat from the signed-in account. Admin will verify it is your account and delete your profile, notification tokens and Telegram link. Order and chat records may be kept where they are needed for an open dispute, scam prevention or trade records, and messages already seen by other participants cannot be taken back. If you have no order chat, sign in first so Admin can verify which account is yours.',
+      'အချိန်မရွေး sign out လုပ်နိုင်ပါတယ်၊ Profile မှာ Telegram ဖြုတ်နိုင်ပါတယ်၊ browser notification ပိတ်နိုင်ပါတယ်၊ ကိုယ့်အကောင့် listing ကို ဖျက်နိုင်ပါတယ်။ အကောင့်နဲ့ ကိုယ်ရေးအချက်အလက် ဖျက်ရန် တောင်းချင်ရင် ဝင်ရောက်ထားတဲ့ အကောင့်ကနေ အော်ဒါ chat တစ်ခုခုမှာ Admin ကို စာပို့ပါ။ Admin က သင့်အကောင့် ဟုတ်မဟုတ် စစ်ပြီး profile၊ notification token နဲ့ Telegram link ကို ဖျက်ပေးပါမယ်။ ဖွင့်ထားတဲ့ အငြင်းပွားမှု၊ လိမ်လည်မှု ကာကွယ်မှု သို့မဟုတ် အရောင်းအဝယ် မှတ်တမ်းအတွက် လိုအပ်ရင် အော်ဒါနဲ့ chat မှတ်တမ်းကို ဆက်သိမ်းထားနိုင်ပြီး၊ တခြားပါဝင်သူတွေ မြင်ပြီးသား စာတွေကို ပြန်ယူလို့ မရပါ။ အော်ဒါ chat မရှိရင် Admin က ဘယ်အကောင့် သင့်ဟာလဲ စစ်နိုင်အောင် အရင် ဝင်ရောက်ပေးပါ။'),
   'pvContactTitle': ('Questions', 'မေးခွန်းများ'),
   'pvContactBody': (
-      'For any privacy question, message Admin Gary in an order chat. This policy may be updated as TrustPay changes; the date above shows the latest version.',
-      'ကိုယ်ရေးအချက်အလက်နဲ့ ပတ်သက်တဲ့ မေးခွန်းရှိရင် အော်ဒါ chat မှာ Admin Gary ကို စာပို့ပါ။ TrustPay ပြောင်းလဲတာနဲ့အမျှ ဒီမူဝါဒကို အပ်ဒိတ်လုပ်နိုင်ပါတယ်။ အပေါ်က ရက်စွဲက နောက်ဆုံးဗားရှင်း ဖြစ်ပါတယ်။'),
+      'For any privacy question, message Admin in an order chat. This policy may be updated as TrustPay changes; the date above shows the latest version.',
+      'ကိုယ်ရေးအချက်အလက်နဲ့ ပတ်သက်တဲ့ မေးခွန်းရှိရင် အော်ဒါ chat မှာ Admin ကို စာပို့ပါ။ TrustPay ပြောင်းလဲတာနဲ့အမျှ ဒီမူဝါဒကို အပ်ဒိတ်လုပ်နိုင်ပါတယ်။ အပေါ်က ရက်စွဲက နောက်ဆုံးဗားရှင်း ဖြစ်ပါတယ်။'),
   'tmEscrowTitle': ('How escrow works',
       'Escrow (ကြားခံငွေထိန်းသိမ်းမှု) အလုပ်လုပ်ပုံ'),
   'tmEscrowBody': ('TrustPay is a P2P escrow service. Admin is the escrow holder for every trade:\n\n1. The buyer places an order. The agent/seller must confirm the price first — do NOT pay before that confirmation.\n\n2. After confirmation, the buyer pays Admin manually (KPay). Admin sends the KPay number in the order chat — never pay a number sent by anyone else, and never pay outside the order chat.\n\n3. After Admin confirms the payment arrived, the agent sends the foreign currency (how and where is the agent\'s own business).\n\n4. The buyer checks everything and, only after receiving the money, taps Received. Only then is the money held by Admin released to the agent.\n\nThere is no in-app balance and no automatic payment. Keep the whole trade inside the order chat.',
@@ -815,6 +815,8 @@ const Map<String, (String, String)> _strings = {
   'supportCatOther': ('Other', 'အခြား'),
   'supportMessage': ('Your message', 'သင့်စာ'),
   'supportMessageHint': ('Write your problem clearly…', 'ပြဿနာကို ရှင်းရှင်း ရေးပါ…'),
+  'supportOpen': ('Message Admin Team', 'Admin Team ကို စာပို့ရန်'),
+  'supportClose': ('Close form', 'Form ပိတ်ရန်'),
   'supportSend': ('Send to Admin Team', 'Admin Team ထံ ပို့ရန်'),
   'supportSent': ('Sent. The Admin Team will review it.', 'ပို့ပြီးပါပြီ။ Admin Team က စစ်ပေးပါမယ်။'),
   'supportFailed': ('Could not send. Please try again.', 'ပို့လို့ မရပါ။ ထပ်ကြိုးစားပါ။'),

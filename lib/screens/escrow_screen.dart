@@ -907,7 +907,7 @@ class _EscrowScreenState extends State<EscrowScreen>
     // buyer name that impersonates Admin/TrustPay (forged via
     // direct API) renders as plain "Buyer".
     final label = msg.senderRole == 'admin'
-        ? _l10n('adminGary')
+        ? _l10n('adminLabel')
         : msg.senderRole == 'agent'
             ? order.listing.agentName
             : safeDisplayName(msg.senderName, fallback: _l10n('buyer'));
@@ -919,7 +919,7 @@ class _EscrowScreenState extends State<EscrowScreen>
       id: msg.id,
       senderId: msg.senderId,
       senderRole: msg.senderRole,
-      senderName: fromMe ? null : label,
+      senderName: (fromMe && msg.senderRole != 'admin') ? null : label,
       createdAt: msg.createdAt,
       // A remote message NEVER renders as a system line, even
       // if a forged doc carries isSystem:true (audit C4).
@@ -955,7 +955,7 @@ class _EscrowScreenState extends State<EscrowScreen>
         // the admin literal itself.
         final role = _myTradeRole(order, uid);
         final name = role == 'admin'
-            ? 'Admin Gary'
+            ? 'Admin'
             : ownDisplayName(
                 displayName: auth?.currentDisplayName,
                 fallback: role == 'agent' ? 'Agent' : 'Buyer');
@@ -1258,7 +1258,7 @@ class _EscrowScreenState extends State<EscrowScreen>
                     TpColors.green,
                     verified: order.listing.agentVerified),
                 _participantChip(
-                    Icons.shield, l10n('adminGary'), TpColors.gold),
+                    Icons.shield, l10n('adminLabel'), TpColors.red),
               ],
             ),
             ],
@@ -1408,7 +1408,7 @@ class _EscrowScreenState extends State<EscrowScreen>
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   const Icon(Icons.shield,
-                      size: 14, color: TpColors.gold),
+                      size: 14, color: TpColors.red),
                   const SizedBox(width: 6),
                   Expanded(
                     child: Text(
@@ -1430,14 +1430,25 @@ class _EscrowScreenState extends State<EscrowScreen>
               ),
       );
     }
+    final isAdminMsg = msg.senderRole == 'admin' || msg.isAdmin;
     return Align(
       alignment: isMe ? Alignment.centerRight : Alignment.centerLeft,
       child: Container(
+        key: isAdminMsg ? const ValueKey('adminChatBubble') : null,
         margin: const EdgeInsets.symmetric(vertical: 3),
         padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
         constraints: const BoxConstraints(maxWidth: 280),
         decoration: BoxDecoration(
-          color: isMe ? TpColors.blue : TpColors.bg,
+          // Admin messages: pale-red box + red border, clearly
+          // different from buyer (grey) / own (blue) bubbles.
+          color: isAdminMsg
+              ? const Color(0xFFFEE2E2)
+              : isMe
+                  ? TpColors.blue
+                  : TpColors.bg,
+          border: isAdminMsg
+              ? Border.all(color: TpColors.red, width: 1.2)
+              : null,
           borderRadius: BorderRadius.only(
             topLeft: const Radius.circular(12),
             topRight: const Radius.circular(12),
@@ -1450,15 +1461,50 @@ class _EscrowScreenState extends State<EscrowScreen>
           children: [
             // Remote messages from the other side carry the
             // sender's name (Admin Gary / the agent / the buyer).
-            if (!isMe && msg.senderName != null) ...[
+            if (isAdminMsg) ...[
+              Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  const Icon(Icons.shield, size: 13, color: TpColors.red),
+                  const SizedBox(width: 4),
+                  Text(
+                    _l10n('adminLabel'),
+                    style: const TextStyle(
+                      fontSize: 11,
+                      fontWeight: FontWeight.w800,
+                      color: TpColors.red,
+                      height: kMyLineHeight,
+                    ),
+                  ),
+                  const SizedBox(width: 5),
+                  Container(
+                    key: const ValueKey('adminRedMark'),
+                    padding: const EdgeInsets.symmetric(
+                        horizontal: 5, vertical: 1),
+                    decoration: BoxDecoration(
+                      color: TpColors.red,
+                      borderRadius: BorderRadius.circular(4),
+                    ),
+                    child: const Text(
+                      'ADMIN',
+                      style: TextStyle(
+                        fontSize: 8.5,
+                        fontWeight: FontWeight.w800,
+                        color: Colors.white,
+                        letterSpacing: 0.5,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 2),
+            ] else if (!isMe && msg.senderName != null) ...[
               Text(
                 msg.senderName!,
-                style: TextStyle(
+                style: const TextStyle(
                   fontSize: 11,
                   fontWeight: FontWeight.w700,
-                  color: msg.senderRole == 'admin'
-                      ? TpColors.gold
-                      : TpColors.muted,
+                  color: TpColors.muted,
                   height: kMyLineHeight,
                 ),
               ),
@@ -1468,7 +1514,7 @@ class _EscrowScreenState extends State<EscrowScreen>
               msg.text,
               style: TextStyle(
                 fontSize: 13,
-                color: isMe ? Colors.white : TpColors.text,
+                color: (isMe && !isAdminMsg) ? Colors.white : TpColors.text,
                 height: kMyLineHeight,
               ),
             ),
@@ -1477,7 +1523,7 @@ class _EscrowScreenState extends State<EscrowScreen>
               msg.time,
               style: TextStyle(
                 fontSize: 10,
-                color: isMe ? Colors.white70 : TpColors.muted,
+                color: (isMe && !isAdminMsg) ? Colors.white70 : TpColors.muted,
               ),
             ),
           ],
