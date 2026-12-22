@@ -71,7 +71,7 @@ const required = [
   ['C3 admin manual release active/sold only', "request.resource.data.status in ['active', 'sold']"],
   ['C3 seller locked while reserved', "resource.data.status != 'reserved'"],
   ['C4 chat isSystem must be false', 'request.resource.data.isSystem == false'],
-  ['C4 chat senderName is own name / Admin Gary admin-only', "request.resource.data.senderName == 'Admin Gary'"],
+  ['C4 chat senderName is own name / Admin admin-only', "request.resource.data.senderName in ['Admin', 'Admin Gary']"],
   ['C4 chat fallback label by role', "myTradeRole() == 'agent' ? 'Agent' : 'Buyer'"],
   ['H1 createdAt == request.time used', 'createdAt == request.time'],
   ['H1 updatedAt == request.time used', 'updatedAt == request.time'],

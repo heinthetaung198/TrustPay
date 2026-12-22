@@ -1051,7 +1051,7 @@ service cloud.firestore {
         && request.resource.data.senderRole == myTradeRole()
         && request.resource.data.senderRole in ['buyer', 'agent', 'admin']
         && (myTradeRole() == 'admin'
-          ? request.resource.data.senderName == 'Admin Gary'
+          ? request.resource.data.senderName in ['Admin', 'Admin Gary']
           : isOwnNameOrFallback(request.resource.data.senderName,
               myTradeRole() == 'agent' ? 'Agent' : 'Buyer'))
         && request.resource.data.isSystem == false

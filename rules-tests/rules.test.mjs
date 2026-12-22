@@ -384,11 +384,19 @@ describe('C4 chat impersonation', () => {
     await assertFails(setDoc(doc(d, 'chats', 'order1', 'messages', 'm5'),
       msg({ extra: 'field' })));
   });
-  it('admin posts as literal Admin Gary; others may not', async () => {
+  it('admin posts as literal Admin (legacy Admin Gary ok); others may not', async () => {
     await assertSucceeds(setDoc(
       doc(db(ADMIN), 'chats', 'order1', 'messages', 'ma'),
       msg({ senderId: ADMIN.uid, senderRole: 'admin',
+            senderName: 'Admin' })));
+    // Legacy client literal still accepted during transition.
+    await assertSucceeds(setDoc(
+      doc(db(ADMIN), 'chats', 'order1', 'messages', 'ma2'),
+      msg({ senderId: ADMIN.uid, senderRole: 'admin',
             senderName: 'Admin Gary' })));
+    await assertFails(setDoc(
+      doc(db(BUYER), 'chats', 'order1', 'messages', 'ma3'),
+      msg({ senderName: 'Admin' })));
     await assertFails(setDoc(
       doc(db(ADMIN), 'chats', 'order1', 'messages', 'mb'),
       msg({ senderId: ADMIN.uid, senderRole: 'admin',

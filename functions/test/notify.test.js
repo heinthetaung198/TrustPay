@@ -717,13 +717,13 @@ test("C2: warning is appended to admin notification copy only when passed", () =
 
 test("re-audit C4: notification senderName screening", () => {
   const acct = {buyerId: "buyer1", agentId: "agent1"};
-  // Only an admin senderId may be labelled Admin Gary.
+  // Only an admin senderId may be labelled Admin.
   assert.equal(
     logic.safeSenderName({
       senderName: "Arnold 77", senderId: "admin1",
       order: acct, adminUids: ["admin1"],
     }),
-    "Admin Gary"
+    "Admin"
   );
   // Stored "Admin Gary" from a non-admin (legacy/forged doc)
   // becomes the role label, in every spelling trick.
@@ -779,7 +779,7 @@ test("re-audit C4: notification senderName screening", () => {
     senderName: "whatever", senderId: "admin1",
     adminUids: ["admin1"], text: "hello",
   });
-  assert.match(adminNote.body, /^Admin Gary: /);
+  assert.match(adminNote.body, /^Admin: /);
 });
 
 test("re-audit: telegram private-chat only + link overwrite", () => {

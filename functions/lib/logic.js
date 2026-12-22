@@ -142,7 +142,7 @@ const STATUS_TEXT = {
 function safeSenderName({senderName, senderId, order, adminUids} = {}) {
   const admins = uniqUids(adminUids);
   if (typeof senderId === "string" && admins.includes(senderId)) {
-    return "Admin Gary";
+    return "Admin";
   }
   const roleLabel =
     order && senderId && senderId === order.buyerId
