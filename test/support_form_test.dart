@@ -141,9 +141,25 @@ void main() {
     final svc = _FakeSupport();
     await tester.pumpWidget(_wrap(_FakeAuth(false), svc, _my));
     await tester.pumpAndSettle();
+    // FAQ/help first; Support section is lower, below the help
+    // items (Gary 2026-12-24) — scroll down to reach it.
+    expect(find.text(_my('howEscrowWorks')), findsOneWidget);
+    expect(find.text(_my('signInToSupport')), findsNothing);
+    await tester.scrollUntilVisible(
+      find.text(_my('signInToSupport')),
+      300,
+      scrollable: find.byType(Scrollable).first,
+    );
+    await tester.pumpAndSettle();
     expect(find.text(_my('signInToSupport')), findsOneWidget);
 
     await tester.pumpWidget(_wrap(_FakeAuth(true), svc, _my));
+    await tester.pumpAndSettle();
+    await tester.scrollUntilVisible(
+      find.byKey(const ValueKey('supportOpenButton')),
+      300,
+      scrollable: find.byType(Scrollable).first,
+    );
     await tester.pumpAndSettle();
     // Form collapsed behind button until tapped.
     expect(find.byKey(const ValueKey('supportMessageField')), findsNothing);
@@ -200,12 +216,44 @@ void main() {
     addTearDown(tester.view.resetPhysicalSize);
     await tester.pumpWidget(_wrap(_FakeAuth(true), _FakeSupport(), _my));
     await tester.pumpAndSettle();
+    // Support button is below the FAQ/help items — scroll to it.
+    await tester.scrollUntilVisible(
+      find.byKey(const ValueKey('supportOpenButton')),
+      300,
+      scrollable: find.byType(Scrollable).first,
+    );
+    await tester.pumpAndSettle();
     await tester.tap(find.byKey(const ValueKey('supportOpenButton')));
     await tester.pumpAndSettle();
     expect(find.byKey(const ValueKey('supportMessageField')), findsOneWidget);
+    await tester.ensureVisible(
+      find.byKey(const ValueKey('supportMessageField')),
+    );
+    await tester.pumpAndSettle();
     await expectLater(
       find.byType(MaterialApp),
       matchesGoldenFile('goldens/support_form_open_my_390.png'),
+    );
+  });
+
+  testWidgets('golden: support button below help items Myanmar 390px',
+      (tester) async {
+    tester.view.physicalSize = const Size(390, 844);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.resetPhysicalSize);
+    await tester.pumpWidget(_wrap(_FakeAuth(true), _FakeSupport(), _my));
+    await tester.pumpAndSettle();
+    await tester.scrollUntilVisible(
+      find.byKey(const ValueKey('supportOpenButton')),
+      300,
+      scrollable: find.byType(Scrollable).first,
+    );
+    await tester.pumpAndSettle();
+    // Collapsed: button visible below the help cards, no form yet.
+    expect(find.byKey(const ValueKey('supportMessageField')), findsNothing);
+    await expectLater(
+      find.byType(MaterialApp),
+      matchesGoldenFile('goldens/support_collapsed_my_390.png'),
     );
   });
 

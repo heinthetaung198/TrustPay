@@ -8,7 +8,7 @@ import 'support_screen.dart';
 
 /// Help & Support: plain-language FAQ about how TrustPay works.
 ///
-/// No KPay number is shown anywhere — Admin Gary sends the KPay
+/// No KPay number is shown anywhere — Admin sends the KPay
 /// number in the order chat, and the text says so.
 class HelpScreen extends StatelessWidget {
   final L10n l10n;
@@ -46,10 +46,9 @@ class HelpScreen extends StatelessWidget {
             children: [
               TpScreenHeader(
                   icon: Icons.help_outline, title: l10n('help')),
-              // Support form lives here (Profile → Help &
-              // Support), not as a bottom tab — Gary 2026-12-21.
-              SupportFormSection(l10n: l10n),
-              const SizedBox(height: 6),
+              // FAQ/help content first; the Support button + form
+              // sits lower, below the help items (Gary 2026-12-24:
+              // it was too high at the top).
               InfoCard(
                 title: l10n('howEscrowWorks'),
                 body: l10n('howEscrowWorksBody'),
@@ -81,6 +80,11 @@ class HelpScreen extends StatelessWidget {
                 icon: Icons.help_outline,
                 highlight: TpColors.blueLight,
               ),
+              const SizedBox(height: 6),
+              // Support form lives here (Profile → Help &
+              // Support), not as a bottom tab — Gary 2026-12-21.
+              // Own-messages list stays under the form.
+              SupportFormSection(l10n: l10n),
               const SizedBox(height: 24),
             ],
           ),

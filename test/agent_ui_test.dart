@@ -586,12 +586,15 @@ void main() {
           findsOneWidget);
     });
 
-    testWidgets('signed in shows role and sign out', (tester) async {
+    testWidgets('signed in shows role, no sign out button in Profile',
+        (tester) async {
       await _pump(
           tester,
           _wrap(ProfileScreen(l10n: _l10n, onOpenOrders: () {}, onLanguageChanged: (_) {}),
               auth: FakeAuthService(signedIn: true, role: 'agent')));
-      expect(find.byKey(const ValueKey('signOutButton')), findsOneWidget);
+      // Gary 2026-12-24: no Sign out button in Profile.
+      expect(find.byKey(const ValueKey('signOutButton')), findsNothing);
+      expect(find.text(_l10n('signOut')), findsNothing);
       expect(find.text(_l10n('roleAgent')), findsWidgets);
       // Profile is the single home for agent actions (the Agent
       // tab is gone): an agent's menu shows "Agent Dashboard",

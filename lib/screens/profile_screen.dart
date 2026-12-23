@@ -399,33 +399,14 @@ class _ProfileScreenState extends State<ProfileScreen> {
               ),
             ],
           ),
-          const SizedBox(height: 12),
-          SizedBox(
-            width: double.infinity,
-            height: 44,
-            child: signedIn
-                ? OutlinedButton(
-                    key: const ValueKey('signOutButton'),
-                    onPressed: () async {
-                      try {
-                        await auth.signOut();
-                      } catch (_) {
-                        if (context.mounted) {
-                          ScaffoldMessenger.of(context).showSnackBar(
-                            SnackBar(
-                                content:
-                                    Text(l10n('somethingWentWrong'))),
-                          );
-                        }
-                      }
-                    },
-                    child: Text(l10n('signOut'),
-                        style: const TextStyle(
-                            fontSize: 14,
-                            fontWeight: FontWeight.w700,
-                            height: kMyLineHeight)),
-                  )
-                : GoogleSignInButton(
+          // No Sign out button in Profile (Gary 2026-12-24);
+          // auth.signOut() itself stays in AuthService.
+          if (!signedIn) ...[
+            const SizedBox(height: 12),
+            SizedBox(
+              width: double.infinity,
+              height: 44,
+              child: GoogleSignInButton(
                     key: const ValueKey('profileSignInButton'),
                     label: l10n('signInWithGoogle'),
                     onPressed: auth == null
@@ -449,8 +430,9 @@ class _ProfileScreenState extends State<ProfileScreen> {
                               }
                             }
                           },
-                  ),
-          ),
+              ),
+            ),
+          ],
           // Legal links at the sign-in point: readable before
           // signing in (also in the Profile menu below).
           if (!signedIn)
