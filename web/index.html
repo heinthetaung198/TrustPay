@@ -593,7 +593,7 @@
 
       // Installability service worker (web/tp-sw.js): the ONE
       // root-scope registration, a fetch handler so Chrome offers
-      // one-tap Install. Network pass-through: never caches, never
+      // one-tap Install. Network-first gate, SWR app shell (see tp-sw.js), never
       // stale. FCM push keeps its own registration/scope.
       //
       // RELOAD-LOOP WARNING: Flutter's generated bootstrap used to
@@ -1077,6 +1077,23 @@
       function loadFlutter() {
         if (flutterLoaded) return;
         flutterLoaded = true;
+        // Parallelise the waterfall (Gary 2026-12-25: loading too
+        // slow): warm the CanvasKit CDN connection and start the
+        // ~1MB main.dart.js download at the same time as the tiny
+        // bootstrap, instead of bootstrap -> main -> canvaskit in
+        // series. Installed-app only, like everything here.
+        try {
+          var pc = document.createElement("link");
+          pc.rel = "preconnect";
+          pc.href = "https://www.gstatic.com";
+          pc.crossOrigin = "anonymous";
+          document.head.appendChild(pc);
+          var pl = document.createElement("link");
+          pl.rel = "preload";
+          pl.as = "script";
+          pl.href = "main.dart.js";
+          document.head.appendChild(pl);
+        } catch (e) { /* preload is best-effort only */ }
         var script = document.createElement("script");
         script.src = "flutter_bootstrap.js";
         script.async = true;

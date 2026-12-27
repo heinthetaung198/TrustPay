@@ -1,4 +1,4 @@
-// TrustPay installability service worker (root scope).
+// TrustPay service worker (root scope): installability + fast repeat loads.
 //
 // WHY THIS EXISTS
 // ---------------
@@ -14,12 +14,19 @@
 // self-unregistering stub (which reloads clients on activate) is
 // never served and can never fight this registration.
 //
-// UPDATE SAFETY
-// -------------
-// Network pass-through only: nothing is cached, every same-origin GET
-// goes to the network, so users always get the latest deploy and can
-// never be pinned to a stale app shell. skipWaiting + clients.claim
-// make a new version of this worker take over immediately.
+// FAST REPEAT LOADS (2026-12-25, Gary: loading page too slow)
+// ------------------------------------------------------------
+// main.dart.js is ~3.5MB (~1MB brotli) and Vercel serves it with
+// Cache-Control: max-age=0, must-revalidate, so every app open used
+// to re-download/revalidate the whole bundle over mobile data before
+// the first frame. Now the app-shell JS + static assets use
+// stale-while-revalidate: serve the cached copy instantly, fetch a
+// fresh copy in the background, and the NEXT open runs the new
+// deploy. A deploy therefore reaches an installed user one open
+// later — never pinned forever. Navigations (index.html, the
+// install gate) are always network-first so gate/loading fixes
+// apply immediately. tp-sw.js itself and firebase-messaging-sw.js
+// are never cached.
 //
 // FCM PUSH IS UNAFFECTED
 // ----------------------
@@ -27,19 +34,36 @@
 // Firebase SDK under its own /firebase-cloud-messaging-push-scope.
 // Different scope, different registration: the two coexist.
 
+var TP_CACHE = 'tp-shell-v1';
+function tpCacheable(pathname) {
+  return (
+    pathname === '/main.dart.js' ||
+    pathname === '/flutter_bootstrap.js' ||
+    pathname.indexOf('/assets/') === 0 ||
+    pathname.indexOf('/icons/') === 0 ||
+    pathname === '/manifest.json' ||
+    pathname === '/favicon.png'
+  );
+}
+
 self.addEventListener('install', () => {
   self.skipWaiting();
 });
 
 self.addEventListener('activate', (event) => {
-  event.waitUntil(self.clients.claim());
+  event.waitUntil(
+    caches
+      .keys()
+      .then((keys) =>
+        Promise.all(
+          keys.filter((k) => k !== TP_CACHE).map((k) => caches.delete(k))
+        )
+      )
+      .then(() => self.clients.claim())
+  );
 });
 
 self.addEventListener('fetch', (event) => {
-  // Only same-origin GETs (page navigations and app assets) pass
-  // through this worker. Cross-origin requests (Firebase, CanvasKit
-  // CDN, fonts) and non-GET requests (Firestore writes) go direct,
-  // exactly as they did before this worker existed.
   if (event.request.method !== 'GET') return;
   let url;
   try {
@@ -47,6 +71,31 @@ self.addEventListener('fetch', (event) => {
   } catch (e) {
     return;
   }
+  // Cross-origin (Firebase, CanvasKit CDN, fonts, rates) goes direct.
+  // CanvasKit already ships with a 1-year cache from gstatic.
   if (url.origin !== self.location.origin) return;
-  event.respondWith(fetch(event.request));
+
+  if (!tpCacheable(url.pathname)) {
+    // Navigations / index.html / service workers: network only,
+    // so the install gate and this worker always update at once.
+    event.respondWith(fetch(event.request));
+    return;
+  }
+
+  // Stale-while-revalidate for the app shell.
+  event.respondWith(
+    caches.open(TP_CACHE).then((cache) =>
+      cache.match(event.request).then((cached) => {
+        var network = fetch(event.request)
+          .then((response) => {
+            if (response && response.ok) {
+              cache.put(event.request, response.clone());
+            }
+            return response;
+          })
+          .catch(() => cached);
+        return cached || network;
+      })
+    )
+  );
 });
