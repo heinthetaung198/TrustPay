@@ -15,15 +15,16 @@ import '../services/listings_store.dart';
 import '../services/orders_service.dart';
 import '../tp_app_bar.dart';
 import '../widgets.dart';
+import 'boost_chat_screen.dart';
 import 'escrow_screen.dart';
 import 'orders_screen.dart';
 
 /// Agent Dashboard — approved agents only (admin may also open it
 /// from the Admin Panel's "View Agent Dashboard" button). Sections:
 /// My Listings (create / edit / pause), Incoming Orders, Earnings
-/// (1% fee accounting), Boost (status / request only — NO payment
-/// flow in v1; there is no backend field for Boost, so requesting
-/// only shows a "coming soon — contact Admin Gary" note).
+/// (1% fee accounting), Boost (status + Admin chat — NO payment
+/// flow in v1; price/payment are agreed with Admin in the
+/// Boost chat).
 ///
 /// Shown two ways: embedded (no AppBar, no back control — the
 /// Agent tab that used it is gone, but the widget still supports
@@ -55,8 +56,6 @@ class AgentDashboardScreen extends StatefulWidget {
 }
 
 class _AgentDashboardScreenState extends State<AgentDashboardScreen> {
-  bool _boostRequested = false;
-
   L10n get l10n => LanguageScope.l10nOf(context, widget.l10n);
 
   /// Error snackbar that includes the Firebase error CODE
@@ -470,9 +469,8 @@ class _AgentDashboardScreenState extends State<AgentDashboardScreen> {
     );
   }
 
-  /// Boost: status / request only, no payment flow. No backend
-  /// field exists for Boost, so the request only records local
-  /// intent and shows the "coming soon — contact Admin Gary" note.
+  /// Boost: status + the Boost Admin chat. No payment flow —
+  /// price/payment are agreed with Admin in that chat.
   Widget _boost() {
     return Card(
       margin: EdgeInsets.zero,
@@ -508,8 +506,15 @@ class _AgentDashboardScreenState extends State<AgentDashboardScreen> {
               height: 40,
               child: OutlinedButton(
                 key: const ValueKey('requestBoostButton'),
-                onPressed: () =>
-                    setState(() => _boostRequested = true),
+                onPressed: () => Navigator.of(context).push(
+                  MaterialPageRoute(
+                    builder: (_) => BoostChatScreen(
+                      l10n: l10n,
+                      myanmar: l10n.my,
+                      onLanguageChanged: widget.onLanguageChanged,
+                    ),
+                  ),
+                ),
                 style: OutlinedButton.styleFrom(
                   foregroundColor: TpColors.gold,
                   side: const BorderSide(color: TpColors.gold),
@@ -517,21 +522,19 @@ class _AgentDashboardScreenState extends State<AgentDashboardScreen> {
                     borderRadius: BorderRadius.circular(10),
                   ),
                 ),
-                child: Text(l10n('requestBoost'),
+                child: Text(l10n('boostChatButton'),
                     style: const TextStyle(
                         fontSize: 13,
                         fontWeight: FontWeight.w700,
                         height: kMyLineHeight)),
               ),
             ),
-            if (_boostRequested) ...[
-              const SizedBox(height: 8),
-              Text(l10n('boostComingSoon'),
-                  style: const TextStyle(
-                      fontSize: 12.5,
-                      color: TpColors.muted,
-                      height: kMyLineHeight)),
-            ],
+            const SizedBox(height: 8),
+            Text(l10n('boostComingSoon'),
+                style: const TextStyle(
+                    fontSize: 12.5,
+                    color: TpColors.muted,
+                    height: kMyLineHeight)),
           ],
         ),
       ),

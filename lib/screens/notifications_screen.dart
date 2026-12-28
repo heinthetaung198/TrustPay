@@ -84,9 +84,14 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
                           const SizedBox(height: 8),
                       itemBuilder: (context, index) {
                         final msg = messages[index];
+                        // Sender is data-only: title/body travel
+                        // in msg.data, not msg.notification.
                         final title = msg.notification?.title ??
+                            (msg.data['title'] as String?) ??
                             l10n('notifications');
-                        final body = msg.notification?.body ?? '';
+                        final body = msg.notification?.body ??
+                            (msg.data['body'] as String?) ??
+                            '';
                         final sent = msg.sentTime;
                         return _MessageCard(
                           l10n: l10n,

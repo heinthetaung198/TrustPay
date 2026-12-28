@@ -40,6 +40,7 @@ class PrivacyScreen extends StatelessWidget {
     onLanguageChanged: onLanguageChanged,
     icon: Icons.privacy_tip_outlined,
     titleKey: 'privacyPolicy',
+    updatedKey: 'privacyUpdated',
     sections: const [
       ('pvWhatTitle', 'pvWhatBody', Icons.shield_outlined),
       ('pvCollectTitle', 'pvCollectBody', Icons.folder_outlined),
@@ -70,6 +71,7 @@ class TermsScreen extends StatelessWidget {
     onLanguageChanged: onLanguageChanged,
     icon: Icons.description_outlined,
     titleKey: 'termsOfUse',
+    updatedKey: 'legalUpdated',
     sections: const [
       ('tmEscrowTitle', 'tmEscrowBody', Icons.shield_outlined),
       ('tmFeeTitle', 'tmFeeBody', Icons.percent),
@@ -88,6 +90,7 @@ class _LegalScreen extends StatelessWidget {
   final ValueChanged<bool> onLanguageChanged;
   final IconData icon;
   final String titleKey;
+  final String updatedKey;
 
   /// (title l10n key, body l10n key, icon) per section.
   final List<(String, String, IconData)> sections;
@@ -98,6 +101,7 @@ class _LegalScreen extends StatelessWidget {
     required this.onLanguageChanged,
     required this.icon,
     required this.titleKey,
+    required this.updatedKey,
     required this.sections,
   });
 
@@ -121,7 +125,7 @@ class _LegalScreen extends StatelessWidget {
               Padding(
                 padding: const EdgeInsets.fromLTRB(16, 0, 16, 6),
                 child: Text(
-                  l10n('legalUpdated'),
+                  l10n(updatedKey),
                   style: const TextStyle(
                     fontSize: 12,
                     color: TpColors.muted,

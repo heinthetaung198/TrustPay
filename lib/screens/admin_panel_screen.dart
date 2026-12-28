@@ -14,6 +14,7 @@ import '../services/support_service.dart';
 import '../services/verified_service.dart';
 import '../services/stream_limits.dart';
 import '../widgets.dart';
+import 'boost_chat_screen.dart';
 import 'escrow_screen.dart';
 import 'orders_screen.dart';
 
@@ -112,6 +113,10 @@ class _AdminPanelScreenState extends State<AdminPanelScreen> {
                     height: kMyLineHeight)),
           ),
         _allOrders(),
+        BoostChatsSection(
+          l10n: l10n,
+          onLanguageChanged: widget.onLanguageChanged ?? (_) {},
+        ),
         _supportQueue(),
         _reportsQueue(),
         _orderFlagsQueue(),

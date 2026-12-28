@@ -10,6 +10,7 @@ import '../language_scope.dart';
 import '../name_screening.dart';
 import '../open_url.dart';
 import '../services/auth_service.dart';
+import '../services/boost_chat_service.dart';
 import '../services/display_name_service.dart';
 import '../services/orders_service.dart';
 import '../services/stream_limits.dart';
@@ -713,16 +714,6 @@ class _ProfileScreenState extends State<ProfileScreen> {
     final items = <(IconData, String, VoidCallback)>[
       (Icons.receipt_long, l10n('myOrders'), widget.onOpenOrders),
       (
-        Icons.rocket_launch,
-        l10n('boostListing'),
-        () => _openScreen(
-            context,
-            BoostScreen(
-                l10n: l10n,
-                myanmar: l10n.my,
-                onLanguageChanged: widget.onLanguageChanged)),
-      ),
-      (
         Icons.account_balance_wallet,
         l10n('wallet'),
         () => _openScreen(
@@ -786,8 +777,50 @@ class _ProfileScreenState extends State<ProfileScreen> {
       child: Column(
         children: _withDividers([
           if (signedIn) _agentMenuEntry(context, auth),
-          ...items.map((item) => _menuTile(item.$1, item.$2, item.$3)),
+          _menuTile(items.first.$1, items.first.$2, items.first.$3),
+          _boostMenuTile(context, auth),
+          ...items.skip(1).map(
+              (item) => _menuTile(item.$1, item.$2, item.$3)),
         ]),
+      ),
+    );
+  }
+
+  /// Boost menu row with the Boost-chat unread badge, so an
+  /// Admin reply is visible before opening the Boost screen.
+  Widget _boostMenuTile(BuildContext context, AuthService? auth) {
+    final l10n = LanguageScope.l10nOf(context, widget.l10n);
+    void open() => _openScreen(
+          context,
+          BoostScreen(
+            l10n: l10n,
+            myanmar: l10n.my,
+            onLanguageChanged: widget.onLanguageChanged,
+          ),
+        );
+    if (auth == null || !auth.isSignedIn || auth.uid == null) {
+      return _menuTile(Icons.rocket_launch, l10n('boostListing'), open);
+    }
+    final service =
+        context.watch<BoostChatService?>() ?? FirestoreBoostChatService();
+    final Stream<int> unread = auth.isAdmin
+        ? service.watchAllThreads().map(
+              (threads) => threads.fold<int>(
+                0,
+                (total, t) => total + t.adminUnreadCount,
+              ),
+            )
+        : service
+            .watchThread(auth.uid!)
+            .map((thread) => thread?.userUnreadCount ?? 0);
+    return StreamBuilder<int>(
+      stream: unread,
+      builder: (context, snapshot) => _menuTile(
+        Icons.rocket_launch,
+        l10n('boostListing'),
+        open,
+        badgeCount: snapshot.data ?? 0,
+        badgeKey: const ValueKey('profileBoostUnreadBadge'),
       ),
     );
   }
@@ -862,15 +895,24 @@ class _ProfileScreenState extends State<ProfileScreen> {
     );
   }
 
-  Widget _menuTile(IconData icon, String label, VoidCallback onTap) {
+  Widget _menuTile(IconData icon, String label, VoidCallback onTap,
+      {int badgeCount = 0, Key? badgeKey}) {
     return ListTile(
       dense: true,
       leading: Icon(icon, size: 20, color: TpColors.blue),
       title: Text(label,
           style:
               const TextStyle(fontSize: 13.5, height: kMyLineHeight)),
-      trailing:
+      trailing: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          if (badgeCount > 0) ...[
+            TpCountBadge(key: badgeKey, count: badgeCount),
+            const SizedBox(width: 6),
+          ],
           const Icon(Icons.chevron_right, size: 18, color: TpColors.muted),
+        ],
+      ),
       onTap: onTap,
     );
   }

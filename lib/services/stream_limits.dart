@@ -72,3 +72,12 @@ const int kPingLookupLimit = 50;
 
 /// Support messages: a user's own list.
 const int kSupportMessagesLimit = 50;
+
+/// Boost Admin chats in the Admin Panel, newest first. Past
+/// this cap the oldest threads drop out of the admin list
+/// (their owners can still open them from the Boost screen).
+const int kBoostChatsLimit = 100;
+
+/// Boost chat history per thread: the LATEST messages, shown
+/// oldest first. Older messages are not loaded.
+const int kBoostChatMessagesLimit = 200;

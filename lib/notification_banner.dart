@@ -136,6 +136,7 @@ int? tabIndexForNotificationUrl(String? url) {
   if (u.isEmpty) return null;
   if (u.contains('escrow') || u.contains('orders')) return 2;
   if (u.contains('marketplace')) return 1;
+  if (u.contains('boost')) return 3;
   if (u.contains('support')) return 3;
   if (u.contains('profile')) return 3;
   if (u.contains('agent') || u.contains('dashboard')) return 3;

@@ -116,6 +116,10 @@ class FcmService extends ChangeNotifier {
   /// notifications are read on arrival (no bell increment).
   String? activeOrderId;
 
+  /// Boost thread (owner uid) whose chat is on screen: same
+  /// read-on-arrival treatment as [activeOrderId].
+  String? activeBoostThreadId;
+
   void _refreshUnread() {
     void apply() {
       final n = messageHistory.value
@@ -144,7 +148,23 @@ class FcmService extends ChangeNotifier {
   /// escrow chat); other orders' notifications stay unread.
   void markOrderRead(String orderId) {
     for (final m in messageHistory.value) {
-      if (m.data['orderId'] == orderId) _readMessages.add(m);
+      if (m.data['orderId'] == orderId &&
+          m.data['type'] != 'boost_message') {
+        _readMessages.add(m);
+      }
+    }
+    _refreshUnread();
+  }
+
+  /// Marks Boost-chat notifications for one thread read
+  /// (entering that chat); other notifications stay unread.
+  void markBoostRead(String threadUserId) {
+    for (final m in messageHistory.value) {
+      if (m.data['type'] == 'boost_message' &&
+          (m.data['boostUserId'] == threadUserId ||
+              m.data['orderId'] == threadUserId)) {
+        _readMessages.add(m);
+      }
     }
     _refreshUnread();
   }
@@ -193,7 +213,15 @@ class FcmService extends ChangeNotifier {
     }
     messageHistory.value = updated;
     // Viewing this order's chat already: read on arrival.
-    if (activeOrderId != null && msg.data['orderId'] == activeOrderId) {
+    if (activeOrderId != null &&
+        msg.data['orderId'] == activeOrderId &&
+        msg.data['type'] != 'boost_message') {
+      _readMessages.add(msg);
+    }
+    if (activeBoostThreadId != null &&
+        msg.data['type'] == 'boost_message' &&
+        (msg.data['boostUserId'] == activeBoostThreadId ||
+            msg.data['orderId'] == activeBoostThreadId)) {
       _readMessages.add(msg);
     }
     _refreshUnread();

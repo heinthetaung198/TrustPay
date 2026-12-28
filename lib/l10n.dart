@@ -416,8 +416,8 @@ const Map<String, (String, String)> _strings = {
   'boostActive': ('Boost active', 'Boost active ဖြစ်နေသည်'),
   'requestBoost': ('Request Boost', 'Boost တောင်းရန်'),
   'boostComingSoon': (
-      'Boost requests are coming soon — please contact Admin for now.',
-      'Boost တောင်းခြင်းက မကြာခင် ရပါမယ် — အခု Admin ကို ဆက်သွယ်ပေးပါ။'),
+      'Ask Admin about the current Boost price in the Boost chat.',
+      'လက်ရှိ Boost ဈေးကို Boost chat မှာ Admin ကို မေးပါ။'),
   'boostRequestedNote': (
       'Boost requested. Admin will contact you.',
       'Boost တောင်းပြီးပြီ။ Admin က ဆက်သွယ်ပါမယ်။'),
@@ -554,12 +554,30 @@ const Map<String, (String, String)> _strings = {
       'Boost ဆိုတာ merchant တွေအတွက် ငွေပေးကြော်ငြာခြင်း ဖြစ်ပါတယ်။ Boost လုပ်ထားတဲ့ merchant ရဲ့ Listing တွေက ပင်မစာမျက်နှာရဲ့ အပေါ်ဆုံးမှာ ပေါ်ပြီး ဝယ်သူတွေ အရင်ဆုံး မြင်ရတာမို့ merchant က ပိုလွယ်လွယ်ရောင်းရပါတယ်။'),
   'boostPriceTitle': ('How much does Boost cost?', 'Boost က ဘယ်လောက် ကျလဲ'),
   'boostPriceBody': (
-      'Boost pricing is set by Admin. There is no fixed price in the app — message Admin to ask about the current Boost price.',
-      'Boost ဈေးကို Admin က သတ်မှတ်ပါတယ်။ App ထဲမှာ သတ်မှတ်ဈေး မရှိပါ — လက်ရှိ Boost ဈေးကို Admin ကို မေးပေးပါ။'),
+      'Boost pricing is set by Admin. There is no fixed price in the app — tap the button below and ask Admin about the current Boost price.',
+      'Boost ဈေးကို Admin က သတ်မှတ်ပါတယ်။ App ထဲမှာ သတ်မှတ်ဈေး မရှိပါ — အောက်က ခလုတ်ကို နှိပ်ပြီး လက်ရှိ Boost ဈေးကို Admin ကို မေးပါ။'),
   'boostNextStep': ('How to get Boost', 'Boost ဘယ်လို ရမလဲ'),
   'boostNextStepBody': (
-      'Message Admin in any order chat and ask about Boost. He will tell you the current price and turn it on for your listings.',
-      'အော်ဒါ chat တစ်ခုခုမှာ Admin ကို စာပို့ပြီး Boost အကြောင်း မေးပါ။ လက်ရှိဈေးကို ပြောပြပြီး သင့် Listing တွေအတွက် ဖွင့်ပေးပါမယ်။'),
+      'Tap “Chat with Admin” below and ask about Boost. Admin will tell you the current price and turn it on for your listings.',
+      'အောက်က “Admin နဲ့ စကားပြောရန်” ခလုတ်ကို နှိပ်ပြီး Boost အကြောင်း မေးပါ။ Admin က လက်ရှိဈေးကို ပြောပြပြီး သင့် Listing တွေအတွက် ဖွင့်ပေးပါမယ်။'),
+  // Boost Admin chat (Gary 2026-12-28).
+  'boostChatButton': ('Chat with Admin', 'Admin နဲ့ စကားပြောရန်'),
+  'boostChatTitle': ('Boost chat with Admin', 'Admin နဲ့ Boost chat'),
+  'boostChats': ('Boost chats', 'Boost chat များ'),
+  'boostChatIntro': (
+      'Ask Admin about Boost price and payment here. Never share an OTP, password or PIN.',
+      'Boost ဈေးနဲ့ ပေးချေမှုအကြောင်း ဒီမှာ Admin ကို မေးပါ။ OTP, password, PIN ကို လုံးဝ မပို့ပါနဲ့။'),
+  'boostChatEmpty': (
+      'No messages yet. Write to Admin below.',
+      'စာ မရှိသေးပါ။ အောက်မှာ Admin ကို စာရေးပို့ပါ။'),
+  'boostChatHint': ('Write about Boost…', 'Boost အကြောင်း ရေးပါ…'),
+  'signInToBoostChat': (
+      'Sign in to chat with Admin about Boost',
+      'Boost အကြောင်း Admin နဲ့ စကားပြောရန် ဝင်ရောက်ပေးပါ'),
+  'noBoostChats': ('No Boost chats yet', 'Boost chat မရှိသေးပါ'),
+  'boostChatLoadFailed': (
+      'Could not load this chat. Please reopen it.',
+      'ဒီ chat ကို ဖွင့်လို့ မရပါ။ ပြန်ဖွင့်ကြည့်ပါ။'),
   // Wallet
   'walletNoBalance': ('No in-app balance', 'App ထဲမှာ လက်ကျန်ငွေ မရှိပါ'),
   'walletNoBalanceBody': (
@@ -721,6 +739,9 @@ const Map<String, (String, String)> _strings = {
   'legalUpdated': (
       'Last updated: 21 December 2026',
       'နောက်ဆုံး အပ်ဒိတ်: ၂၁ ဒီဇင်ဘာ ၂၀၂၆'),
+  'privacyUpdated': (
+      'Last updated: 28 December 2026',
+      'နောက်ဆုံး အပ်ဒိတ်: ၂၈ ဒီဇင်ဘာ ၂၀၂၆'),
   'pvWhatTitle': ('What TrustPay is', 'TrustPay ဆိုတာ ဘာလဲ'),
   'pvWhatBody': (
       'TrustPay is a peer-to-peer escrow service run by Admin. Buyers and agents/sellers trade money transfers and game or monetized accounts, and Admin holds the payment in escrow until the trade is confirmed. This policy explains what data the app collects and why.',
@@ -735,7 +756,7 @@ const Map<String, (String, String)> _strings = {
       '• Chat: messages you send in an order chat, with your name and role in that trade.\n'
       '• Notifications: a push-notification token for your device/browser, plus basic device info (platform, browser user-agent, installed-app or browser). If you connect Telegram, your Telegram link (chat and username) is stored so alerts can reach you there.\n'
       '• Reports and pings: listing reports you send and order-chat ping records.\n'
-      '• Support messages: the category and message you send in the support form, with your name and email, so the Admin Team can reply.\n'
+      '• Support and Boost messages: the category and message you send in the support form, and messages in your Boost chat with Admin, with your name and email, so Admin can reply.\n'
       '• On your device only: your language choice and unread-message markers.\n'
       'Payments are manual and outside the app (for example KPay to Admin). TrustPay does not collect your bank or KPay password, PIN or OTP codes — never share those with anyone, including Admin.',
       '• Google profile: Google နဲ့ ဝင်ရောက်တဲ့အခါ သင့်အမည်၊ email၊ profile ပုံ link နဲ့ TrustPay role (user, agent, admin) ကို သိမ်းပါတယ်။\n'
@@ -745,7 +766,7 @@ const Map<String, (String, String)> _strings = {
       '• Chat: အော်ဒါ chat မှာ သင်ပို့တဲ့ စာတွေနဲ့ အဲဒီအရောင်းအဝယ်မှာ သင့်အမည်နဲ့ role။\n'
       '• အကြောင်းကြားချက်: သင့်ဖုန်း/browser အတွက် push notification token နဲ့ အခြေခံ device အချက်အလက် (platform၊ browser user-agent၊ installed app လား browser လား)။ Telegram ချိတ်ရင် အကြောင်းကြားချက်ပို့နိုင်အောင် Telegram link (chat နဲ့ username) ကို သိမ်းပါတယ်။\n'
       '• တိုင်ကြားချက်နဲ့ ping: သင်ပို့တဲ့ listing တိုင်ကြားချက်တွေနဲ့ အော်ဒါ chat ping မှတ်တမ်းတွေ။\n'
-      '• Support စာများ: Admin Team ပြန်ဖြေနိုင်အောင် support form မှာ ပို့တဲ့ အမျိုးအစား၊ စာနဲ့ သင့်အမည်၊ email။\n'
+      '• Support နဲ့ Boost စာများ: Admin ပြန်ဖြေနိုင်အောင် support form မှာ ပို့တဲ့ အမျိုးအစား၊ စာနဲ့ Admin နဲ့ Boost chat မှာ ပို့တဲ့ စာများ၊ သင့်အမည်၊ email။\n'
       '• သင့် device မှာပဲ: ဘာသာစကား ရွေးချယ်မှုနဲ့ မဖတ်ရသေးတဲ့ စာ အမှတ်အသားတွေ။\n'
       'ပေးချေမှုက App အပြင်မှာ လူကိုယ်တိုင် လုပ်ရပါတယ် (ဥပမာ Admin ထံ KPay)။ TrustPay က သင့်ဘဏ်/KPay password၊ PIN၊ OTP code တွေကို မစုဆောင်းပါ — Admin အပါအဝင် ဘယ်သူ့ကိုမှ မပေးပါနဲ့။'),
   'pvUseTitle': (
@@ -753,10 +774,10 @@ const Map<String, (String, String)> _strings = {
       'အချက်အလက် သုံးပုံနဲ့ မြင်ရသူများ'),
   'pvUseBody': (
       'Data is used only to run TrustPay: showing listings, creating orders, escrow chat, confirming payments, sending order notifications, handling disputes and reports, and preventing scams. We do not sell your personal data.\n'
-      'Listings are public in the app: other users see the agent/seller name, prices and listing details. Your email is not shown as your public name. An order chat is visible only to its three participants: the buyer, the agent/seller and Admin. Admin can see all orders and chats to run escrow and resolve disputes. Anything you write in a chat — including payment or account details you choose to share — is visible to the other participants, so never put passwords, OTP codes or account details in chat. Account details are handed over on a private messenger (Telegram, Facebook or Viber) after Admin confirms payment; only the handed-over / checked confirmation goes in the app chat, and the buyer changes everything immediately.\n'
+      'Listings are public in the app: other users see the agent/seller name, prices and listing details. Your email is not shown as your public name. An order chat is visible only to its three participants: the buyer, the agent/seller and Admin. A Boost chat is visible only to you and Admin. Admin can see all orders and chats to run escrow and resolve disputes. Anything you write in a chat — including payment or account details you choose to share — is visible to the other participants, so never put passwords, OTP codes or account details in chat. Account details are handed over on a private messenger (Telegram, Facebook or Viber) after Admin confirms payment; only the handed-over / checked confirmation goes in the app chat, and the buyer changes everything immediately.\n'
       'TrustPay runs on Google Firebase (sign-in, database, push notifications). If you connect Telegram, order alerts are also sent through Telegram. Those providers process data under their own policies.',
       'အချက်အလက်ကို TrustPay လည်ပတ်ဖို့ပဲ သုံးပါတယ်: listing ပြရန်၊ အော်ဒါဖန်တီးရန်၊ escrow (ကြားခံငွေထိန်းသိမ်းမှု) chat၊ ငွေပေးချေမှု အတည်ပြုရန်၊ အော်ဒါ အကြောင်းကြားချက်ပို့ရန်၊ အငြင်းပွားမှုနဲ့ တိုင်ကြားချက်များ ကိုင်တွယ်ရန်နဲ့ လိမ်လည်မှု ကာကွယ်ရန်။ သင့်ကိုယ်ရေးအချက်အလက်ကို မရောင်းပါ။\n'
-      'Listing တွေက App ထဲမှာ public ဖြစ်ပါတယ်: တခြားအသုံးပြုသူတွေက Agent/ရောင်းသူ အမည်၊ ဈေးနဲ့ listing အသေးစိတ်ကို မြင်ရပါတယ်။ သင့် email ကို public အမည်အဖြစ် မပြပါ။ အော်ဒါ chat ကို ပါဝင်သူ သုံးဦးပဲ မြင်ရပါတယ်: ဝယ်သူ၊ Agent/ရောင်းသူနဲ့ Admin။ Escrow (ကြားခံငွေထိန်းသိမ်းမှု) ကိုင်တွယ်ဖို့နဲ့ အငြင်းပွားမှု ဖြေရှင်းဖို့ Admin က အော်ဒါနဲ့ chat အားလုံးကို မြင်နိုင်ပါတယ်။ Chat မှာ သင်ရေးသမျှ — ပေးချေမှု သို့မဟုတ် အကောင့် အချက်အလက် ပါဝင်ပါတယ် — ကို တခြားပါဝင်သူတွေ မြင်ရတာမို့ password/OTP code နဲ့ အကောင့် အချက်အလက်တွေကို chat မှာ လုံးဝ မထည့်ပါနဲ့။ Admin ငွေရတာ အတည်ပြုပြီးမှ အကောင့် အချက်အလက်ကို private messenger (Telegram, Facebook, Viber) မှာ လွှဲပေးပြီး၊ လွှဲပြီးပြီ / စစ်ပြီးပြီ အတည်ပြုချက်ကိုပဲ App chat မှာ ရေးရပါမယ်။ ဝယ်သူက အကုန် ချက်ချင်း ပြောင်းရပါမယ်။\n'
+      'Listing တွေက App ထဲမှာ public ဖြစ်ပါတယ်: တခြားအသုံးပြုသူတွေက Agent/ရောင်းသူ အမည်၊ ဈေးနဲ့ listing အသေးစိတ်ကို မြင်ရပါတယ်။ သင့် email ကို public အမည်အဖြစ် မပြပါ။ အော်ဒါ chat ကို ပါဝင်သူ သုံးဦးပဲ မြင်ရပါတယ်: ဝယ်သူ၊ Agent/ရောင်းသူနဲ့ Admin။ Boost chat ကို သင်နဲ့ Admin ပဲ မြင်ရပါတယ်။ Escrow (ကြားခံငွေထိန်းသိမ်းမှု) ကိုင်တွယ်ဖို့နဲ့ အငြင်းပွားမှု ဖြေရှင်းဖို့ Admin က အော်ဒါနဲ့ chat အားလုံးကို မြင်နိုင်ပါတယ်။ Chat မှာ သင်ရေးသမျှ — ပေးချေမှု သို့မဟုတ် အကောင့် အချက်အလက် ပါဝင်ပါတယ် — ကို တခြားပါဝင်သူတွေ မြင်ရတာမို့ password/OTP code နဲ့ အကောင့် အချက်အလက်တွေကို chat မှာ လုံးဝ မထည့်ပါနဲ့။ Admin ငွေရတာ အတည်ပြုပြီးမှ အကောင့် အချက်အလက်ကို private messenger (Telegram, Facebook, Viber) မှာ လွှဲပေးပြီး၊ လွှဲပြီးပြီ / စစ်ပြီးပြီ အတည်ပြုချက်ကိုပဲ App chat မှာ ရေးရပါမယ်။ ဝယ်သူက အကုန် ချက်ချင်း ပြောင်းရပါမယ်။\n'
       'TrustPay က Google Firebase (ဝင်ရောက်ခြင်း၊ database၊ push notification) ပေါ်မှာ လည်ပတ်ပါတယ်။ Telegram ချိတ်ရင် အော်ဒါ အကြောင်းကြားချက်ကို Telegram ကနေလည်း ပို့ပါတယ်။ အဲဒီ provider တွေက သူတို့မူဝါဒနဲ့ အချက်အလက်ကို ကိုင်တွယ်ပါတယ်။'),
   'pvRetentionTitle': (
       'How long data is kept', 'အချက်အလက် သိမ်းထားချိန်'),

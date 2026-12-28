@@ -111,7 +111,7 @@ void main() {
           _wrap(PrivacyScreen(
               l10n: _en, myanmar: false, onLanguageChanged: (_) {})));
       expect(find.text(_en('privacyPolicy')), findsWidgets);
-      expect(find.text(_en('legalUpdated')), findsOneWidget);
+      expect(find.text(_en('privacyUpdated')), findsOneWidget);
       for (final key in [
         'pvWhatBody',
         'pvCollectBody',

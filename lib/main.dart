@@ -14,6 +14,7 @@ import 'language_storage.dart';
 import 'notification_banner.dart';
 import 'notification_sound.dart';
 import 'rates_store.dart';
+import 'screens/boost_chat_screen.dart';
 import 'screens/escrow_screen.dart';
 import 'screens/home_screen.dart';
 import 'screens/marketplace_screen.dart';
@@ -26,6 +27,7 @@ import 'services/admin_queues_service.dart';
 import 'services/applications_service.dart';
 import 'services/telegram_service.dart';
 import 'services/auth_service.dart';
+import 'services/boost_chat_service.dart';
 import 'services/chat_service.dart';
 import 'services/fcm_service.dart';
 import 'services/listings_store.dart';
@@ -99,6 +101,7 @@ class TrustPayApp extends StatefulWidget {
   final AccountListingsService? accountListingsService;
   final AdminQueuesService? adminQueuesService;
   final SupportService? supportService;
+  final BoostChatService? boostChatService;
   final VerifiedService? verifiedService;
   final DisplayNameService? displayNameService;
 
@@ -125,6 +128,7 @@ class TrustPayApp extends StatefulWidget {
     this.accountListingsService,
     this.adminQueuesService,
     this.supportService,
+    this.boostChatService,
     this.verifiedService,
     this.displayNameService,
     this.notificationSoundPlayer,
@@ -167,6 +171,8 @@ class _TrustPayAppState extends State<TrustPayApp> {
       widget.adminQueuesService ?? FirestoreAdminQueuesService();
   late final SupportService _supportService =
       widget.supportService ?? FirestoreSupportService();
+  late final BoostChatService _boostChatService =
+      widget.boostChatService ?? FirestoreBoostChatService();
   late final VerifiedService _verifiedService =
       widget.verifiedService ?? FirestoreVerifiedService();
   late final DisplayNameService _displayNameService =
@@ -267,7 +273,14 @@ class _TrustPayAppState extends State<TrustPayApp> {
     // Already viewing this order's chat: no banner/chime and
     // no bell increment (FcmService marks it read on arrival).
     if (_fcmService.activeOrderId != null &&
-        msg.data['orderId'] == _fcmService.activeOrderId) {
+        msg.data['orderId'] == _fcmService.activeOrderId &&
+        msg.data['type'] != 'boost_message') {
+      return;
+    }
+    if (_fcmService.activeBoostThreadId != null &&
+        msg.data['type'] == 'boost_message' &&
+        (msg.data['boostUserId'] == _fcmService.activeBoostThreadId ||
+            msg.data['orderId'] == _fcmService.activeBoostThreadId)) {
       return;
     }
     _bannerTimer?.cancel();
@@ -352,6 +365,26 @@ class _TrustPayAppState extends State<TrustPayApp> {
     final tab = tabIndexForNotificationUrl(url);
     _dismissBanner();
     if (tab != null && tab != _index) setState(() => _index = tab);
+    // Boost chat has no bottom tab either: land on Profile,
+    // then open that thread (Admin reply view when the uid is
+    // another user's; the screen + rules enforce access).
+    if ((url ?? '').toLowerCase().contains('boost-chat') ||
+        msg.data['type'] == 'boost_message') {
+      final uid = (msg.data['boostUserId'] as String?) ??
+          (msg.data['orderId'] as String?) ??
+          Uri.tryParse(url ?? '')?.queryParameters['uid'];
+      _navigatorKey.currentState?.push(
+        MaterialPageRoute(
+          builder: (_) => BoostChatScreen(
+            l10n: l10n,
+            myanmar: _myanmar,
+            onLanguageChanged: _setLanguage,
+            threadUserId: (uid == null || uid.isEmpty) ? null : uid,
+          ),
+        ),
+      );
+      return;
+    }
     // Support has no bottom tab: land on Profile, then open
     // Help & Support (where the support form lives).
     if ((url ?? '').toLowerCase().contains('support')) {
@@ -508,6 +541,7 @@ class _TrustPayAppState extends State<TrustPayApp> {
         Provider<AdminQueuesService>.value(
             value: _adminQueuesService),
         Provider<SupportService>.value(value: _supportService),
+        Provider<BoostChatService>.value(value: _boostChatService),
         Provider<VerifiedService>.value(value: _verifiedService),
         Provider<DisplayNameService>.value(value: _displayNameService),
         ChangeNotifierProvider(create: (_) => RatesStore()),
@@ -537,6 +571,28 @@ class _TrustPayAppState extends State<TrustPayApp> {
                 myanmar: _myanmar,
                 onLanguageChanged: _setLanguage,
               ),
+            );
+          }
+          final routeUri = Uri.tryParse(settings.name ?? '');
+          if (routeUri != null &&
+              (routeUri.path == '/boost-chat' ||
+                  routeUri.path == '/boost')) {
+            final uid = routeUri.queryParameters['uid'];
+            return MaterialPageRoute(
+              builder: (_) => (uid == null || uid.isEmpty) &&
+                      _authService.isAdmin
+                  ? BoostChatListScreen(
+                      l10n: l10n,
+                      myanmar: _myanmar,
+                      onLanguageChanged: _setLanguage,
+                    )
+                  : BoostChatScreen(
+                      l10n: l10n,
+                      myanmar: _myanmar,
+                      onLanguageChanged: _setLanguage,
+                      threadUserId:
+                          (uid == null || uid.isEmpty) ? null : uid,
+                    ),
             );
           }
           if (settings.name == '/notifications') {
