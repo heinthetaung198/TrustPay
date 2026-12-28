@@ -1255,6 +1255,190 @@ service cloud.firestore {
     }
 
 
+    // ---------- Boost Admin chat (Gary 2026-12-28) ----------
+
+    // One persistent thread per signed-in user:
+    // boostChats/{uid} + boostChats/{uid}/messages/{id}.
+    // Read: the owner or Admin only. The owner creates the
+    // thread with their FIRST message; Admin can only reply
+    // to an existing thread (never create one for somebody
+    // else). Every send is ONE transaction writing the message
+    // AND the thread summary/unread counters, and the rules
+    // bind the two together both ways: the thread's
+    // lastMessageId must point at the message being created
+    // (getAfter), with matching sender/text/server time, and
+    // the message create requires the post-write thread to
+    // point back at it. A direct-API client therefore cannot
+    // post a hidden message, fake the Admin Panel preview,
+    // impersonate Admin (senderRole/senderName are derived
+    // from the caller, name screened like escrow chat), or
+    // move the other side's unread counter: a user send sets
+    // userUnreadCount 0 and bumps adminUnreadCount by exactly
+    // one (capped), an Admin send the mirror image. The only
+    // other update is clearing your OWN unread counter.
+    // Identity (userId/userEmail/createdAt) is pinned; the
+    // owner may refresh userName/userRole to their current
+    // own values on send, Admin never rewrites them.
+    // Messages are immutable, no delete. Rules cannot count
+    // writes, so message flooding is bounded by the one-thread
+    // shape, the 2000-char cap and the notifyBoostMessage
+    // hourly notification cap (App Check remains deferred).
+    match /boostChats/{uid} {
+      function canAccessBoost() {
+        return isSignedIn()
+          && (request.auth.uid == uid || isAdmin());
+      }
+      function boostSenderRole() {
+        return isAdmin() ? 'admin' : 'user';
+      }
+      function validBoostLast(d) {
+        return d.lastMessageId is string
+          && d.lastMessageId.size() > 0
+          && d.lastMessageId.size() <= 128
+          && d.lastMessageId.matches('[A-Za-z0-9_-]+')
+          && d.lastMessageText is string
+          && d.lastMessageText.size() > 0
+          && d.lastMessageText.size() <= 2000
+          && d.lastSenderId == request.auth.uid
+          && d.lastSenderRole == boostSenderRole()
+          && d.lastMessageAt == request.time
+          && d.updatedAt == request.time
+          && existsAfter(/databases/$(database)/documents/boostChats/$(uid)/messages/$(d.lastMessageId))
+          && getAfter(/databases/$(database)/documents/boostChats/$(uid)/messages/$(d.lastMessageId)).data.senderId
+               == request.auth.uid
+          && getAfter(/databases/$(database)/documents/boostChats/$(uid)/messages/$(d.lastMessageId)).data.senderRole
+               == boostSenderRole()
+          && getAfter(/databases/$(database)/documents/boostChats/$(uid)/messages/$(d.lastMessageId)).data.senderName
+               == (isAdmin() ? 'Admin' : d.userName)
+          && getAfter(/databases/$(database)/documents/boostChats/$(uid)/messages/$(d.lastMessageId)).data.text
+               == d.lastMessageText
+          && getAfter(/databases/$(database)/documents/boostChats/$(uid)/messages/$(d.lastMessageId)).data.createdAt
+               == request.time;
+      }
+      function validBoostCountersCreate(d) {
+        return d.userUnreadCount is int
+          && d.adminUnreadCount is int
+          && (isAdmin()
+            ? d.userUnreadCount == 0 && d.adminUnreadCount == 0
+            : d.userUnreadCount == 0 && d.adminUnreadCount == 1);
+      }
+      function validBoostCountersUpdate(d) {
+        return d.userUnreadCount is int
+          && d.adminUnreadCount is int
+          && d.userUnreadCount >= 0
+          && d.userUnreadCount <= 9999
+          && d.adminUnreadCount >= 0
+          && d.adminUnreadCount <= 9999
+          && (isAdmin()
+            ? d.adminUnreadCount == 0
+              && d.userUnreadCount == (uid == request.auth.uid
+                   ? 0
+                   : resource.data.userUnreadCount >= 9999
+                     ? 9999
+                     : resource.data.userUnreadCount + 1)
+            : d.userUnreadCount == 0
+              && d.adminUnreadCount
+                   == (resource.data.adminUnreadCount >= 9999
+                     ? 9999
+                     : resource.data.adminUnreadCount + 1));
+      }
+      allow read: if canAccessBoost();
+      allow create: if isSignedIn()
+        && request.auth.uid == uid
+        && request.resource.data.keys().hasOnly(
+             ['userId', 'userName', 'userEmail', 'userRole',
+              'lastMessageId', 'lastMessageText', 'lastSenderId',
+              'lastSenderRole', 'lastMessageAt',
+              'userUnreadCount', 'adminUnreadCount',
+              'createdAt', 'updatedAt'])
+        && request.resource.data.userId == uid
+        && request.resource.data.userEmail is string
+        && request.resource.data.userEmail.size() <= 254
+        && request.resource.data.userEmail
+             == request.auth.token.get('email', '')
+        && (isAdmin()
+          ? request.resource.data.userName == 'Admin'
+            && request.resource.data.userRole == 'admin'
+          : isOwnNameOrFallback(request.resource.data.userName, 'User')
+            && request.resource.data.userRole
+                 in ['user', 'agent-pending', 'agent']
+            && request.resource.data.userRole == myRole())
+        && request.resource.data.createdAt == request.time
+        && validBoostLast(request.resource.data)
+        && validBoostCountersCreate(request.resource.data);
+      allow update: if canAccessBoost()
+        && (
+          // Mark read: clear only your own side's counter.
+          (request.resource.data.diff(resource.data).affectedKeys()
+               .hasOnly(['userUnreadCount'])
+            && request.auth.uid == uid
+            && !isAdmin()
+            && request.resource.data.userUnreadCount == 0)
+          || (request.resource.data.diff(resource.data).affectedKeys()
+               .hasOnly(['adminUnreadCount'])
+            && isAdmin()
+            && request.resource.data.adminUnreadCount == 0)
+          // Send: summary + counters + identity refresh only,
+          // bound to the message created in the same write.
+          || (request.resource.data.diff(resource.data).affectedKeys()
+               .hasOnly(['userName', 'userRole', 'lastMessageId',
+                         'lastMessageText', 'lastSenderId',
+                         'lastSenderRole', 'lastMessageAt',
+                         'userUnreadCount', 'adminUnreadCount',
+                         'updatedAt'])
+            && request.resource.data.userId == resource.data.userId
+            && request.resource.data.userEmail
+                 == resource.data.userEmail
+            && request.resource.data.createdAt
+                 == resource.data.createdAt
+            && request.resource.data.lastMessageId
+                 != resource.data.lastMessageId
+            && (isAdmin()
+              ? request.resource.data.userName
+                   == resource.data.userName
+                && request.resource.data.userRole
+                     == resource.data.userRole
+              : isOwnNameOrFallback(
+                   request.resource.data.userName, 'User')
+                && request.resource.data.userRole
+                     in ['user', 'agent-pending', 'agent']
+                && request.resource.data.userRole == myRole())
+            && validBoostLast(request.resource.data)
+            && validBoostCountersUpdate(request.resource.data))
+        );
+      allow delete: if false;
+
+      match /messages/{messageId} {
+        allow read: if canAccessBoost();
+        allow create: if canAccessBoost()
+          && request.resource.data.keys().hasOnly(
+               ['senderId', 'senderRole', 'senderName', 'text',
+                'createdAt'])
+          && request.resource.data.senderId == request.auth.uid
+          && request.resource.data.senderRole == boostSenderRole()
+          && (isAdmin()
+            ? request.resource.data.senderName == 'Admin'
+            : isOwnNameOrFallback(
+                 request.resource.data.senderName, 'User'))
+          && request.resource.data.text is string
+          && request.resource.data.text.size() > 0
+          && request.resource.data.text.size() <= 2000
+          && request.resource.data.createdAt == request.time
+          && existsAfter(/databases/$(database)/documents/boostChats/$(uid))
+          && getAfter(/databases/$(database)/documents/boostChats/$(uid)).data.lastMessageId
+               == messageId
+          && getAfter(/databases/$(database)/documents/boostChats/$(uid)).data.lastSenderId
+               == request.auth.uid
+          && getAfter(/databases/$(database)/documents/boostChats/$(uid)).data.lastSenderRole
+               == boostSenderRole()
+          && getAfter(/databases/$(database)/documents/boostChats/$(uid)).data.lastMessageText
+               == request.resource.data.text
+          && getAfter(/databases/$(database)/documents/boostChats/$(uid)).data.lastMessageAt
+               == request.time;
+        allow update, delete: if false;
+      }
+    }
+
     // ---------- support messages (Gary 2026-12-21) ----------
     // Signed-in user messages Admin Team via support form.
     // Own create only, closed keys, caps, server time, bounded

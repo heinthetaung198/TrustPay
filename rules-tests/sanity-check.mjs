@@ -102,6 +102,9 @@ const required = [
   ['exotic pattern RE2 escapes', String.raw`\\x{250}-\\x{2AF}`],
   ['re-audit2 listing title screened', 'function isImpersonatingListingTitle('],
   ['re-audit2 listing description screened', 'function isImpersonatingListingText('],
+  ['boost chat owner/admin only', 'match /boostChats/{uid}'],
+  ['boost chat thread/message bound via getAfter', 'function validBoostLast(d)'],
+  ['boost chat unread counters exact', 'function validBoostCountersUpdate(d)'],
 ];
 for (const [label, needle] of required) check(label, src.includes(needle));
 check('exotic pattern no reversed IPA range', !src.includes('ɐ-ɏ'));

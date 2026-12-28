@@ -268,6 +268,12 @@ app does not send App Check tokens yet) — monitor first, enforce last.
 App Check complements, not replaces, per-user rate limits in rules/
 functions (audit H3: order/message/ping throttles).
 
+Boost Admin chat (2026-12-28) follows the same pattern: rules
+bind thread+message atomically and cap text/counters, the
+notify function caps alerts at 30/hr per sender, but direct-API
+message flooding cannot be fully stopped without App Check —
+one thread per user keeps the blast radius small.
+
 ## 5. Budget: from alerts-only to hard actions (audit H3)
 
 Today there is a ฿150/month **alerts-only** budget — it emails, it

@@ -248,6 +248,24 @@ function notificationBase(type, order, extra) {
           `Support form မှာ စာအသစ် ရှိပါတယ် (${cat})။ / New support message (${cat}).`,
       };
     }
+    case "boost_message": {
+      const sender = safeSenderName({
+        senderName: extra && extra.senderName,
+        senderId: extra && extra.senderId,
+        order: null,
+        adminUids: extra && extra.adminUids,
+      });
+      const snippet =
+        extra && typeof extra.text === "string"
+          ? extra.text.trim().slice(0, 80)
+          : "";
+      return {
+        title: "TrustPay — Boost chat စာအသစ် / New Boost chat message",
+        body: snippet
+          ? `${sender}: ${snippet}`
+          : `${sender} — Boost chat မှာ စာအသစ် ရှိပါတယ်။ / New Boost chat message.`,
+      };
+    }
     case "ping":
       return {
         title: "TrustPay — chat ကြည့်ပေးပါ / Please check the order chat",
@@ -345,8 +363,9 @@ function messageFor(type, orderId, order, extra) {
     data: {
       title: String(note.title),
       body: String(note.body),
-      url: type === "support" ? "/#/support" : deepLink(orderId),
+      url: notificationUrl(type, orderId),
       orderId: String(orderId || ""),
+      boostUserId: type === "boost_message" ? String(orderId || "") : "",
       type: String(type || ""),
       tag: notificationTag(type, orderId, extra && extra.eventId),
     },
@@ -357,6 +376,17 @@ function messageFor(type, orderId, order, extra) {
 /// Deep link the existing client already handles: foreground
 /// banner maps any data.url containing 'escrow' to the Orders
 /// tab; the service worker opens data.url on background tap.
+function notificationUrl(type, orderId) {
+  if (type === "support") return "/#/support";
+  if (type === "boost_message") {
+    const id = typeof orderId === "string" ? orderId.trim() : "";
+    return id
+      ? `/#/boost-chat?uid=${encodeURIComponent(id)}`
+      : "/#/boost-chat";
+  }
+  return deepLink(orderId);
+}
+
 function deepLink(orderId) {
   const id = typeof orderId === "string" ? orderId.trim() : "";
   return id ? `/#/escrow?orderId=${encodeURIComponent(id)}` : "/#/escrow";
@@ -438,7 +468,7 @@ function telegramMessageFor(type, orderId, order, extra) {
     reply_markup: {
       inline_keyboard: [
         [{text: "TrustPay ဖွင့်ရန် / Open TrustPay",
-          url: APP_ORIGIN + (type === "support" ? "/#/support" : deepLink(orderId))}],
+          url: APP_ORIGIN + notificationUrl(type, orderId)}],
       ],
     },
   };
@@ -476,6 +506,20 @@ function shouldRemoveTelegramLink(status, description) {
 /// Chat ping -> the OTHER participants, never the sender.
 function pingRecipients(order, adminUids, senderId) {
   return without(participants(order, adminUids), [senderId]);
+}
+
+/// Boost Admin chat -> the other side, never the sender:
+/// a user message alerts every admin; an Admin reply alerts
+/// the thread owner. Anyone else (forged sender) alerts
+/// nobody — index.js also checks senderRole consistency.
+function boostRecipients(threadUserId, adminUids, senderId) {
+  const admins = uniqUids(adminUids);
+  if (typeof senderId !== "string" || !senderId) return [];
+  if (admins.includes(senderId)) {
+    return without([threadUserId], [senderId]);
+  }
+  if (senderId === threadUserId) return without(admins, [senderId]);
+  return [];
 }
 
 const PING_COOLDOWN_MS = 5 * 60 * 1000;
@@ -705,6 +749,7 @@ const NOTIFY_RATE_LIMITS = Object.freeze({
   new_order: 20, // per buyer per hour
   new_message: 120, // per sender per hour
   support: 10, // per sender per hour
+  boost_message: 30, // per sender per hour
 });
 
 function hourBucketFor(nowMs) {
@@ -926,6 +971,8 @@ module.exports = {
   telegramTargets,
   shouldRemoveTelegramLink,
   pingRecipients,
+  boostRecipients,
+  notificationUrl,
   pingOnCooldown,
   latestPingMs,
   pingCooldownDecision,

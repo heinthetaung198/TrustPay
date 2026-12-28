@@ -855,3 +855,59 @@ test("support message notification deep-links to support tab", () => {
   assert.equal(logic.isOverRateLimit("support", 11), true);
   assert.equal(logic.isOverRateLimit("support", 10), false);
 });
+
+test("boost chat: recipients both ways, forged sender nobody", () => {
+  assert.deepEqual(
+    logic.boostRecipients("user1", ["admin1"], "user1"),
+    ["admin1"]
+  );
+  assert.deepEqual(
+    logic.boostRecipients("user1", ["admin1"], "admin1"),
+    ["user1"]
+  );
+  assert.deepEqual(
+    logic.boostRecipients("user1", ["admin1"], "stranger1"),
+    []
+  );
+  // Admin's own thread: no self-notification.
+  assert.deepEqual(
+    logic.boostRecipients("admin1", ["admin1"], "admin1"),
+    []
+  );
+});
+
+test("boost chat notification deep-links to the thread, name screened", () => {
+  const msg = logic.messageFor("boost_message", "user1", null, {
+    senderName: "Admin Gary",
+    senderId: "user1",
+    adminUids: ["admin1"],
+    text: "Boost ဈေး ဘယ်လောက်လဲ",
+    eventId: "m9",
+  });
+  assert.equal(msg.data.url, "/#/boost-chat?uid=user1");
+  assert.equal(msg.data.boostUserId, "user1");
+  assert.equal(msg.data.type, "boost_message");
+  // A non-admin claiming to be Admin is never labelled Admin.
+  assert.doesNotMatch(msg.data.body, /^Admin/);
+  assert.match(msg.data.body, /Boost ဈေး/);
+  const adminMsg = logic.messageFor("boost_message", "user1", null, {
+    senderName: "whatever",
+    senderId: "admin1",
+    adminUids: ["admin1"],
+    text: "ရပါတယ်",
+    eventId: "m10",
+  });
+  assert.match(adminMsg.data.body, /^Admin:/);
+  const tg = logic.telegramMessageFor("boost_message", "user1", null, {
+    senderName: "Aung Min",
+    senderId: "user1",
+    adminUids: ["admin1"],
+    text: "hi",
+  });
+  assert.match(
+    tg.reply_markup.inline_keyboard[0][0].url,
+    /#\/boost-chat\?uid=user1$/
+  );
+  assert.equal(logic.isOverRateLimit("boost_message", 31), true);
+  assert.equal(logic.isOverRateLimit("boost_message", 30), false);
+});

@@ -15,6 +15,9 @@
 //   pings/{pingId} created            -> other participants
 //                                        (chat bell, 5-min
 //                                        cooldown)
+//   boostChats/{uid}/messages created -> other side (user ->
+//                                        admin, Admin reply ->
+//                                        user), rate-capped
 // Tokens: fcmTokens/{uid}.token (one per user, stored by the
 // client). Dead tokens FCM rejects are pruned. Event-id guard
 // docs stop at-least-once trigger redelivery double-sending.
@@ -854,6 +857,65 @@ exports.notifySupportMessage = onDocumentCreated(
           eventId: event.params.messageId,
           category: msg.category,
           text: msg.message,
+        });
+        return "completed";
+      }
+    );
+  }
+);
+
+/// Boost Admin chat -> the other side (FCM + Telegram).
+/// A user message alerts Admin; an Admin reply alerts the
+/// thread owner. Sender/role consistency is re-checked here
+/// (rules already enforce it) so a legacy/forged doc cannot
+/// alert the wrong person. Rate-capped per sender; the
+/// message itself stays visible in the chat/Admin Panel even
+/// when capped.
+exports.notifyBoostMessage = onDocumentCreated(
+  {
+    document: "boostChats/{userId}/messages/{messageId}",
+    secrets: [telegramBotToken],
+  },
+  async (event) => {
+    const msg = event.data && event.data.data();
+    if (!msg || !msg.senderId) return;
+    const threadUserId = event.params.userId;
+    await withClaim(
+      event.id,
+      {type: "boost_message", senderId: msg.senderId,
+        orderId: threadUserId},
+      async () => {
+        const threadSnap = await db
+          .collection("boostChats")
+          .doc(threadUserId)
+          .get();
+        if (!threadSnap.exists) return "completed";
+        const admins = await adminUids();
+        const senderIsAdmin = admins.includes(msg.senderId);
+        const consistent = senderIsAdmin
+          ? msg.senderRole === "admin"
+          : msg.senderId === threadUserId &&
+            msg.senderRole === "user";
+        if (!consistent) {
+          logger.warn("boost notify suppressed: sender mismatch", {});
+          return "suppressed_sender_mismatch";
+        }
+        if (await overRateLimit("boost_message", msg.senderId)) {
+          logger.info("boost notify suppressed by rate limit", {});
+          return "suppressed_rate_limit";
+        }
+        const recipients = logic.boostRecipients(
+          threadUserId,
+          admins,
+          msg.senderId
+        );
+        if (recipients.length === 0) return "completed";
+        await notify(recipients, "boost_message", threadUserId, null, {
+          senderName: msg.senderName,
+          senderId: msg.senderId,
+          adminUids: admins,
+          text: msg.text,
+          eventId: event.params.messageId,
         });
         return "completed";
       }

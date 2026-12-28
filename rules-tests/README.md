@@ -1,5 +1,17 @@
 # TrustPay Firestore rules tests
 
+## Boost Admin chat update (2026-12-28)
+
+- `boostChats/{uid}` + `messages/{messageId}`: owner/admin
+  only, thread+message bound via `getAfter`, exact unread
+  counters, mark-read own side only, no impersonation, no
+  delete. Suite now includes a Boost test (44 total).
+  **Emulator not run on the VM** — run in Cloud Shell
+  (`npm install --legacy-peer-deps && npm test`) before
+  publishing. Deploy order: backend push → emulator →
+  publish rules → deploy `notifyBoostMessage` by name →
+  client push.
+
 ## Re-audit residuals update (2026-12-20, backend pass)
 
 Rules + functions changed together; **nothing deployed in this

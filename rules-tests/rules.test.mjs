@@ -595,6 +595,125 @@ describe('integration: reports / orderFlags / applications / legacy', () => {
     }));
     await assertFails(deleteDoc(doc(db(ADMIN), 'supportMessages', 's1')));
   });
+  it('boostChats: owner create+message bound together, admin reply, unread', async () => {
+    const thread = (overrides = {}) => ({
+      userId: BUYER.uid, userName: BUYER.name, userEmail: BUYER.email,
+      userRole: 'user', lastMessageId: 'bm1',
+      lastMessageText: 'Boost price?', lastSenderId: BUYER.uid,
+      lastSenderRole: 'user', lastMessageAt: serverTimestamp(),
+      userUnreadCount: 0, adminUnreadCount: 1,
+      createdAt: serverTimestamp(), updatedAt: serverTimestamp(),
+      ...overrides,
+    });
+    const message = (overrides = {}) => ({
+      senderId: BUYER.uid, senderRole: 'user', senderName: BUYER.name,
+      text: 'Boost price?', createdAt: serverTimestamp(),
+      ...overrides,
+    });
+    const sendBatch = (d, threadUid, msgId, threadData, msgData,
+        { update = false } = {}) => {
+      const batch = writeBatch(d);
+      const threadRef = doc(d, 'boostChats', threadUid);
+      if (update) batch.update(threadRef, threadData);
+      else batch.set(threadRef, threadData);
+      batch.set(doc(d, 'boostChats', threadUid, 'messages', msgId), msgData);
+      return batch.commit();
+    };
+
+    // Message alone / thread alone: the binding rejects both.
+    await assertFails(setDoc(
+      doc(db(BUYER), 'boostChats', BUYER.uid, 'messages', 'bm1'), message()));
+    await assertFails(setDoc(doc(db(BUYER), 'boostChats', BUYER.uid), thread()));
+    // Impersonation + counter tamper + forged time.
+    await assertFails(sendBatch(db(BUYER), BUYER.uid, 'bm1',
+      thread({ lastSenderRole: 'admin' }),
+      message({ senderRole: 'admin', senderName: 'Admin' })));
+    await assertFails(sendBatch(db(BUYER), BUYER.uid, 'bm1',
+      thread({ userName: 'Admin' }), message({ senderName: 'Admin' })));
+    await assertFails(sendBatch(db(BUYER), BUYER.uid, 'bm1',
+      thread({ adminUnreadCount: 99 }), message()));
+    await assertFails(sendBatch(db(BUYER), BUYER.uid, 'bm1',
+      thread(), message({ createdAt: Timestamp.fromMillis(0) })));
+    await assertFails(sendBatch(db(BUYER), BUYER.uid, 'bm1',
+      thread({ userEmail: 'other@example.com' }), message()));
+    // Creating a thread for somebody else (user or admin).
+    await assertFails(sendBatch(db(BUYER), STRANGER.uid, 'bm1',
+      thread({ userId: STRANGER.uid }), message()));
+    await assertFails(sendBatch(db(ADMIN), STRANGER.uid, 'bm1', {
+      userId: STRANGER.uid, userName: STRANGER.name,
+      userEmail: STRANGER.email, userRole: 'user',
+      lastMessageId: 'bm1', lastMessageText: 'hi',
+      lastSenderId: ADMIN.uid, lastSenderRole: 'admin',
+      lastMessageAt: serverTimestamp(), userUnreadCount: 1,
+      adminUnreadCount: 0, createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    }, {
+      senderId: ADMIN.uid, senderRole: 'admin', senderName: 'Admin',
+      text: 'hi', createdAt: serverTimestamp(),
+    }));
+
+    // The real first send.
+    await assertSucceeds(sendBatch(db(BUYER), BUYER.uid, 'bm1',
+      thread(), message()));
+    await assertSucceeds(getDoc(doc(db(BUYER), 'boostChats', BUYER.uid)));
+    await assertSucceeds(getDoc(doc(db(ADMIN), 'boostChats', BUYER.uid)));
+    await assertFails(getDoc(doc(db(STRANGER), 'boostChats', BUYER.uid)));
+    await assertFails(getDoc(doc(db(null), 'boostChats', BUYER.uid)));
+    await assertFails(getDoc(
+      doc(db(STRANGER), 'boostChats', BUYER.uid, 'messages', 'bm1')));
+
+    // Mark read: only your own counter.
+    await assertFails(updateDoc(doc(db(BUYER), 'boostChats', BUYER.uid),
+      { adminUnreadCount: 0 }));
+    await assertFails(updateDoc(doc(db(STRANGER), 'boostChats', BUYER.uid),
+      { adminUnreadCount: 0 }));
+    await assertSucceeds(updateDoc(doc(db(ADMIN), 'boostChats', BUYER.uid),
+      { adminUnreadCount: 0 }));
+
+    // Stranger cannot send into the thread.
+    await assertFails(sendBatch(db(STRANGER), BUYER.uid, 'bmX', {
+      lastMessageId: 'bmX', lastMessageText: 'spam',
+      lastSenderId: STRANGER.uid, lastSenderRole: 'user',
+      lastMessageAt: serverTimestamp(), userUnreadCount: 0,
+      adminUnreadCount: 1, updatedAt: serverTimestamp(),
+    }, {
+      senderId: STRANGER.uid, senderRole: 'user',
+      senderName: STRANGER.name, text: 'spam',
+      createdAt: serverTimestamp(),
+    }, { update: true }));
+
+    // Admin reply: userUnread 0 -> 1, adminUnread stays 0,
+    // identity snapshot untouched.
+    await assertSucceeds(sendBatch(db(ADMIN), BUYER.uid, 'bm2', {
+      lastMessageId: 'bm2', lastMessageText: 'Price is in chat',
+      lastSenderId: ADMIN.uid, lastSenderRole: 'admin',
+      lastMessageAt: serverTimestamp(), userUnreadCount: 1,
+      adminUnreadCount: 0, updatedAt: serverTimestamp(),
+    }, {
+      senderId: ADMIN.uid, senderRole: 'admin', senderName: 'Admin',
+      text: 'Price is in chat', createdAt: serverTimestamp(),
+    }, { update: true }));
+    // Admin cannot rewrite the owner's identity.
+    await assertFails(updateDoc(doc(db(ADMIN), 'boostChats', BUYER.uid),
+      { userName: 'Admin' }));
+    // User marks read, then sends again: adminUnread 0 -> 1.
+    await assertSucceeds(updateDoc(doc(db(BUYER), 'boostChats', BUYER.uid),
+      { userUnreadCount: 0 }));
+    await assertSucceeds(sendBatch(db(BUYER), BUYER.uid, 'bm3', {
+      userName: BUYER.name, userRole: 'user',
+      lastMessageId: 'bm3', lastMessageText: 'OK',
+      lastSenderId: BUYER.uid, lastSenderRole: 'user',
+      lastMessageAt: serverTimestamp(), userUnreadCount: 0,
+      adminUnreadCount: 1, updatedAt: serverTimestamp(),
+    }, message({ text: 'OK' }), { update: true }));
+    // Immutable messages, no thread delete.
+    await assertFails(updateDoc(
+      doc(db(ADMIN), 'boostChats', BUYER.uid, 'messages', 'bm2'),
+      { text: 'edited' }));
+    await assertFails(deleteDoc(
+      doc(db(ADMIN), 'boostChats', BUYER.uid, 'messages', 'bm2')));
+    await assertFails(deleteDoc(doc(db(ADMIN), 'boostChats', BUYER.uid)));
+  });
   it('orderFlags: admin read + acknowledge only, no create/delete', async () => {
     await env.withSecurityRulesDisabled(async (ctx) => {
       await setDoc(doc(ctx.firestore(), 'orderFlags', 'order1'),

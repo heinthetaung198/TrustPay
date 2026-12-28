@@ -637,3 +637,34 @@ denied for everyone.
   `type` Asc, `orderId` Asc, `createdAt` Desc) for the ping
   cooldown ordered query; bounded unordered fallback until
   Enabled.
+
+### 8.4 Boost Admin chat (Gary 2026-12-28)
+
+- `boostChats/{uid}` — one persistent thread per signed-in
+  user: `{userId, userName, userEmail (= token email),
+  userRole, lastMessageId, lastMessageText, lastSenderId,
+  lastSenderRole ('user'|'admin'), lastMessageAt,
+  userUnreadCount, adminUnreadCount, createdAt, updatedAt}`.
+- `boostChats/{uid}/messages/{messageId}`:
+  `{senderId, senderRole, senderName, text (1-2000 chars),
+  createdAt (server)}`. Immutable, no delete.
+- Thread + message are written in ONE transaction; rules bind
+  them with `getAfter`/`existsAfter` (summary must point at a
+  real post-write message with matching sender/text/time), so
+  neither half can be forged alone and unread counters move
+  exactly (+1 capped 9999 for the other side, 0 for the
+  sender). Mark-read updates only the caller's own counter.
+- Owner/admin read only. Only the owner creates their thread;
+  admin replies to existing threads (admin's own thread is
+  allowed, counters stay 0). No impersonation: senderRole is
+  derived from the admin-email gate, admin senderName is the
+  literal `Admin`, user name must be their own screened name.
+- `notifyBoostMessage` (asia-southeast1) alerts the other
+  side FCM + Telegram, 30/hr per sender notification cap,
+  deep link `/#/boost-chat?uid=<thread uid>`. Admin list is
+  capped at the 100 newest threads; chat shows latest 200.
+- No Boost price/payment state exists in the data model —
+  price and payment are agreed in the chat; admin turns Boost
+  on manually. Residual: direct-API message flooding cannot
+  be fully stopped by rules (one thread per user, 2000-char
+  cap, notification cap; App Check deferred by Gary).
