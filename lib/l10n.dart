@@ -439,6 +439,16 @@ const Map<String, (String, String)> _strings = {
   'homeAdminPanelBody': (
       'Manage orders, agents and platform queues.',
       'အော်ဒါများ၊ Agent များနဲ့ Platform queue များကို စီမံပါ။'),
+  // Home merchant hero (Gary 2026-12-30): replaces the Ads
+  // placeholder at the top of Home while merchants are recruited.
+  'homeMerchantTitle': (
+      'Become a merchant, earn income',
+      'Merchant လုပ်ပြီး ဝင်ငွေ ရှာပါ'),
+  'homeMerchantEarnings': (
+      'The buyer pays the 1% fee — you receive the full amount.',
+      'Fee ၁% ကို ဝယ်သူ ပေးတယ် — သင် အပြည့် ရတယ်။'),
+  'homeGoogleSignIn': ('Google', 'Google'),
+  'homeAgentApplyShort': ('Apply as agent', 'Agent လျှောက်ရန်'),
   'signOut': ('Sign out', 'ထွက်ရန်'),
   'signedInAs': ('Signed in as', 'ဝင်ရောက်ထားသည်'),
   'accessDenied': ('Access denied', 'ဝင်ခွင့် မရှိပါ'),

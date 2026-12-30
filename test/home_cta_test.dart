@@ -122,9 +122,11 @@ void main() {
     await _pump390(tester, _wrap(auth));
 
     expect(find.byKey(const ValueKey('homeCtaCard')), findsOneWidget);
-    expect(find.text(_en('homeSignInTitle')), findsOneWidget);
+    expect(find.text(_en('homeMerchantTitle')), findsOneWidget);
+    expect(find.text(_en('homeMerchantEarnings')), findsOneWidget);
     expect(find.byKey(const ValueKey('homeSignInButton')), findsOneWidget);
-    expect(find.text(_en('signInWithGoogle')), findsOneWidget);
+    expect(find.text(_en('homeGoogleSignIn')), findsOneWidget);
+    expect(find.byType(GoogleGMark), findsOneWidget);
     expect(tester.takeException(), isNull);
 
     await tester.tap(find.byKey(const ValueKey('homeSignInButton')));
@@ -132,6 +134,19 @@ void main() {
     expect(auth.signInCalls, 1);
     // After sign-in the same card becomes the Agent apply CTA.
     expect(find.byKey(const ValueKey('homeAgentApplyButton')), findsOneWidget);
+  });
+
+  testWidgets('signed out: Agent apply signs in then opens intro', (
+    tester,
+  ) async {
+    final auth = _FakeAuthService();
+    await _pump390(tester, _wrap(auth));
+
+    await tester.tap(find.byKey(const ValueKey('homeAgentApplyButton')));
+    await tester.pumpAndSettle();
+
+    expect(auth.signInCalls, 1);
+    expect(find.text(_en('becomeAgent')), findsOneWidget);
   });
 
   testWidgets('signed out: sign-in failure is visible', (tester) async {
@@ -189,8 +204,9 @@ void main() {
 
   testWidgets('Myanmar signed-out Home CTA at 390px (golden)', (tester) async {
     await _pump390(tester, _wrap(_FakeAuthService(), myanmar: true));
-    expect(find.text(_my('homeSignInTitle')), findsOneWidget);
-    expect(find.text(_my('signInWithGoogle')), findsOneWidget);
+    expect(find.text(_my('homeMerchantTitle')), findsOneWidget);
+    expect(find.text(_my('homeGoogleSignIn')), findsOneWidget);
+    expect(find.byType(GoogleGMark), findsOneWidget);
     expect(tester.takeException(), isNull);
     await expectLater(
       find.byType(MaterialApp),

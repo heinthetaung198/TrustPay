@@ -13,10 +13,10 @@ import '../widgets.dart';
 import 'agent_apply_intro_screen.dart';
 import 'dashboard_screen.dart';
 
-/// Home tab: Ads placeholder card (no fake business — "Advertise your
-/// business here"), role CTA card, live Rate card (5 currencies,
+/// Home tab: Merchant hero at the top (Gary 2026-12-30 — the Ads
+/// placeholder is gone while merchants are recruited; blue to
+/// light-blue gradient), live Rate card second (5 currencies,
 /// hourly street rates), 3 category cards, Escrow Protected strip.
-/// No agents exist yet, so there is no Boosted Agents section.
 class HomeScreen extends StatefulWidget {
   final L10n l10n;
 
@@ -52,8 +52,7 @@ class _HomeScreenState extends State<HomeScreen> {
     final l10n = _l10n(context);
     return ListView(
       children: [
-        _adsCard(context),
-        _ctaCard(context),
+        _heroCard(context),
         _rateCard(context),
         SectionTitle(l10n('categories')),
         _categories(context),
@@ -63,39 +62,77 @@ class _HomeScreenState extends State<HomeScreen> {
     );
   }
 
-  /// Role CTA directly under Ads and above rates (Gary
-  /// 2026-12-29): a new arrival sees only Home, so sign-in
-  /// cannot hide in Profile. Signed out -> Google sign-in;
-  /// user -> Agent apply; pending -> application status;
-  /// agent/admin -> their Dashboard/Panel shortcut. The role
-  /// stream keeps this correct when approval lands while Home
-  /// is open.
-  Widget _ctaCard(BuildContext context) {
+  /// Merchant hero in the former Ads position (Gary
+  /// 2026-12-30): blue + light-blue gradient only. Signed out ->
+  /// Agent apply (Google sign-in first, then straight to the
+  /// apply intro) beside a Google sign-in button with the G
+  /// icon; user -> Agent apply; pending -> status; agent/admin
+  /// -> Dashboard/Panel shortcut.
+  Widget _heroCard(BuildContext context) {
     final l10n = _l10n(context);
     final auth = context.watch<AuthService?>();
     if (auth == null || !auth.isSignedIn) {
-      return _ctaShell(
+      return _heroShell(
         context,
-        icon: Icons.lock_outline,
-        title: l10n('homeSignInTitle'),
-        body: l10n('homeSignInBody'),
-        action: SizedBox(
-          width: double.infinity,
-          height: 44,
-          child: _signingIn
-              ? const Center(
+        title: l10n('homeMerchantTitle'),
+        body: l10n('homeMerchantEarnings'),
+        action: _signingIn
+            ? const SizedBox(
+                height: 44,
+                child: Center(
                   child: SizedBox(
                     width: 22,
                     height: 22,
-                    child: CircularProgressIndicator(strokeWidth: 2.5),
+                    child: CircularProgressIndicator(
+                      strokeWidth: 2.5,
+                      color: Colors.white,
+                    ),
                   ),
-                )
-              : GoogleSignInButton(
-                  key: const ValueKey('homeSignInButton'),
-                  label: l10n('signInWithGoogle'),
-                  onPressed: () => _signIn(context, auth),
                 ),
-        ),
+              )
+            : Row(
+                children: [
+                  Expanded(
+                    flex: 3,
+                    child: SizedBox(
+                      height: 44,
+                      child: FilledButton(
+                        key: const ValueKey('homeAgentApplyButton'),
+                        onPressed: () => _applySignedOut(context, auth),
+                        style: FilledButton.styleFrom(
+                          backgroundColor: Colors.white,
+                          foregroundColor: TpColors.blueDark,
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(10),
+                          ),
+                        ),
+                        child: Text(
+                          l10n('homeAgentApplyShort'),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(
+                            fontSize: 13.5,
+                            fontWeight: FontWeight.w800,
+                            height: kMyLineHeight,
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    flex: 2,
+                    child: SizedBox(
+                      height: 44,
+                      child: GoogleSignInButton(
+                        key: const ValueKey('homeSignInButton'),
+                        label: l10n('homeGoogleSignIn'),
+                        onPressed: () => _signIn(context, auth),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
       );
     }
     return StreamBuilder<String>(
@@ -103,16 +140,8 @@ class _HomeScreenState extends State<HomeScreen> {
       initialData: auth.currentRole,
       builder: (context, snapshot) {
         final role = snapshot.data ?? auth.currentRole;
-        final (
-          icon,
-          title,
-          body,
-          buttonLabel,
-          buttonKey,
-          onTap,
-        ) = switch (role) {
+        final (title, body, buttonLabel, buttonKey, onTap) = switch (role) {
           'agent' => (
-            Icons.badge_outlined,
             l10n('agentDashboard'),
             l10n('homeAgentDashboardBody'),
             l10n('openDashboard'),
@@ -120,7 +149,6 @@ class _HomeScreenState extends State<HomeScreen> {
             () => _openDashboard(context),
           ),
           'agent-pending' => (
-            Icons.hourglass_top_outlined,
             l10n('applicationPending'),
             l10n('applicationUnderReview'),
             l10n('applicationStatus'),
@@ -128,7 +156,6 @@ class _HomeScreenState extends State<HomeScreen> {
             () => _openDashboard(context),
           ),
           'admin' => (
-            Icons.admin_panel_settings_outlined,
             l10n('adminPanel'),
             l10n('homeAdminPanelBody'),
             l10n('openDashboard'),
@@ -136,17 +163,15 @@ class _HomeScreenState extends State<HomeScreen> {
             () => _openDashboard(context),
           ),
           _ => (
-            Icons.person_add_outlined,
-            l10n('applyToBeAgent'),
-            l10n('homeAgentApplyBody'),
+            l10n('homeMerchantTitle'),
+            l10n('homeMerchantEarnings'),
             l10n('applyToBeAgent'),
             const ValueKey('homeAgentApplyButton'),
             () => _openAgentApply(context),
           ),
         };
-        return _ctaShell(
+        return _heroShell(
           context,
-          icon: icon,
           title: title,
           body: body,
           action: SizedBox(
@@ -156,17 +181,19 @@ class _HomeScreenState extends State<HomeScreen> {
               key: buttonKey,
               onPressed: onTap,
               style: FilledButton.styleFrom(
-                backgroundColor: TpColors.blue,
-                foregroundColor: Colors.white,
+                backgroundColor: Colors.white,
+                foregroundColor: TpColors.blueDark,
                 shape: RoundedRectangleBorder(
                   borderRadius: BorderRadius.circular(10),
                 ),
               ),
               child: Text(
                 buttonLabel,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
                 style: const TextStyle(
                   fontSize: 14,
-                  fontWeight: FontWeight.w700,
+                  fontWeight: FontWeight.w800,
                   height: kMyLineHeight,
                 ),
               ),
@@ -177,96 +204,87 @@ class _HomeScreenState extends State<HomeScreen> {
     );
   }
 
-  Widget _ctaShell(
+  Widget _heroShell(
     BuildContext context, {
-    required IconData icon,
     required String title,
     required String body,
     required Widget action,
   }) {
     return Container(
       key: const ValueKey('homeCtaCard'),
-      margin: const EdgeInsets.fromLTRB(16, 0, 16, 4),
-      padding: const EdgeInsets.all(14),
+      margin: const EdgeInsets.fromLTRB(16, 16, 16, 8),
+      padding: const EdgeInsets.all(18),
       decoration: BoxDecoration(
-        color: TpColors.card,
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: TpColors.blue.withValues(alpha: 0.22)),
+        borderRadius: BorderRadius.circular(18),
+        gradient: const LinearGradient(
+          colors: [TpColors.blueDark, TpColors.blue, Color(0xFF64B5F6)],
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+        ),
         boxShadow: [
           BoxShadow(
-            color: TpColors.blue.withValues(alpha: 0.08),
-            blurRadius: 16,
-            offset: const Offset(0, 4),
+            color: TpColors.blue.withValues(alpha: 0.35),
+            blurRadius: 22,
+            offset: const Offset(0, 8),
           ),
         ],
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Container(
-                width: 40,
-                height: 40,
-                decoration: BoxDecoration(
-                  color: TpColors.blueLight,
-                  borderRadius: BorderRadius.circular(11),
-                ),
-                child: Icon(icon, size: 21, color: TpColors.blue),
-              ),
-              const SizedBox(width: 11),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      title,
-                      style: const TextStyle(
-                        fontSize: 15,
-                        fontWeight: FontWeight.w800,
-                        height: kMyLineHeight,
-                      ),
-                    ),
-                    const SizedBox(height: 2),
-                    Text(
-                      body,
-                      style: const TextStyle(
-                        fontSize: 12.5,
-                        color: TpColors.muted,
-                        height: kMyLineHeight,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ],
+          Text(
+            title,
+            style: const TextStyle(
+              fontSize: 19,
+              fontWeight: FontWeight.w800,
+              color: Colors.white,
+              height: kMyLineHeight,
+            ),
           ),
-          const SizedBox(height: 12),
+          const SizedBox(height: 4),
+          Text(
+            body,
+            style: const TextStyle(
+              fontSize: 13,
+              color: Colors.white,
+              height: kMyLineHeight,
+            ),
+          ),
+          const SizedBox(height: 14),
           action,
         ],
       ),
     );
   }
 
-  Future<void> _signIn(BuildContext context, AuthService? auth) async {
+  /// Signed-out Agent apply: sign in with Google first, then go
+  /// straight to the apply intro — the application is tied to
+  /// the account, but the user never has to hunt for login.
+  Future<void> _applySignedOut(BuildContext context, AuthService? auth) async {
+    final ok = await _signIn(context, auth);
+    if (ok && context.mounted) _openAgentApply(context);
+  }
+
+  Future<bool> _signIn(BuildContext context, AuthService? auth) async {
     final l10n = _l10n(context);
     if (auth == null) {
       ScaffoldMessenger.of(
         context,
       ).showSnackBar(SnackBar(content: Text(l10n('servicesUnavailable'))));
-      return;
+      return false;
     }
     final messenger = ScaffoldMessenger.of(context);
     setState(() => _signingIn = true);
     try {
       await auth.signInWithGoogle();
+      return true;
     } catch (e) {
-      if (!mounted) return;
+      if (!mounted) return false;
       final code = e is FirebaseException ? ' (${e.code})' : '';
       messenger.showSnackBar(
         SnackBar(content: Text('${l10n('somethingWentWrong')}$code')),
       );
+      return false;
     } finally {
       if (mounted) setState(() => _signingIn = false);
     }
@@ -294,112 +312,6 @@ class _HomeScreenState extends State<HomeScreen> {
           myanmar: l10n.my,
           onLanguageChanged: widget.onLanguageChanged ?? (_) {},
         ),
-      ),
-    );
-  }
-
-  /// Ads card — placeholder for a real business ad. Same gold
-  /// gradient + glow/shine design as before, but no fake business
-  /// name, phone or product. No exchange rate inside.
-  Widget _adsCard(BuildContext context) {
-    final l10n = _l10n(context);
-    return Container(
-      margin: const EdgeInsets.fromLTRB(16, 16, 16, 8),
-      decoration: BoxDecoration(
-        borderRadius: BorderRadius.circular(18),
-        gradient: const LinearGradient(
-          colors: [Color(0xFFB45309), Color(0xFFF59E0B), Color(0xFFFDE68A)],
-          begin: Alignment.topLeft,
-          end: Alignment.bottomRight,
-        ),
-        boxShadow: [
-          BoxShadow(
-            color: TpColors.gold.withValues(alpha: 0.35),
-            blurRadius: 22,
-            offset: const Offset(0, 8),
-          ),
-        ],
-      ),
-      child: Stack(
-        children: [
-          // Shine diagonal.
-          Positioned.fill(
-            child: ClipRRect(
-              borderRadius: BorderRadius.circular(18),
-              child: CustomPaint(painter: _ShinePainter()),
-            ),
-          ),
-          Padding(
-            padding: const EdgeInsets.all(20),
-            child: Row(
-              children: [
-                Container(
-                  width: 84,
-                  height: 84,
-                  decoration: BoxDecoration(
-                    color: Colors.white,
-                    borderRadius: BorderRadius.circular(16),
-                  ),
-                  child: const Icon(
-                    Icons.campaign,
-                    size: 44,
-                    color: TpColors.gold,
-                  ),
-                ),
-                const SizedBox(width: 14),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Row(
-                        children: [
-                          Container(
-                            padding: const EdgeInsets.symmetric(
-                                horizontal: 8, vertical: 3),
-                            decoration: BoxDecoration(
-                              color: Colors.black.withValues(alpha: 0.25),
-                              borderRadius: BorderRadius.circular(4),
-                            ),
-                            child: Text(
-                              l10n('ads'),
-                              style: const TextStyle(
-                                fontSize: 10.5,
-                                fontWeight: FontWeight.w800,
-                                color: Colors.white,
-                                letterSpacing: 1,
-                              ),
-                            ),
-                          ),
-                          const SizedBox(width: 6),
-                          const Icon(Icons.auto_awesome,
-                              size: 16, color: Colors.white),
-                        ],
-                      ),
-                      const SizedBox(height: 6),
-                      Text(
-                        l10n('advertiseHere'),
-                        style: const TextStyle(
-                          fontSize: 19,
-                          fontWeight: FontWeight.w800,
-                          color: Colors.white,
-                          height: kMyLineHeight,
-                        ),
-                      ),
-                      Text(
-                        l10n('advertiseSub'),
-                        style: const TextStyle(
-                            fontSize: 14,
-                            color: Colors.white,
-                            height: kMyLineHeight),
-                      ),
-                    ],
-                  ),
-                ),
-                const Icon(Icons.chevron_right, color: Colors.white),
-              ],
-            ),
-          ),
-        ],
       ),
     );
   }
@@ -693,22 +605,3 @@ class _HomeScreenState extends State<HomeScreen> {
   }
 }
 
-/// Diagonal shine band for the Ads card.
-class _ShinePainter extends CustomPainter {
-  @override
-  void paint(Canvas canvas, Size size) {
-    final paint = Paint()
-      ..color = Colors.white.withValues(alpha: 0.18)
-      ..style = PaintingStyle.fill;
-    final path = Path()
-      ..moveTo(size.width * 0.55, 0)
-      ..lineTo(size.width * 0.75, 0)
-      ..lineTo(size.width * 0.45, size.height)
-      ..lineTo(size.width * 0.25, size.height)
-      ..close();
-    canvas.drawPath(path, paint);
-  }
-
-  @override
-  bool shouldRepaint(covariant CustomPainter oldDelegate) => false;
-}

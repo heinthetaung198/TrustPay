@@ -815,6 +815,8 @@ class _FakeUser extends Fake implements User {
   @override
   final String? email;
   @override
+  bool get emailVerified => true;
+  @override
   String? get displayName => 'Gary';
   @override
   String? get photoURL => null;

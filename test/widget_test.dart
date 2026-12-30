@@ -197,8 +197,9 @@ void main() {
 
     // Brand + home content.
     expect(find.text('TrustPay'), findsWidgets);
-    expect(find.text('Advertise your business here'), findsOneWidget);
-    expect(find.text('Tap to learn more'), findsOneWidget);
+    // Merchant hero replaces the Ads placeholder (Gary 2026-12-30).
+    expect(find.text('Become a merchant, earn income'), findsOneWidget);
+    expect(find.text('Advertise your business here'), findsNothing);
 
     // No fake merchant names, business names, or demo figures anywhere.
     for (final fake in [
