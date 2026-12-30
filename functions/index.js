@@ -18,6 +18,8 @@
 //   boostChats/{uid}/messages created -> other side (user ->
 //                                        admin, Admin reply ->
 //                                        user), rate-capped
+//   agentApplications/{uid} created   -> admin (name +
+//                                        currencies), rate-capped
 // Tokens: fcmTokens/{uid}.token (one per user, stored by the
 // client). Dead tokens FCM rejects are pruned. Event-id guard
 // docs stop at-least-once trigger redelivery double-sending.
@@ -858,6 +860,47 @@ exports.notifySupportMessage = onDocumentCreated(
           eventId: event.params.messageId,
           category: msg.category,
           text: msg.message,
+        });
+        return "completed";
+      }
+    );
+  }
+);
+
+/// Agent application -> Admin alert (FCM + Telegram).
+/// Gary 2026-12-30: applications sat unseen in Admin Panel.
+/// Fires on create only (one doc per applicant, id == uid);
+/// a rejected applicant re-filing is an update and does not
+/// re-alert. Applicant/status re-checked here (rules already
+/// enforce both) so a legacy/forged doc cannot alert Admin.
+/// Rate-capped per applicant; the application itself stays
+/// visible in Admin Panel even when capped.
+exports.notifyAgentApplication = onDocumentCreated(
+  {document: "agentApplications/{uid}", secrets: [telegramBotToken]},
+  async (event) => {
+    const app = event.data && event.data.data();
+    if (!app) return;
+    const uid = event.params.uid;
+    await withClaim(
+      event.id,
+      {type: "agent_application", senderId: uid, orderId: uid},
+      async () => {
+        if (app.applicantId !== uid || app.status !== "pending") {
+          logger.warn("agent application notify suppressed: mismatch", {});
+          return "suppressed_mismatch";
+        }
+        if (await overRateLimit("agent_application", uid)) {
+          logger.info("agent application notify suppressed by rate limit", {});
+          return "suppressed_rate_limit";
+        }
+        const admins = await adminUids();
+        if (admins.length === 0) return "completed";
+        await notify(admins, "agent_application", uid, null, {
+          eventId: event.id,
+          name: app.name,
+          senderId: uid,
+          adminUids: admins,
+          currencies: app.currencies,
         });
         return "completed";
       }

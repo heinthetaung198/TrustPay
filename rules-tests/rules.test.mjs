@@ -447,6 +447,18 @@ describe('H4 identity', () => {
         { ...base, displayName, email: x.email }));
     }
   });
+  it('intent onboarding choice only merchant/user', async () => {
+    await assertSucceeds(updateDoc(doc(db(BUYER), 'users', BUYER.uid),
+      { intent: 'merchant', updatedAt: serverTimestamp() }));
+    await assertSucceeds(updateDoc(doc(db(BUYER), 'users', BUYER.uid),
+      { intent: 'user', updatedAt: serverTimestamp() }));
+    await assertFails(updateDoc(doc(db(BUYER), 'users', BUYER.uid),
+      { intent: 'admin', updatedAt: serverTimestamp() }));
+    await assertFails(updateDoc(doc(db(BUYER), 'users', BUYER.uid),
+      { intent: 1, updatedAt: serverTimestamp() }));
+    await assertFails(updateDoc(doc(db(STRANGER), 'users', BUYER.uid),
+      { intent: 'merchant', updatedAt: serverTimestamp() }));
+  });
   it('agentName must be own name', async () => {
     const listing = {
       id: 'l2', agentId: AGENT.uid, agentName: 'TrustPay Official',

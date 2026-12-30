@@ -248,6 +248,28 @@ function notificationBase(type, order, extra) {
           `Support form မှာ စာအသစ် ရှိပါတယ် (${cat})။ / New support message (${cat}).`,
       };
     }
+    case "agent_application": {
+      // Applicant name is screened like a chat senderName: a
+      // stored "Admin Gary" must never reach Admin's phone as
+      // if it were the platform. Currencies are allowlisted.
+      const name = safeSenderName({
+        senderName: extra && extra.name,
+        senderId: extra && extra.senderId,
+        order: null,
+        adminUids: extra && extra.adminUids,
+      });
+      const allowed = ["USD", "THB", "KRW", "MYR", "SGD"];
+      const currencies = [...new Set(
+        (Array.isArray(extra && extra.currencies)
+          ? extra.currencies : [])
+          .filter((c) => allowed.includes(c))
+      )];
+      const cur = currencies.length ? currencies.join(", ") : "-";
+      return {
+        title: "TrustPay — Agent လျှောက်လွှာအသစ် / New agent application",
+        body: `${name} — Agent လျှောက်ထားပါတယ် (${cur})။ Admin Panel မှာ စစ်ပေးပါ။ / ${name} applied to be an agent (${cur}). Please review in Admin Panel.`,
+      };
+    }
     case "boost_message": {
       const sender = safeSenderName({
         senderName: extra && extra.senderName,
@@ -378,6 +400,9 @@ function messageFor(type, orderId, order, extra) {
 /// tab; the service worker opens data.url on background tap.
 function notificationUrl(type, orderId) {
   if (type === "support") return "/#/support";
+  // No Admin Panel hash route in the client: open Home,
+  // where the Admin Panel shortcut sits in the hero.
+  if (type === "agent_application") return "/";
   if (type === "boost_message") {
     const id = typeof orderId === "string" ? orderId.trim() : "";
     return id
@@ -749,6 +774,7 @@ const NOTIFY_RATE_LIMITS = Object.freeze({
   new_order: 20, // per buyer per hour
   new_message: 120, // per sender per hour
   support: 10, // per sender per hour
+  agent_application: 5, // per applicant per hour
   boost_message: 30, // per sender per hour
 });
 

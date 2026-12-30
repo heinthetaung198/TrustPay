@@ -362,9 +362,11 @@ service cloud.firestore {
     match /users/{uid} {
       function validUserFields(d) {
         return d.keys().hasOnly(['displayName', 'email', 'photoURL',
-                                 'phone', 'role', 'verified',
+                                 'phone', 'role', 'verified', 'intent',
                                  'createdAt', 'updatedAt'])
           && (!('verified' in d) || d.verified is bool)
+          // Onboarding choice (Gary 2026-12-30): only these two.
+          && (!('intent' in d) || d.intent in ['merchant', 'user'])
           && d.email == request.auth.token.email
           && (!('photoURL' in d) || d.photoURL == null
             || (d.photoURL is string && d.photoURL.size() <= 500

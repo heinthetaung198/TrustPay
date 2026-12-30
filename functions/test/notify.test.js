@@ -856,6 +856,36 @@ test("support message notification deep-links to support tab", () => {
   assert.equal(logic.isOverRateLimit("support", 10), false);
 });
 
+test("agent application notification: name + currencies, deep link home", () => {
+  const msg = logic.messageFor("agent_application", "uid1", null, {
+    name: "Aung Min",
+    senderId: "uid1",
+    adminUids: ["admin1"],
+    currencies: ["THB", "USD", "THB", "XXX"],
+    eventId: "e1",
+  });
+  assert.equal(msg.data.url, "/");
+  assert.equal(msg.data.type, "agent_application");
+  assert.match(msg.data.title, /Agent လျှောက်လွှာအသစ်/);
+  assert.match(msg.data.body, /Aung Min/);
+  assert.match(msg.data.body, /THB, USD/);
+  assert.doesNotMatch(msg.data.body, /XXX/);
+  const tg = logic.telegramMessageFor("agent_application", "uid1", null, {
+    name: "Admin Gary",
+    senderId: "uid1",
+    adminUids: ["admin1"],
+    currencies: [],
+  });
+  // A non-admin claiming to be Admin is never labelled Admin.
+  assert.doesNotMatch(tg.text, /Admin Gary/);
+  assert.equal(
+    tg.reply_markup.inline_keyboard[0][0].url,
+    "https://trustpaymm.vercel.app/"
+  );
+  assert.equal(logic.isOverRateLimit("agent_application", 6), true);
+  assert.equal(logic.isOverRateLimit("agent_application", 5), false);
+});
+
 test("boost chat: recipients both ways, forged sender nobody", () => {
   assert.deepEqual(
     logic.boostRecipients("user1", ["admin1"], "user1"),
