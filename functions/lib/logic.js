@@ -265,6 +265,19 @@ function notificationBase(type, order, extra) {
           .filter((c) => allowed.includes(c))
       )];
       const cur = currencies.length ? currencies.join(", ") : "-";
+      const kind = extra && extra.kind;
+      if (kind === "updated") {
+        return {
+          title: "TrustPay — Agent လျှောက်လွှာ ပြင်ထားတယ် / Agent application updated",
+          body: `${name} — လျှောက်လွှာ အချက်အလက် ပြင်ထားပါတယ် (${cur})။ Admin Panel မှာ စစ်ပေးပါ။ / ${name} updated their agent application (${cur}). Please review in Admin Panel.`,
+        };
+      }
+      if (kind === "refiled") {
+        return {
+          title: "TrustPay — Agent လျှောက်လွှာ ထပ်တင်ထားတယ် / Agent application re-filed",
+          body: `${name} — Agent လျှောက်လွှာ ထပ်တင်ထားပါတယ် (${cur})။ Admin Panel မှာ စစ်ပေးပါ။ / ${name} re-filed their agent application (${cur}). Please review in Admin Panel.`,
+        };
+      }
       return {
         title: "TrustPay — Agent လျှောက်လွှာအသစ် / New agent application",
         body: `${name} — Agent လျှောက်ထားပါတယ် (${cur})။ Admin Panel မှာ စစ်ပေးပါ။ / ${name} applied to be an agent (${cur}). Please review in Admin Panel.`,
@@ -379,6 +392,31 @@ function dedupeTokenEntries(entries) {
 /// for the banner + chime. Only delivery headers remain here:
 /// Urgency high, TTL 24h (still worth delivering after the
 /// phone comes back online, but not forever).
+/// Agent application write -> which Admin alert (Gary
+/// 2026-12-30 bug: create-only trigger missed re-files, so a
+/// pending user who re-applied never alerted Admin).
+/// 'new' = created pending; 'refiled' = status became pending
+/// from non-pending (rejected -> pending); 'updated' =
+/// pending overwritten with a newer updatedAt (details edited
+/// while pending). Anything else (approve/reject/delete/no-op
+/// rewrite) -> null. Caller rate-caps per applicant.
+function agentApplicationNotifyKind(before, after) {
+  if (!after || after.status !== "pending") return null;
+  if (!before) return "new";
+  if (before.status !== "pending") return "refiled";
+  const ms = (v) => {
+    if (!v) return 0;
+    if (typeof v.toMillis === "function") return v.toMillis();
+    if (typeof v.seconds === "number") {
+      return v.seconds * 1000 + Math.floor((v.nanoseconds || 0) / 1e6);
+    }
+    if (typeof v === "number") return v;
+    const parsed = Date.parse(v);
+    return Number.isNaN(parsed) ? 0 : parsed;
+  };
+  return ms(after.updatedAt) > ms(before.updatedAt) ? "updated" : null;
+}
+
 function messageFor(type, orderId, order, extra) {
   const note = notificationFor(type, order, extra);
   return {
@@ -1012,6 +1050,7 @@ module.exports = {
   shouldRemoveTelegramLink,
   pingRecipients,
   boostRecipients,
+  agentApplicationNotifyKind,
   notificationUrl,
   pingOnCooldown,
   latestPingMs,

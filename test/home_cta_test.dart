@@ -181,6 +181,32 @@ void main() {
     expect(find.byKey(const ValueKey('onboardingQuestion')), findsOneWidget);
   });
 
+  testWidgets(
+      'signed out pending agent: apply signs in to pending state, no form',
+      (tester) async {
+    final auth = _FakeAuthService(role: 'agent-pending');
+    await _pump390(tester, _wrap(auth));
+    await tester.tap(find.byKey(const ValueKey('homeAgentApplyButton')));
+    await tester.pumpAndSettle();
+    expect(auth.signInCalls, 1);
+    expect(find.byKey(const ValueKey('applicationPendingState')),
+        findsOneWidget);
+    expect(find.text(_en('becomeAgent')), findsNothing);
+    expect(find.byKey(const ValueKey('onboardingQuestion')), findsNothing);
+  });
+
+  testWidgets('signed out agent: apply signs in to dashboard, no form',
+      (tester) async {
+    final auth = _FakeAuthService(role: 'agent');
+    await _pump390(tester, _wrap(auth));
+    await tester.tap(find.byKey(const ValueKey('homeAgentApplyButton')));
+    await tester.pumpAndSettle();
+    expect(auth.signInCalls, 1);
+    expect(find.text(_en('becomeAgent')), findsNothing);
+    expect(find.byKey(const ValueKey('onboardingQuestion')), findsNothing);
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('signed out: sign-in failure is visible', (tester) async {
     final auth = _FakeAuthService(failSignIn: true);
     await _pump390(tester, _wrap(auth));

@@ -11,6 +11,7 @@ import '../rates_store.dart';
 import '../services/auth_service.dart';
 import '../widgets.dart';
 import 'agent_apply_intro_screen.dart';
+import 'dashboard_screen.dart';
 import 'onboarding_choice_screen.dart';
 
 /// Home tab (Gary 2026-12-30): signed out -> merchant hero at
@@ -232,13 +233,53 @@ class _HomeScreenState extends State<HomeScreen> {
   Future<void> _applySignedOut(BuildContext context, AuthService? auth) async {
     // Straight to the agent form, no question first (Gary
     // 2026-12-30); exiting without applying shows the question.
+    // BUT a returning pending agent / agent / admin must never
+    // see the form again (Gary 2026-12-30 bug: pending user
+    // signed out, tapped apply, signed in, got the form and
+    // re-applied). Role resolves async from the user doc, so
+    // wait for it before routing.
     _applyFlowActive = true;
     final ok = await _signIn(context, auth);
-    if (ok && context.mounted) await _openAgentApply(context);
+    if (ok && auth != null) await _waitRoleResolved(auth);
+    if (ok && context.mounted && auth != null) {
+      final role = auth.currentRole;
+      if (role == 'agent-pending' || role == 'agent' || role == 'admin') {
+        await _openDashboard(context);
+      } else {
+        // Plain user (incl. rejected applicant re-applying).
+        await _openAgentApply(context);
+      }
+    }
     _applyFlowActive = false;
     if (ok && context.mounted && auth != null) {
       _maybeShowQuestion(context, auth);
     }
+  }
+
+  /// Wait until the users/{uid} snapshot has resolved role +
+  /// intent (intentLoaded flips in the same snapshot that sets
+  /// the role), max ~5s so a dead backend cannot hang the tap.
+  Future<void> _waitRoleResolved(AuthService auth) async {
+    if (auth.isAdmin || auth.intentLoaded) return;
+    final deadline = DateTime.now().add(const Duration(seconds: 5));
+    while (mounted &&
+        !auth.intentLoaded &&
+        DateTime.now().isBefore(deadline)) {
+      await Future<void>.delayed(const Duration(milliseconds: 100));
+    }
+  }
+
+  Future<void> _openDashboard(BuildContext context) {
+    final l10n = _l10n(context);
+    return Navigator.of(context).push(
+      MaterialPageRoute(
+        builder: (_) => DashboardScreen(
+          l10n: l10n,
+          myanmar: l10n.my,
+          onLanguageChanged: widget.onLanguageChanged ?? (_) {},
+        ),
+      ),
+    );
   }
 
   Future<bool> _signIn(BuildContext context, AuthService? auth) async {

@@ -886,6 +886,36 @@ test("agent application notification: name + currencies, deep link home", () => 
   assert.equal(logic.isOverRateLimit("agent_application", 5), false);
 });
 
+test("agent application notify kind: new/refiled/updated only", () => {
+  const k = logic.agentApplicationNotifyKind;
+  assert.equal(k(null, {status: "pending"}), "new");
+  assert.equal(k({status: "rejected"}, {status: "pending"}), "refiled");
+  assert.equal(
+    k({status: "pending", updatedAt: {seconds: 10, nanoseconds: 0}},
+      {status: "pending", updatedAt: {seconds: 11, nanoseconds: 0}}),
+    "updated"
+  );
+  // No-op rewrite, approve, reject, delete: silent.
+  assert.equal(
+    k({status: "pending", updatedAt: 1000},
+      {status: "pending", updatedAt: 1000}),
+    null
+  );
+  assert.equal(k({status: "pending"}, {status: "approved"}), null);
+  assert.equal(k({status: "pending"}, {status: "rejected"}), null);
+  assert.equal(k({status: "pending"}, null), null);
+  const upd = logic.messageFor("agent_application", "uid1", null, {
+    kind: "updated", name: "Aung Min", senderId: "uid1",
+    adminUids: ["admin1"], currencies: ["THB"], eventId: "e2",
+  });
+  assert.match(upd.data.title, /ပြင်ထားတယ်/);
+  const re = logic.messageFor("agent_application", "uid1", null, {
+    kind: "refiled", name: "Aung Min", senderId: "uid1",
+    adminUids: ["admin1"], currencies: ["THB"], eventId: "e3",
+  });
+  assert.match(re.data.title, /ထပ်တင်ထားတယ်/);
+});
+
 test("boost chat: recipients both ways, forged sender nobody", () => {
   assert.deepEqual(
     logic.boostRecipients("user1", ["admin1"], "user1"),

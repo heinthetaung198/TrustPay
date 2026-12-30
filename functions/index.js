@@ -65,6 +65,7 @@ const {setGlobalOptions, logger} = require("firebase-functions/v2");
 const {
   onDocumentCreated,
   onDocumentUpdated,
+  onDocumentWritten,
 } = require("firebase-functions/v2/firestore");
 const {onRequest} = require("firebase-functions/v2/https");
 const {defineSecret} = require("firebase-functions/params");
@@ -868,18 +869,26 @@ exports.notifySupportMessage = onDocumentCreated(
 );
 
 /// Agent application -> Admin alert (FCM + Telegram).
-/// Gary 2026-12-30: applications sat unseen in Admin Panel.
-/// Fires on create only (one doc per applicant, id == uid);
-/// a rejected applicant re-filing is an update and does not
-/// re-alert. Applicant/status re-checked here (rules already
-/// enforce both) so a legacy/forged doc cannot alert Admin.
-/// Rate-capped per applicant; the application itself stays
-/// visible in Admin Panel even when capped.
-exports.notifyAgentApplication = onDocumentCreated(
+/// Gary 2026-12-30: applications sat unseen in Admin Panel,
+/// and the create-only trigger then missed re-files (pending
+/// user re-applied, no alert). Now written-trigger: create,
+/// rejected -> pending re-file, and pending overwrite with a
+/// newer updatedAt all alert (logic.agentApplicationNotifyKind);
+/// approve/reject/no-op writes do not. Applicant/status
+/// re-checked here (rules already enforce both) so a
+/// legacy/forged doc cannot alert Admin. Rate-capped per
+/// applicant; the application stays visible in Admin Panel
+/// even when capped.
+exports.notifyAgentApplication = onDocumentWritten(
   {document: "agentApplications/{uid}", secrets: [telegramBotToken]},
   async (event) => {
-    const app = event.data && event.data.data();
+    const before = event.data && event.data.before.exists
+      ? event.data.before.data() : null;
+    const app = event.data && event.data.after.exists
+      ? event.data.after.data() : null;
     if (!app) return;
+    const kind = logic.agentApplicationNotifyKind(before, app);
+    if (!kind) return;
     const uid = event.params.uid;
     await withClaim(
       event.id,
@@ -897,6 +906,7 @@ exports.notifyAgentApplication = onDocumentCreated(
         if (admins.length === 0) return "completed";
         await notify(admins, "agent_application", uid, null, {
           eventId: event.id,
+          kind,
           name: app.name,
           senderId: uid,
           adminUids: admins,
