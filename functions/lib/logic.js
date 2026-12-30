@@ -909,6 +909,20 @@ function validateOrderEconomics(order, context) {
       // price for that direction. Floating listings move
       // with the reference rate, so the stored snapshot
       // cannot verify the locked price — skip those.
+      if (listing.pricingMode === "floating" && price !== null) {
+        // Hack test 2026-12-30: rules allow +-15% of the
+        // snapshot; flag >3% deviation so Gary sees band-edge
+        // orders before agent-confirm (warning is cap-exempt).
+        const snap = num(
+          order.direction === "sell"
+            ? listing.buyPrice
+            : listing.sellPrice
+        );
+        if (snap !== null && snap > 0 &&
+            Math.abs(price - snap) / snap > 0.03) {
+          issues.push("floating_price_deviation");
+        }
+      }
       if (listing.pricingMode !== "floating" && price !== null) {
         const listingPrice = num(
           order.direction === "sell"

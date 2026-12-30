@@ -191,7 +191,16 @@ service cloud.firestore {
       + '|[t\\x{442}\\x{422}\\x{3C4}\\x{3A4}7+][^a-z0-9]*[r\\x{433}\\x{413}\\x{3C1}\\x{3A1}][^a-z0-9]*[u\\x{3C5}\\x{3A5}\\x{F9}-\\x{FC}\\x{D9}-\\x{DC}][^a-z0-9]*[s\\x{455}\\x{405}\\x{3C3}\\x{3A3}5$][^a-z0-9]*[t\\x{442}\\x{422}\\x{3C4}\\x{3A4}7+][^a-z0-9]*[p\\x{440}\\x{420}\\x{3C1}\\x{3A1}][^a-z0-9]*[a\\x{430}\\x{410}\\x{3B1}\\x{391}\\x{E0}-\\x{E4}\\x{C0}-\\x{C4}@4][^a-z0-9]*[y\\x{443}\\x{423}\\x{FD}\\x{DD}\\x{FF}\\x{178}]'
       + '|[g6][^a-z0-9]*[a\\x{430}\\x{410}\\x{3B1}\\x{391}\\x{E0}-\\x{E4}\\x{C0}-\\x{C4}@4][^a-z0-9]*[r\\x{433}\\x{413}\\x{3C1}\\x{3A1}][^a-z0-9]*[y\\x{443}\\x{423}\\x{FD}\\x{DD}\\x{FF}\\x{178}]'
       + '|official|support|moderator|system|escrow|staff|helpdesk|customer[^a-z0-9]*service|[k\\x{43A}\\x{41A}\\x{3BA}\\x{39A}][^a-z0-9]*pay'
-      + '|[k\\x{43A}\\x{41A}\\x{3BA}\\x{39A}][^a-z0-9]*bz[^a-z0-9]*pay|အက်ဒမင်|အက်မင်|တရားဝင်).*');
+      + '|[k\\x{43A}\\x{41A}\\x{3BA}\\x{39A}][^a-z0-9]*bz[^a-z0-9]*pay|အက်ဒမင်|အက်မင်|တရားဝင်'
+      // Pre-launch hack test 2026-12-30: contact redirection +
+      // confusable scripts + bidi/control in names (direct-API
+      // bypass of client screen). No legit name needs Greek/
+      // Armenian/Cyrillic letters, phone digits, or messenger
+      // handles. Myanmar + Latin remain allowed.
+      + '|[\\x{180}-\\x{24F}\\x{2100}-\\x{214F}\\x{370}-\\x{3FF}\\x{400}-\\x{4FF}\\x{530}-\\x{58F}\\x{202A}-\\x{202E}\\x{2066}-\\x{2069}\\x{200B}-\\x{200F}\\x{FEFF}\\x{0}-\\x{1F}]'
+      + '|[0-9]{7,}|[\\x{1040}-\\x{1049}]{7,}'
+      + '|t[.]me|telegram|whatsapp|viber|facebook|fb[.]com|http|www[.]'
+      + ').*');
     }
 
     // Listing description impersonation (re-audit2 Medium):
@@ -211,7 +220,9 @@ service cloud.firestore {
       + '|[a\\x{430}\\x{410}\\x{3B1}\\x{391}\\x{E0}-\\x{E4}\\x{C0}-\\x{C4}@4][^a-z0-9]*[d\\x{434}\\x{414}\\x{501}\\x{500}][^a-z0-9]*[m\\x{43C}\\x{41C}\\x{3BC}\\x{39C}][^a-z0-9]*[i\\x{438}\\x{418}\\x{456}\\x{406}\\x{3B9}\\x{399}\\x{ED}\\x{CD}1!'
       + '|][^a-z0-9]*[n\\x{43F}\\x{41F}\\x{43D}\\x{41D}\\x{3B7}\\x{397}\\x{F1}\\x{D1}][^a-z0-9]*[g6][^a-z0-9]*[a\\x{430}\\x{410}\\x{3B1}\\x{391}\\x{E0}-\\x{E4}\\x{C0}-\\x{C4}@4][^a-z0-9]*[r\\x{433}\\x{413}\\x{3C1}\\x{3A1}][^a-z0-9]*[y\\x{443}\\x{423}\\x{FD}\\x{DD}\\x{FF}\\x{178}]'
       + '|[k\\x{43A}\\x{41A}\\x{3BA}\\x{39A}][^a-z0-9]*pay|[k\\x{43A}\\x{41A}\\x{3BA}\\x{39A}][^a-z0-9]*bz[^a-z0-9]*pay|wave[^a-z0-9]*pay|aya[^a-z0-9]*pay|telegram|whatsapp|viber'
-      + '|escrow[^a-z0-9]*support|official[^a-z0-9]*support|customer[^a-z0-9]*service|t[.]me|telegram[.]me|wa[.]me|m[.]me|bit[.]ly|tinyurl|http|www[.]|(\\+?95|0)9[0-9 .\\-]{7,12}'
+      + '|escrow[^a-z0-9]*support|official[^a-z0-9]*support|customer[^a-z0-9]*service|t[.]me|telegram[.]me|wa[.]me|m[.]me|bit[.]ly|tinyurl|http|www[.]|(\\+?95|0)9[0-9 .\\-\\x{200B}\\x{200C}]{7,12}'
+      + '|@|facebook|fb[.]com|discord|line[.]me'
+      + '|[\\x{1040}-\\x{1049}]{7,}'
       + '|[0-9]{9,}).*');
     }
 
@@ -550,17 +561,29 @@ service cloud.firestore {
         && resource.data.agentId == request.auth.uid
         && request.resource.data.agentId == resource.data.agentId
         && request.resource.data.createdAt == resource.data.createdAt
+        && request.resource.data.currency == resource.data.currency
         && validListingFields(request.resource.data);
       // Pause/resume only: a legacy listing whose agentName is a
       // typed shop name (not the agent's own name) can still be
       // paused/resumed — nothing but active + updatedAt may move.
       // Editing it goes through the full clause above, which
       // rewrites agentName to the agent's own name.
-      allow update: if (isAgent() || isAdmin())
+      allow update: if isSignedIn()
         && resource.data.agentId == request.auth.uid
         && request.resource.data.diff(resource.data).affectedKeys()
              .hasOnly(['active', 'updatedAt'])
         && request.resource.data.active is bool
+        && request.resource.data.updatedAt == request.time
+        // Resume must not resurrect a stale green mark.
+        && (request.resource.data.active == false
+          || resource.data.get('agentVerified', false)
+               == myVerified());
+      // Admin moderation (hack test 2026-12-30): pause any
+      // agent listing without editing its prices.
+      allow update: if isAdmin()
+        && request.resource.data.diff(resource.data).affectedKeys()
+             .hasOnly(['active', 'updatedAt'])
+        && request.resource.data.active == false
         && request.resource.data.updatedAt == request.time;
       // Admin green-mark sync: verified snapshot + updatedAt
       // only (batch with the users flag).
@@ -583,8 +606,9 @@ service cloud.firestore {
         && request.resource.data.diff(resource.data).affectedKeys()
              .hasOnly(['agentName', 'updatedAt'])
         && isOwnNameAfter(request.resource.data.agentName);
-      allow delete: if (isAgent() || isAdmin())
-        && resource.data.agentId == request.auth.uid;
+      allow delete: if isAdmin()
+        || (isSignedIn()
+          && resource.data.agentId == request.auth.uid);
     }
 
     // ---------- orders ----------
@@ -862,7 +886,7 @@ service cloud.firestore {
               'platform', 'title', 'description', 'priceMmk',
               'imageUrl', 'status', 'createdAt', 'updatedAt',
               'reservedBy', 'reservedAt', 'reservedOrderId'])
-          && request.resource.data.sellerVerified is bool
+          && request.resource.data.sellerVerified == myVerified()
           && request.resource.data.category in ['game', 'monetized']
           && request.resource.data.platform is string
           && request.resource.data.platform.size() > 0
@@ -941,9 +965,10 @@ service cloud.firestore {
         && request.resource.data.createdAt == resource.data.createdAt
         && request.resource.data.status in ['active', 'sold']
         && request.resource.data.diff(resource.data).affectedKeys()
-             .hasOnly(['sellerName', 'category', 'platform', 'title',
-                       'description', 'priceMmk', 'imageUrl',
-                       'status', 'updatedAt'])
+             .hasOnly(['sellerName', 'sellerVerified', 'category',
+                       'platform', 'title', 'description',
+                       'priceMmk', 'imageUrl', 'status',
+                       'updatedAt'])
         && reserveStampsGuarded()
         && validAccountFields();
       // Seller status-only move (mark sold / back to active):
@@ -959,6 +984,10 @@ service cloud.firestore {
         && request.resource.data.status in ['active', 'sold']
         && request.resource.data.updatedAt == request.time
         && reserveStampsGuarded()
+        && (request.resource.data.status != 'active'
+          || resource.data.status == 'active'
+          || resource.data.get('sellerVerified', false)
+               == myVerified())
         && request.resource.data.diff(resource.data).affectedKeys()
              .hasOnly(['status', 'updatedAt', 'reservedBy',
                        'reservedAt', 'reservedOrderId']);
@@ -1454,6 +1483,7 @@ service cloud.firestore {
         && request.resource.data.userId == request.auth.uid
         && request.resource.data.userName is string
         && request.resource.data.userName.size() <= 80
+        && isOwnNameOrFallback(request.resource.data.userName, 'User')
         && request.resource.data.userEmail is string
         && request.resource.data.userEmail.size() <= 254
         && request.resource.data.userEmail

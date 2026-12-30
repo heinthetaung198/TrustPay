@@ -48,3 +48,9 @@ rates.json
 functions/node_modules/
 .firebase/
 firebase-debug.log
+
+# Secrets (hack test 2026-12-30)
+.env
+.env.*
+functions/.env*
+!.env.example
