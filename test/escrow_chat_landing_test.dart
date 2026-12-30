@@ -116,6 +116,12 @@ class _FakeAuthService extends ChangeNotifier implements AuthService {
   bool get currentVerified => false;
   @override
   String? get currentDisplayName => null;
+  @override
+  String? get currentIntent => 'user';
+  @override
+  bool get intentLoaded => true;
+  @override
+  Future<void> saveIntent(String intent) async {}
 }
 
 /// Stateful chat fake: sent messages appear in the stream, like

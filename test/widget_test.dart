@@ -79,6 +79,12 @@ class _FakeAuthService extends ChangeNotifier implements AuthService {
   bool get currentVerified => false;
   @override
   String? get currentDisplayName => null;
+  @override
+  String? get currentIntent => 'user';
+  @override
+  bool get intentLoaded => true;
+  @override
+  Future<void> saveIntent(String intent) async {}
 }
 
 /// Orders fake: create succeeds with a fresh id per order, so

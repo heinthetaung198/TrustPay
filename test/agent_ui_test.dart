@@ -75,6 +75,12 @@ class FakeAuthService extends ChangeNotifier implements AuthService {
   bool get currentVerified => false;
   @override
   String? get currentDisplayName => null;
+  @override
+  String? get currentIntent => 'user';
+  @override
+  bool get intentLoaded => true;
+  @override
+  Future<void> saveIntent(String intent) async {}
 }
 
 class FakeApplicationsService implements ApplicationsService {

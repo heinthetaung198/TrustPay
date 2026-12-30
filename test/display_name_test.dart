@@ -79,6 +79,12 @@ class _FakeAuth extends ChangeNotifier implements AuthService {
   bool get currentVerified => true;
   @override
   String? get currentDisplayName => name;
+  @override
+  String? get currentIntent => 'user';
+  @override
+  bool get intentLoaded => true;
+  @override
+  Future<void> saveIntent(String intent) async {}
 
   void rename(String newName) {
     name = newName;

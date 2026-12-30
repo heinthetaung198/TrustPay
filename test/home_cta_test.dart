@@ -41,12 +41,14 @@ class _FakeAuthService extends ChangeNotifier implements AuthService {
     this.signedIn = false,
     this.role = 'user',
     this.failSignIn = false,
+    this.intent,
   });
 
   bool signedIn;
   String role;
   bool failSignIn;
   int signInCalls = 0;
+  String? intent;
 
   @override
   User? get currentUser => null;
@@ -76,6 +78,15 @@ class _FakeAuthService extends ChangeNotifier implements AuthService {
   bool get currentVerified => false;
   @override
   String? get currentDisplayName => null;
+  @override
+  String? get currentIntent => intent;
+  @override
+  bool get intentLoaded => true;
+  @override
+  Future<void> saveIntent(String value) async {
+    intent = value;
+    notifyListeners();
+  }
 }
 
 const _en = L10n(false);
@@ -132,8 +143,24 @@ void main() {
     await tester.tap(find.byKey(const ValueKey('homeSignInButton')));
     await tester.pumpAndSettle();
     expect(auth.signInCalls, 1);
-    // After sign-in the same card becomes the Agent apply CTA.
-    expect(find.byKey(const ValueKey('homeAgentApplyButton')), findsOneWidget);
+    // After sign-in (not via apply) the onboarding question shows.
+    expect(find.byKey(const ValueKey('onboardingQuestion')), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('onboardingUserButton')));
+    await tester.pumpAndSettle();
+    expect(auth.intent, 'user');
+    // Answered: Ads card back on top, merchant hero gone.
+    expect(find.byKey(const ValueKey('homeAdsCard')), findsOneWidget);
+    expect(find.byKey(const ValueKey('homeCtaCard')), findsNothing);
+  });
+
+  testWidgets('question: Merchant choice opens agent intro', (tester) async {
+    final auth = _FakeAuthService(signedIn: true);
+    await _pump390(tester, _wrap(auth));
+    expect(find.byKey(const ValueKey('onboardingQuestion')), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('onboardingMerchantButton')));
+    await tester.pumpAndSettle();
+    expect(auth.intent, 'merchant');
+    expect(find.text(_en('becomeAgent')), findsOneWidget);
   });
 
   testWidgets('signed out: Agent apply signs in then opens intro', (
@@ -147,6 +174,11 @@ void main() {
 
     expect(auth.signInCalls, 1);
     expect(find.text(_en('becomeAgent')), findsOneWidget);
+    expect(find.byKey(const ValueKey('onboardingQuestion')), findsNothing);
+    // Exit without applying -> question appears.
+    await tester.pageBack();
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('onboardingQuestion')), findsOneWidget);
   });
 
   testWidgets('signed out: sign-in failure is visible', (tester) async {
@@ -161,15 +193,12 @@ void main() {
     expect(find.byKey(const ValueKey('homeSignInButton')), findsOneWidget);
   });
 
-  testWidgets('signed-in user: Agent apply card opens intro', (tester) async {
-    final auth = _FakeAuthService(signedIn: true);
+  testWidgets('signed-in answered user: Ads card on top', (tester) async {
+    final auth = _FakeAuthService(signedIn: true, intent: 'user');
     await _pump390(tester, _wrap(auth));
-
-    expect(find.text(_en('applyToBeAgent')), findsWidgets);
-    expect(find.byKey(const ValueKey('homeAgentApplyButton')), findsOneWidget);
-    await tester.tap(find.byKey(const ValueKey('homeAgentApplyButton')));
-    await tester.pumpAndSettle();
-    expect(find.text(_en('becomeAgent')), findsOneWidget);
+    expect(find.byKey(const ValueKey('homeAdsCard')), findsOneWidget);
+    expect(find.byKey(const ValueKey('homeCtaCard')), findsNothing);
+    expect(find.byKey(const ValueKey('onboardingQuestion')), findsNothing);
   });
 
   testWidgets('pending, agent and admin states', (tester) async {
@@ -177,28 +206,22 @@ void main() {
       tester,
       _wrap(_FakeAuthService(signedIn: true, role: 'agent-pending')),
     );
-    expect(find.text(_en('applicationPending')), findsOneWidget);
-    expect(
-      find.byKey(const ValueKey('homeApplicationStatusButton')),
-      findsOneWidget,
-    );
+    expect(find.byKey(const ValueKey('homeAdsCard')), findsOneWidget);
+    expect(find.byKey(const ValueKey('onboardingQuestion')), findsNothing);
 
     await _pump390(
       tester,
       _wrap(_FakeAuthService(signedIn: true, role: 'agent')),
     );
-    expect(find.text(_en('agentDashboard')), findsOneWidget);
-    expect(
-      find.byKey(const ValueKey('homeAgentDashboardButton')),
-      findsOneWidget,
-    );
+    expect(find.byKey(const ValueKey('homeAdsCard')), findsOneWidget);
+    expect(find.byKey(const ValueKey('onboardingQuestion')), findsNothing);
 
     await _pump390(
       tester,
       _wrap(_FakeAuthService(signedIn: true, role: 'admin')),
     );
-    expect(find.text(_en('adminPanel')), findsOneWidget);
-    expect(find.byKey(const ValueKey('homeAdminPanelButton')), findsOneWidget);
+    expect(find.byKey(const ValueKey('homeAdsCard')), findsOneWidget);
+    expect(find.byKey(const ValueKey('onboardingQuestion')), findsNothing);
     expect(tester.takeException(), isNull);
   });
 
@@ -214,13 +237,26 @@ void main() {
     );
   });
 
-  testWidgets('Myanmar signed-in Home CTA at 390px (golden)', (tester) async {
+  testWidgets('Myanmar onboarding question at 390px (golden)', (tester) async {
     await _pump390(
       tester,
       _wrap(_FakeAuthService(signedIn: true), myanmar: true),
     );
-    expect(find.text(_my('applyToBeAgent')), findsWidgets);
-    expect(find.byKey(const ValueKey('homeAgentApplyButton')), findsOneWidget);
+    expect(find.text(_my('onboardingQuestion')), findsOneWidget);
+    expect(tester.takeException(), isNull);
+    await expectLater(
+      find.byType(MaterialApp),
+      matchesGoldenFile('goldens/onboarding_question_my_390.png'),
+    );
+  });
+
+  testWidgets('Myanmar signed-in Home Ads at 390px (golden)', (tester) async {
+    await _pump390(
+      tester,
+      _wrap(_FakeAuthService(signedIn: true, intent: 'user'),
+          myanmar: true),
+    );
+    expect(find.byKey(const ValueKey('homeAdsCard')), findsOneWidget);
     expect(tester.takeException(), isNull);
     await expectLater(
       find.byType(MaterialApp),

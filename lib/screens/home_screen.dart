@@ -11,12 +11,13 @@ import '../rates_store.dart';
 import '../services/auth_service.dart';
 import '../widgets.dart';
 import 'agent_apply_intro_screen.dart';
-import 'dashboard_screen.dart';
+import 'onboarding_choice_screen.dart';
 
-/// Home tab: Merchant hero at the top (Gary 2026-12-30 — the Ads
-/// placeholder is gone while merchants are recruited; blue to
-/// light-blue gradient), live Rate card second (5 currencies,
-/// hourly street rates), 3 category cards, Escrow Protected strip.
+/// Home tab (Gary 2026-12-30): signed out -> merchant hero at
+/// the top; after sign-in the onboarding question (Merchant or
+/// User) must be answered once, then the top card is the Ads
+/// card again. Live Rate card second, 3 category cards,
+/// Escrow Protected strip.
 class HomeScreen extends StatefulWidget {
   final L10n l10n;
 
@@ -43,6 +44,8 @@ class HomeScreen extends StatefulWidget {
 
 class _HomeScreenState extends State<HomeScreen> {
   bool _signingIn = false;
+  bool _questionShowing = false;
+  bool _applyFlowActive = false;
 
   L10n _l10n(BuildContext context) =>
       LanguageScope.l10nOf(context, widget.l10n);
@@ -135,73 +138,39 @@ class _HomeScreenState extends State<HomeScreen> {
               ),
       );
     }
-    return StreamBuilder<String>(
-      stream: auth.roleStream,
-      initialData: auth.currentRole,
-      builder: (context, snapshot) {
-        final role = snapshot.data ?? auth.currentRole;
-        final (title, body, buttonLabel, buttonKey, onTap) = switch (role) {
-          'agent' => (
-            l10n('agentDashboard'),
-            l10n('homeAgentDashboardBody'),
-            l10n('openDashboard'),
-            const ValueKey('homeAgentDashboardButton'),
-            () => _openDashboard(context),
+    // Signed in: the merchant hero is gone. A plain user who
+    // has not answered the onboarding question gets it once
+    // (existing users included); agent/pending/admin skip it.
+    // Top card is the Ads card again (Gary 2026-12-30).
+    _maybeShowQuestion(context, auth);
+    return _adsCard(context);
+  }
+
+  void _maybeShowQuestion(BuildContext context, AuthService auth) {
+    if (_questionShowing || _applyFlowActive) return;
+    if (!auth.isSignedIn || !auth.intentLoaded) return;
+    if (auth.currentRole != 'user' || auth.currentIntent != null) return;
+    _questionShowing = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) async {
+      if (!mounted) {
+        _questionShowing = false;
+        return;
+      }
+      final choice = await Navigator.of(context).push<String>(
+        MaterialPageRoute(
+          builder: (_) => OnboardingChoiceScreen(
+            l10n: _l10n(context),
+            myanmar: _l10n(context).my,
+            onLanguageChanged: widget.onLanguageChanged ?? (_) {},
+            auth: auth,
           ),
-          'agent-pending' => (
-            l10n('applicationPending'),
-            l10n('applicationUnderReview'),
-            l10n('applicationStatus'),
-            const ValueKey('homeApplicationStatusButton'),
-            () => _openDashboard(context),
-          ),
-          'admin' => (
-            l10n('adminPanel'),
-            l10n('homeAdminPanelBody'),
-            l10n('openDashboard'),
-            const ValueKey('homeAdminPanelButton'),
-            () => _openDashboard(context),
-          ),
-          _ => (
-            l10n('homeMerchantTitle'),
-            l10n('homeMerchantEarnings'),
-            l10n('applyToBeAgent'),
-            const ValueKey('homeAgentApplyButton'),
-            () => _openAgentApply(context),
-          ),
-        };
-        return _heroShell(
-          context,
-          title: title,
-          body: body,
-          action: SizedBox(
-            width: double.infinity,
-            height: 44,
-            child: FilledButton(
-              key: buttonKey,
-              onPressed: onTap,
-              style: FilledButton.styleFrom(
-                backgroundColor: Colors.white,
-                foregroundColor: TpColors.blueDark,
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(10),
-                ),
-              ),
-              child: Text(
-                buttonLabel,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: const TextStyle(
-                  fontSize: 14,
-                  fontWeight: FontWeight.w800,
-                  height: kMyLineHeight,
-                ),
-              ),
-            ),
-          ),
-        );
-      },
-    );
+        ),
+      );
+      _questionShowing = false;
+      if (choice == 'merchant' && context.mounted) {
+        await _openAgentApply(context);
+      }
+    });
   }
 
   Widget _heroShell(
@@ -261,8 +230,15 @@ class _HomeScreenState extends State<HomeScreen> {
   /// straight to the apply intro — the application is tied to
   /// the account, but the user never has to hunt for login.
   Future<void> _applySignedOut(BuildContext context, AuthService? auth) async {
+    // Straight to the agent form, no question first (Gary
+    // 2026-12-30); exiting without applying shows the question.
+    _applyFlowActive = true;
     final ok = await _signIn(context, auth);
-    if (ok && context.mounted) _openAgentApply(context);
+    if (ok && context.mounted) await _openAgentApply(context);
+    _applyFlowActive = false;
+    if (ok && context.mounted && auth != null) {
+      _maybeShowQuestion(context, auth);
+    }
   }
 
   Future<bool> _signIn(BuildContext context, AuthService? auth) async {
@@ -290,9 +266,9 @@ class _HomeScreenState extends State<HomeScreen> {
     }
   }
 
-  void _openAgentApply(BuildContext context) {
+  Future<void> _openAgentApply(BuildContext context) {
     final l10n = _l10n(context);
-    Navigator.of(context).push(
+    return Navigator.of(context).push(
       MaterialPageRoute(
         builder: (_) => AgentApplyIntroScreen(
           l10n: l10n,
@@ -303,18 +279,113 @@ class _HomeScreenState extends State<HomeScreen> {
     );
   }
 
-  void _openDashboard(BuildContext context) {
+  /// Ads card — placeholder for a real business ad. Same gold
+  /// gradient + glow/shine design as before, but no fake business
+  /// name, phone or product. No exchange rate inside.
+  Widget _adsCard(BuildContext context) {
     final l10n = _l10n(context);
-    Navigator.of(context).push(
-      MaterialPageRoute(
-        builder: (_) => DashboardScreen(
-          l10n: l10n,
-          myanmar: l10n.my,
-          onLanguageChanged: widget.onLanguageChanged ?? (_) {},
+    return Container(
+      key: const ValueKey('homeAdsCard'),
+      margin: const EdgeInsets.fromLTRB(16, 16, 16, 8),
+      decoration: BoxDecoration(
+        borderRadius: BorderRadius.circular(18),
+        gradient: const LinearGradient(
+          colors: [Color(0xFFB45309), Color(0xFFF59E0B), Color(0xFFFDE68A)],
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
         ),
+        boxShadow: [
+          BoxShadow(
+            color: TpColors.gold.withValues(alpha: 0.35),
+            blurRadius: 22,
+            offset: const Offset(0, 8),
+          ),
+        ],
+      ),
+      child: Stack(
+        children: [
+          // Shine diagonal.
+          Positioned.fill(
+            child: ClipRRect(
+              borderRadius: BorderRadius.circular(18),
+              child: CustomPaint(painter: _ShinePainter()),
+            ),
+          ),
+          Padding(
+            padding: const EdgeInsets.all(20),
+            child: Row(
+              children: [
+                Container(
+                  width: 84,
+                  height: 84,
+                  decoration: BoxDecoration(
+                    color: Colors.white,
+                    borderRadius: BorderRadius.circular(16),
+                  ),
+                  child: const Icon(
+                    Icons.campaign,
+                    size: 44,
+                    color: TpColors.gold,
+                  ),
+                ),
+                const SizedBox(width: 14),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Row(
+                        children: [
+                          Container(
+                            padding: const EdgeInsets.symmetric(
+                                horizontal: 8, vertical: 3),
+                            decoration: BoxDecoration(
+                              color: Colors.black.withValues(alpha: 0.25),
+                              borderRadius: BorderRadius.circular(4),
+                            ),
+                            child: Text(
+                              l10n('ads'),
+                              style: const TextStyle(
+                                fontSize: 10.5,
+                                fontWeight: FontWeight.w800,
+                                color: Colors.white,
+                                letterSpacing: 1,
+                              ),
+                            ),
+                          ),
+                          const SizedBox(width: 6),
+                          const Icon(Icons.auto_awesome,
+                              size: 16, color: Colors.white),
+                        ],
+                      ),
+                      const SizedBox(height: 6),
+                      Text(
+                        l10n('advertiseHere'),
+                        style: const TextStyle(
+                          fontSize: 19,
+                          fontWeight: FontWeight.w800,
+                          color: Colors.white,
+                          height: kMyLineHeight,
+                        ),
+                      ),
+                      Text(
+                        l10n('advertiseSub'),
+                        style: const TextStyle(
+                            fontSize: 14,
+                            color: Colors.white,
+                            height: kMyLineHeight),
+                      ),
+                    ],
+                  ),
+                ),
+                const Icon(Icons.chevron_right, color: Colors.white),
+              ],
+            ),
+          ),
+        ],
       ),
     );
   }
+
 
   /// Live rate card — USD / THB / KRW / MYR / SGD street rates,
   /// refreshed hourly by the GitHub Action (rates.json).
@@ -605,3 +676,22 @@ class _HomeScreenState extends State<HomeScreen> {
   }
 }
 
+/// Diagonal shine band for the Ads card.
+class _ShinePainter extends CustomPainter {
+  @override
+  void paint(Canvas canvas, Size size) {
+    final paint = Paint()
+      ..color = Colors.white.withValues(alpha: 0.18)
+      ..style = PaintingStyle.fill;
+    final path = Path()
+      ..moveTo(size.width * 0.55, 0)
+      ..lineTo(size.width * 0.75, 0)
+      ..lineTo(size.width * 0.45, size.height)
+      ..lineTo(size.width * 0.25, size.height)
+      ..close();
+    canvas.drawPath(path, paint);
+  }
+
+  @override
+  bool shouldRepaint(covariant CustomPainter oldDelegate) => false;
+}

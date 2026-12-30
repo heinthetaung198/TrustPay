@@ -57,6 +57,11 @@ class AuthService extends ChangeNotifier {
   /// signed out.
   String? _docDisplayName;
 
+  /// Onboarding choice users/{uid}.intent: 'merchant' | 'user'
+  /// (Gary 2026-12-30). Null = not answered yet.
+  String? _intent;
+  bool _intentLoaded = false;
+
   final _roleController = StreamController<String>.broadcast();
   StreamSubscription<User?>? _authSub;
   StreamSubscription<DocumentSnapshot<Map<String, dynamic>>>? _docSub;
@@ -149,6 +154,13 @@ class AuthService extends ChangeNotifier {
   /// reads THIS, never currentUser.displayName directly, so a
   /// rename applies everywhere at once. Callers still screen
   /// it (safeDisplayName / ownDisplayName) before publishing.
+  String? get currentIntent => _intent;
+
+  /// True once the user doc snapshot has resolved intent
+  /// (answered or not) — Home must not flash the question
+  /// before this, nor skip it for existing users.
+  bool get intentLoaded => _intentLoaded;
+
   String? get currentDisplayName {
     final doc = _docDisplayName?.trim();
     if (doc != null && doc.isNotEmpty) return doc;
@@ -182,6 +194,8 @@ class AuthService extends ChangeNotifier {
     if (user == null) {
       _currentVerified = false;
       _docDisplayName = null;
+      _intent = null;
+      _intentLoaded = false;
       _emitRole('user');
       return;
     }
@@ -207,6 +221,11 @@ class AuthService extends ChangeNotifier {
                   docVerified: snap.data()?['verified']);
               final docName = snap.data()?['displayName'];
               _docDisplayName = docName is String ? docName : null;
+              final docIntent = snap.data()?['intent'];
+              _intent = (docIntent == 'merchant' || docIntent == 'user')
+                  ? docIntent as String
+                  : null;
+              _intentLoaded = true;
               _emitRole(roleFor(
                   email: user.email,
                   docRole: snap.data()?['role'] as String?));
@@ -283,6 +302,27 @@ class AuthService extends ChangeNotifier {
     return signIn.authenticate();
   }
 
+  /// Stores the onboarding choice on users/{uid}.intent.
+  /// Rules allow only 'merchant'/'user'. Rethrows on failure
+  /// so the question screen can show it and stay.
+  Future<void> saveIntent(String intent) async {
+    if (intent != 'merchant' && intent != 'user') {
+      throw ArgumentError.value(intent, 'intent');
+    }
+    final db = _db;
+    final user = currentUser;
+    if (db == null || user == null) {
+      throw StateError('Not signed in.');
+    }
+    await db.collection('users').doc(user.uid).update({
+      'intent': intent,
+      'updatedAt': FieldValue.serverTimestamp(),
+    });
+    _intent = intent;
+    _intentLoaded = true;
+    notifyListeners();
+  }
+
   Future<void> signOut() async {
     try {
       await _auth?.signOut();
@@ -296,6 +336,8 @@ class AuthService extends ChangeNotifier {
     }
     _currentVerified = false;
     _docDisplayName = null;
+    _intent = null;
+    _intentLoaded = false;
     _emitRole('user');
     notifyListeners();
   }

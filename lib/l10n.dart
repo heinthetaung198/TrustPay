@@ -448,6 +448,18 @@ const Map<String, (String, String)> _strings = {
       'The buyer pays the 1% fee — you receive the full amount.',
       'Fee ၁% ကို ဝယ်သူ ပေးတယ် — သင် အပြည့် ရတယ်။'),
   'homeGoogleSignIn': ('Google', 'Google'),
+  // Onboarding choice after sign-in (Gary 2026-12-30).
+  'onboardingQuestion': (
+      'Do you want to be a merchant, or just use TrustPay?',
+      'Merchant လုပ်မှာလား၊ ငွေလွှဲသုံးမှာလား?'),
+  'onboardingMerchant': ('Become a merchant', 'Merchant လုပ်မယ်'),
+  'onboardingMerchantSub': (
+      'Apply as an agent and earn from your listings.',
+      'Agent လျှောက်ပြီး Listing ကနေ ဝင်ငွေ ရှာမယ်။'),
+  'onboardingUser': ('Just use TrustPay', 'ငွေလွှဲသုံးမယ်'),
+  'onboardingUserSub': (
+      'Buy, sell and trade with Escrow protection.',
+      'Escrow (ကြားခံငွေထိန်းသိမ်းမှု) နဲ့ ဝယ်ရောင်းလုပ်မယ်။'),
   'homeAgentApplyShort': ('Apply as agent', 'Agent လျှောက်ရန်'),
   'signOut': ('Sign out', 'ထွက်ရန်'),
   'signedInAs': ('Signed in as', 'ဝင်ရောက်ထားသည်'),
