@@ -120,7 +120,9 @@ class AuthService extends ChangeNotifier {
   String? get uid => currentUser?.uid;
 
   /// True only when the signed-in Google account is Gary's.
-  bool get isAdmin => currentUser?.email == kAdminEmail;
+  bool get isAdmin =>
+      currentUser?.email == kAdminEmail &&
+      currentUser?.emailVerified == true;
 
   /// Emits the current role immediately, then every change:
   /// 'user' | 'agent-pending' | 'agent' | 'admin'. 'user' when

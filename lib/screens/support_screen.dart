@@ -60,7 +60,7 @@ class _SupportFormSectionState extends State<SupportFormSection> {
       final user = auth.currentUser;
       await svc.submit(
         userId: auth.uid ?? '',
-        userName: auth.currentDisplayName ?? '',
+        userName: auth.currentDisplayName ?? 'User',
         userEmail: user?.email ?? '',
         category: _category,
         message: text,
