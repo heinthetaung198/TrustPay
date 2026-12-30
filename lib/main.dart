@@ -504,6 +504,7 @@ class _TrustPayAppState extends State<TrustPayApp> {
         l10n: l10n,
         onOpenMoney: () => _openMarketSection('money'),
         onOpenAccountMarket: _openMarketSection,
+        onLanguageChanged: _setLanguage,
       ),
       MarketplaceScreen(
         l10n: l10n,

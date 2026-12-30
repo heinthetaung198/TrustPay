@@ -620,9 +620,20 @@ void main() {
     expect(find.text('4,477 MMK'), findsOneWidget);
     expect(find.text('฿750'), findsOneWidget);
     expect(find.text('฿773'), findsOneWidget);
+    // The Home CTA (Gary 2026-12-29) pushes categories below
+    // the fold; scroll to them for the label regression check,
+    // then back to the top for the golden.
+    await tester.scrollUntilVisible(
+      find.text('Monetized အကောင့်'),
+      200,
+      scrollable: find.byType(Scrollable).first,
+    );
+    await tester.pumpAndSettle();
     // The Monetized tile label fits on one line now (the old
     // "Monetized အကောင့်များ" split the Myanmar word in two).
     expect(find.text('Monetized အကောင့်'), findsOneWidget);
+    await tester.drag(find.byType(ListView).first, const Offset(0, 600));
+    await tester.pumpAndSettle();
 
     await expectLater(
       find.byType(MaterialApp),

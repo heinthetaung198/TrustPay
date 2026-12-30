@@ -257,7 +257,7 @@ test("telegram message format + escrow button, same snippet", () => {
   const button = msg.reply_markup.inline_keyboard[0][0];
   assert.equal(
     button.url,
-    "https://trustpay-ashen.vercel.app/#/escrow?orderId=order42"
+    "https://trustpaymm.vercel.app/#/escrow?orderId=order42"
   );
   const closed = logic.telegramMessageFor("status", "order42", order, {
     to: "completed",

@@ -424,6 +424,21 @@ const Map<String, (String, String)> _strings = {
   'signInWithGoogle': ('Sign in with Google', 'Google ဖြင့် ဝင်ရောက်ရန်'),
   'signInToContinue': ('Sign in to continue',
       'ဆက်လုပ်ရန် ဝင်ရောက်ပေးပါ'),
+  // Home CTA (Gary 2026-12-29): sign-in must be findable on
+  // Home itself — new arrivals may never open another tab.
+  'homeSignInTitle': ('Start trading safely', 'လုံခြုံစွာ စတင်ရောင်းဝယ်ပါ'),
+  'homeSignInBody': (
+      'Sign in to buy, sell and trade with Escrow protection.',
+      'Escrow (ကြားခံငွေထိန်းသိမ်းမှု) အကာအကွယ်နဲ့ ဝယ်ရောင်းလုပ်ရန် ဝင်ရောက်ပါ။'),
+  'homeAgentApplyBody': (
+      'Trade as a merchant and post your own listings.',
+      'Merchant အနေနဲ့ ရောင်းဝယ်ပြီး ကိုယ့် Listing ကိုယ် တင်ပါ။'),
+  'homeAgentDashboardBody': (
+      'Manage your listings and incoming orders.',
+      'သင့် Listing များနဲ့ ဝင်လာသော အော်ဒါများကို စီမံပါ။'),
+  'homeAdminPanelBody': (
+      'Manage orders, agents and platform queues.',
+      'အော်ဒါများ၊ Agent များနဲ့ Platform queue များကို စီမံပါ။'),
   'signOut': ('Sign out', 'ထွက်ရန်'),
   'signedInAs': ('Signed in as', 'ဝင်ရောက်ထားသည်'),
   'accessDenied': ('Access denied', 'ဝင်ခွင့် မရှိပါ'),

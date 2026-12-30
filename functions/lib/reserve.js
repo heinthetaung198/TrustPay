@@ -46,6 +46,7 @@ const OPEN_ORDER_STATUSES = Object.freeze([
 ]);
 
 const ALLOWED_ORIGINS = Object.freeze([
+  "https://trustpaymm.vercel.app",
   "https://trustpay-ashen.vercel.app",
 ]);
 

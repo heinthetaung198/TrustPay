@@ -416,7 +416,7 @@ function shouldPrune(errorCode) {
 // Telegram (native app, rings reliably). Users link once via
 // a one-time code (Profile -> Connect Telegram -> bot Start).
 
-const APP_ORIGIN = "https://trustpay-ashen.vercel.app";
+const APP_ORIGIN = "https://trustpaymm.vercel.app";
 
 /// Parses a bot "/start <code>" message. Returns the code or
 /// null for anything else (plain /start, other commands).

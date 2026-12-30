@@ -212,6 +212,10 @@ test("hourly attempt cap decision", () => {
 
 test("CORS: production origin + localhost dev only", () => {
   assert.equal(
+    reserve.corsAllowedOrigin("https://trustpaymm.vercel.app"),
+    "https://trustpaymm.vercel.app"
+  );
+  assert.equal(
     reserve.corsAllowedOrigin("https://trustpay-ashen.vercel.app"),
     "https://trustpay-ashen.vercel.app"
   );

@@ -1,17 +1,23 @@
+import 'package:cloud_firestore/cloud_firestore.dart'
+    show FirebaseException;
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
 import '../data.dart';
 import '../l10n.dart';
+import '../language_scope.dart';
 import '../rates.dart';
 import '../rates_store.dart';
+import '../services/auth_service.dart';
 import '../widgets.dart';
+import 'agent_apply_intro_screen.dart';
+import 'dashboard_screen.dart';
 
 /// Home tab: Ads placeholder card (no fake business — "Advertise your
-/// business here"), live Rate card (5 currencies, hourly street
-/// rates), 3 category cards, Escrow Protected strip.
+/// business here"), role CTA card, live Rate card (5 currencies,
+/// hourly street rates), 3 category cards, Escrow Protected strip.
 /// No agents exist yet, so there is no Boosted Agents section.
-class HomeScreen extends StatelessWidget {
+class HomeScreen extends StatefulWidget {
   final L10n l10n;
 
   /// Category card taps: Money Transfer -> Marketplace tab,
@@ -19,18 +25,35 @@ class HomeScreen extends StatelessWidget {
   /// isolated tests (cards render, taps do nothing).
   final VoidCallback? onOpenMoney;
   final void Function(String category)? onOpenAccountMarket;
+
+  /// Passed to pushed Agent/Dashboard screens so their shared
+  /// AppBar language toggle keeps working.
+  final ValueChanged<bool>? onLanguageChanged;
   const HomeScreen({
     required this.l10n,
     this.onOpenMoney,
     this.onOpenAccountMarket,
+    this.onLanguageChanged,
     super.key,
   });
 
   @override
+  State<HomeScreen> createState() => _HomeScreenState();
+}
+
+class _HomeScreenState extends State<HomeScreen> {
+  bool _signingIn = false;
+
+  L10n _l10n(BuildContext context) =>
+      LanguageScope.l10nOf(context, widget.l10n);
+
+  @override
   Widget build(BuildContext context) {
+    final l10n = _l10n(context);
     return ListView(
       children: [
         _adsCard(context),
+        _ctaCard(context),
         _rateCard(context),
         SectionTitle(l10n('categories')),
         _categories(context),
@@ -40,10 +63,246 @@ class HomeScreen extends StatelessWidget {
     );
   }
 
+  /// Role CTA directly under Ads and above rates (Gary
+  /// 2026-12-29): a new arrival sees only Home, so sign-in
+  /// cannot hide in Profile. Signed out -> Google sign-in;
+  /// user -> Agent apply; pending -> application status;
+  /// agent/admin -> their Dashboard/Panel shortcut. The role
+  /// stream keeps this correct when approval lands while Home
+  /// is open.
+  Widget _ctaCard(BuildContext context) {
+    final l10n = _l10n(context);
+    final auth = context.watch<AuthService?>();
+    if (auth == null || !auth.isSignedIn) {
+      return _ctaShell(
+        context,
+        icon: Icons.lock_outline,
+        title: l10n('homeSignInTitle'),
+        body: l10n('homeSignInBody'),
+        action: SizedBox(
+          width: double.infinity,
+          height: 44,
+          child: _signingIn
+              ? const Center(
+                  child: SizedBox(
+                    width: 22,
+                    height: 22,
+                    child: CircularProgressIndicator(strokeWidth: 2.5),
+                  ),
+                )
+              : GoogleSignInButton(
+                  key: const ValueKey('homeSignInButton'),
+                  label: l10n('signInWithGoogle'),
+                  onPressed: () => _signIn(context, auth),
+                ),
+        ),
+      );
+    }
+    return StreamBuilder<String>(
+      stream: auth.roleStream,
+      initialData: auth.currentRole,
+      builder: (context, snapshot) {
+        final role = snapshot.data ?? auth.currentRole;
+        final (
+          icon,
+          title,
+          body,
+          buttonLabel,
+          buttonKey,
+          onTap,
+        ) = switch (role) {
+          'agent' => (
+            Icons.badge_outlined,
+            l10n('agentDashboard'),
+            l10n('homeAgentDashboardBody'),
+            l10n('openDashboard'),
+            const ValueKey('homeAgentDashboardButton'),
+            () => _openDashboard(context),
+          ),
+          'agent-pending' => (
+            Icons.hourglass_top_outlined,
+            l10n('applicationPending'),
+            l10n('applicationUnderReview'),
+            l10n('applicationStatus'),
+            const ValueKey('homeApplicationStatusButton'),
+            () => _openDashboard(context),
+          ),
+          'admin' => (
+            Icons.admin_panel_settings_outlined,
+            l10n('adminPanel'),
+            l10n('homeAdminPanelBody'),
+            l10n('openDashboard'),
+            const ValueKey('homeAdminPanelButton'),
+            () => _openDashboard(context),
+          ),
+          _ => (
+            Icons.person_add_outlined,
+            l10n('applyToBeAgent'),
+            l10n('homeAgentApplyBody'),
+            l10n('applyToBeAgent'),
+            const ValueKey('homeAgentApplyButton'),
+            () => _openAgentApply(context),
+          ),
+        };
+        return _ctaShell(
+          context,
+          icon: icon,
+          title: title,
+          body: body,
+          action: SizedBox(
+            width: double.infinity,
+            height: 44,
+            child: FilledButton(
+              key: buttonKey,
+              onPressed: onTap,
+              style: FilledButton.styleFrom(
+                backgroundColor: TpColors.blue,
+                foregroundColor: Colors.white,
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(10),
+                ),
+              ),
+              child: Text(
+                buttonLabel,
+                style: const TextStyle(
+                  fontSize: 14,
+                  fontWeight: FontWeight.w700,
+                  height: kMyLineHeight,
+                ),
+              ),
+            ),
+          ),
+        );
+      },
+    );
+  }
+
+  Widget _ctaShell(
+    BuildContext context, {
+    required IconData icon,
+    required String title,
+    required String body,
+    required Widget action,
+  }) {
+    return Container(
+      key: const ValueKey('homeCtaCard'),
+      margin: const EdgeInsets.fromLTRB(16, 0, 16, 4),
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(
+        color: TpColors.card,
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: TpColors.blue.withValues(alpha: 0.22)),
+        boxShadow: [
+          BoxShadow(
+            color: TpColors.blue.withValues(alpha: 0.08),
+            blurRadius: 16,
+            offset: const Offset(0, 4),
+          ),
+        ],
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Container(
+                width: 40,
+                height: 40,
+                decoration: BoxDecoration(
+                  color: TpColors.blueLight,
+                  borderRadius: BorderRadius.circular(11),
+                ),
+                child: Icon(icon, size: 21, color: TpColors.blue),
+              ),
+              const SizedBox(width: 11),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      title,
+                      style: const TextStyle(
+                        fontSize: 15,
+                        fontWeight: FontWeight.w800,
+                        height: kMyLineHeight,
+                      ),
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      body,
+                      style: const TextStyle(
+                        fontSize: 12.5,
+                        color: TpColors.muted,
+                        height: kMyLineHeight,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 12),
+          action,
+        ],
+      ),
+    );
+  }
+
+  Future<void> _signIn(BuildContext context, AuthService? auth) async {
+    final l10n = _l10n(context);
+    if (auth == null) {
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text(l10n('servicesUnavailable'))));
+      return;
+    }
+    final messenger = ScaffoldMessenger.of(context);
+    setState(() => _signingIn = true);
+    try {
+      await auth.signInWithGoogle();
+    } catch (e) {
+      if (!mounted) return;
+      final code = e is FirebaseException ? ' (${e.code})' : '';
+      messenger.showSnackBar(
+        SnackBar(content: Text('${l10n('somethingWentWrong')}$code')),
+      );
+    } finally {
+      if (mounted) setState(() => _signingIn = false);
+    }
+  }
+
+  void _openAgentApply(BuildContext context) {
+    final l10n = _l10n(context);
+    Navigator.of(context).push(
+      MaterialPageRoute(
+        builder: (_) => AgentApplyIntroScreen(
+          l10n: l10n,
+          myanmar: l10n.my,
+          onLanguageChanged: widget.onLanguageChanged ?? (_) {},
+        ),
+      ),
+    );
+  }
+
+  void _openDashboard(BuildContext context) {
+    final l10n = _l10n(context);
+    Navigator.of(context).push(
+      MaterialPageRoute(
+        builder: (_) => DashboardScreen(
+          l10n: l10n,
+          myanmar: l10n.my,
+          onLanguageChanged: widget.onLanguageChanged ?? (_) {},
+        ),
+      ),
+    );
+  }
+
   /// Ads card — placeholder for a real business ad. Same gold
   /// gradient + glow/shine design as before, but no fake business
   /// name, phone or product. No exchange rate inside.
   Widget _adsCard(BuildContext context) {
+    final l10n = _l10n(context);
     return Container(
       margin: const EdgeInsets.fromLTRB(16, 16, 16, 8),
       decoration: BoxDecoration(
@@ -149,6 +408,7 @@ class HomeScreen extends StatelessWidget {
   /// refreshed hourly by the GitHub Action (rates.json).
   /// Shows demo rates until the live file loads or if it fails.
   Widget _rateCard(BuildContext context) {
+    final l10n = _l10n(context);
     final rates = context.watch<RatesStore>().rates;
     final t = rates.updatedAt.toLocal();
     final hhmm =
@@ -226,7 +486,7 @@ class HomeScreen extends StatelessWidget {
             Container(height: 1, color: TpColors.border),
             const SizedBox(height: 4),
             for (var i = 0; i < rates.rates.length; i++)
-              _rateRow(rates.rates[i], i == rates.rates.length - 1),
+              _rateRow(l10n, rates.rates[i], i == rates.rates.length - 1),
             const SizedBox(height: 8),
             Row(
               children: [
@@ -262,7 +522,7 @@ class HomeScreen extends StatelessWidget {
   /// suffix was added. The THB row is highlighted gold — it is
   /// the only corridor quoted per 100,000 MMK (တစ်သိန်း), see
   /// kRateDisplay in rates.dart.
-  Widget _rateRow(CurrencyRate r, bool isLast) {
+  Widget _rateRow(L10n l10n, CurrencyRate r, bool isLast) {
     final isThb = r.code == 'THB';
     return Container(
       padding: const EdgeInsets.symmetric(vertical: 7, horizontal: 8),
@@ -335,6 +595,7 @@ class HomeScreen extends StatelessWidget {
   }
 
   Widget _categories(BuildContext context) {
+    final l10n = _l10n(context);
     final items = [
       (Icons.swap_horiz, l10n('moneyTransfer'), Market.money),
       (Icons.sports_esports, l10n('gameAccounts'), Market.game),
@@ -358,9 +619,9 @@ class HomeScreen extends StatelessWidget {
                 borderRadius: BorderRadius.circular(12),
                 onTap: () {
                   if (item.$3 == Market.money) {
-                    onOpenMoney?.call();
+                    widget.onOpenMoney?.call();
                   } else {
-                    onOpenAccountMarket?.call(item.$3.name);
+                    widget.onOpenAccountMarket?.call(item.$3.name);
                   }
                 },
                 child: Padding(
@@ -397,6 +658,7 @@ class HomeScreen extends StatelessWidget {
   }
 
   Widget _trustStrip(BuildContext context) {
+    final l10n = _l10n(context);
     return Container(
       margin: const EdgeInsets.fromLTRB(16, 16, 16, 0),
       padding: const EdgeInsets.all(12),

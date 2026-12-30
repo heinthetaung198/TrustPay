@@ -881,11 +881,15 @@ class GoogleSignInButton extends StatelessWidget {
         children: [
           const GoogleGMark(size: 18),
           const SizedBox(width: 10),
-          Text(label,
-              style: const TextStyle(
-                  fontSize: 14,
-                  fontWeight: FontWeight.w700,
-                  height: kMyLineHeight)),
+          Flexible(
+            child: Text(label,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: const TextStyle(
+                    fontSize: 14,
+                    fontWeight: FontWeight.w700,
+                    height: kMyLineHeight)),
+          ),
         ],
       ),
     );

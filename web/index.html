@@ -679,7 +679,7 @@
              the fallback URL reloads this page and the hint below
              gives the manual menu path. -->
         <div class="tp-layer tp-layer-open">
-          <a id="tp-open-btn" class="tp-primary" href="intent://trustpay-ashen.vercel.app/?tp_from=rescue#Intent;action=android.intent.action.VIEW;scheme=https;S.browser_fallback_url=https%3A%2F%2Ftrustpay-ashen.vercel.app%2F%3Ftp_from%3Drescue;end">
+          <a id="tp-open-btn" class="tp-primary" href="intent://trustpaymm.vercel.app/?tp_from=rescue#Intent;action=android.intent.action.VIEW;scheme=https;S.browser_fallback_url=https%3A%2F%2Ftrustpaymm.vercel.app%2F%3Ftp_from%3Drescue;end">
             <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#FFFFFF" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
               <path d="M14 5h5v5"/><path d="M19 5l-7 7"/><path d="M19 14v5a1 1 0 01-1 1H5a1 1 0 01-1-1V6a1 1 0 011-1h5"/>
             </svg>
@@ -749,7 +749,7 @@
           </div>
           <div class="tp-tutvar tp-tutvar-desktop">
             <p class="tp-step"><span class="tp-step-num">1</span><span class="tp-step-text"><span class="tp-my">Chrome (သို့) Edge ကို ဖွင့်ပါ</span><span class="tp-en">Open Chrome or Edge</span></span></p>
-            <p class="tp-step"><span class="tp-step-num">2</span><span class="tp-step-text"><span class="tp-my">trustpay-ashen.vercel.app ကို ဖွင့်ပါ</span><span class="tp-en">Go to trustpay-ashen.vercel.app</span></span></p>
+            <p class="tp-step"><span class="tp-step-num">2</span><span class="tp-step-text"><span class="tp-my">trustpaymm.vercel.app ကို ဖွင့်ပါ</span><span class="tp-en">Go to trustpaymm.vercel.app</span></span></p>
             <p class="tp-step"><span class="tp-step-num">3</span><span class="tp-step-text"><span class="tp-my">Install ခလုတ်ကို နှိပ်ပါ</span><span class="tp-en">Tap the Install button</span></span></p>
           </div>
           <div class="tp-tutvar tp-tutvar-webview-ios">
@@ -758,10 +758,10 @@
             <p class="tp-step"><span class="tp-step-num">3</span><span class="tp-step-text"><span class="tp-my">Safari မှာ Home Screen ထဲ ထည့်ပါ</span><span class="tp-en">Then Add to Home Screen</span></span></p>
           </div>
           <div class="tp-tut-bottom">
-            <a id="tp-open2-btn" href="intent://trustpay-ashen.vercel.app/?tp_from=rescue#Intent;action=android.intent.action.VIEW;scheme=https;package=com.android.chrome;S.browser_fallback_url=https%3A%2F%2Ftrustpay-ashen.vercel.app%2F%3Ftp_from%3Drescue;end">
+            <a id="tp-open2-btn" href="intent://trustpaymm.vercel.app/?tp_from=rescue#Intent;action=android.intent.action.VIEW;scheme=https;package=com.android.chrome;S.browser_fallback_url=https%3A%2F%2Ftrustpaymm.vercel.app%2F%3Ftp_from%3Drescue;end">
               <span class="tp-my">Chrome မှာ ဖွင့်ရန်</span><span class="tp-en">Open in Chrome</span>
             </a>
-            <a id="tp-chrome-btn" href="intent://trustpay-ashen.vercel.app/?tp_from=rescue#Intent;action=android.intent.action.VIEW;scheme=https;package=com.android.chrome;S.browser_fallback_url=https%3A%2F%2Ftrustpay-ashen.vercel.app%2F%3Ftp_from%3Drescue;end">
+            <a id="tp-chrome-btn" href="intent://trustpaymm.vercel.app/?tp_from=rescue#Intent;action=android.intent.action.VIEW;scheme=https;package=com.android.chrome;S.browser_fallback_url=https%3A%2F%2Ftrustpaymm.vercel.app%2F%3Ftp_from%3Drescue;end">
               <span class="tp-my">Chrome မှာ ဖွင့်ရန်</span><span class="tp-en">Open in Chrome</span>
             </a>
             <div class="tp-done-line"><span class="tp-done-home"><span class="tp-my">ပြီးရင် Home screen က TrustPay ကို ဖွင့်ပါ</span><span class="tp-en">Then open TrustPay from home screen</span></span><span class="tp-done-desktop"><span class="tp-my">ပြီးရင် TrustPay app ကို ဖွင့်ပါ</span><span class="tp-en">Then open the TrustPay app</span></span></div>
@@ -850,10 +850,10 @@
       // fails, the stable gate simply remains -- tutorial steps
       // plus prominent manual Chrome button -- and never loops.
       // Storage unavailable -> no auto-open at all (manual only).
-      var chromeIntentUrl = "intent://trustpay-ashen.vercel.app/?tp_from=rescue" +
+      var chromeIntentUrl = "intent://trustpaymm.vercel.app/?tp_from=rescue" +
         "#Intent;action=android.intent.action.VIEW;scheme=https;" +
         "package=com.android.chrome;" +
-        "S.browser_fallback_url=https%3A%2F%2Ftrustpay-ashen.vercel.app%2F%3Ftp_from%3Drescue;end";
+        "S.browser_fallback_url=https%3A%2F%2Ftrustpaymm.vercel.app%2F%3Ftp_from%3Drescue;end";
       var autoBounceKey = "trustpay_chrome_rescue_attempted_v1";
       var rescueAtKey = "trustpay_chrome_rescue_at_v1";
       var rescueGuardMs = 120000; // 2 minutes: blocks tab loops, allows later re-entry
