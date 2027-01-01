@@ -143,6 +143,35 @@ void main() {
     expect(find.text('Buy 4,469 · Sell 4,477'), findsOneWidget);
   });
 
+  testWidgets('invalid margin shows no nonsense preview prices',
+      (tester) async {
+    await openForm(tester, myanmar: true);
+    // Gary 2027-01-01: typed the THB price 628 into the margin
+    // field; preview showed ฿4,177 nonsense. Margin is a percent.
+    await tester.enterText(
+        find.byKey(const ValueKey('listingBuyMarginField')), '628');
+    await tester.pumpAndSettle();
+    expect(find.textContaining('ဥပမာ 2 = 2%'), findsWidgets);
+    expect(find.textContaining('margin အမှန်'), findsOneWidget);
+    expect(find.textContaining('4,177'), findsNothing);
+    expect(find.textContaining('Order ပမာဏ'), findsWidgets);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('floating form Myanmar 390px (golden)', (tester) async {
+    await openForm(tester, myanmar: true);
+    await tester.enterText(
+        find.byKey(const ValueKey('listingBuyMarginField')), '628');
+    await tester.pumpAndSettle();
+    await tester.drag(
+        find.byType(SingleChildScrollView), const Offset(0, -500));
+    await tester.pumpAndSettle();
+    await expectLater(
+      find.byType(MaterialApp),
+      matchesGoldenFile('goldens/listing_form_invalid_margin_my_390.png'),
+    );
+  });
+
   testWidgets('form at 390px (golden, EN)', (tester) async {
     await openForm(tester);
     await fillPrices(tester);

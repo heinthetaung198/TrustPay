@@ -770,13 +770,15 @@ class _ListingFormSheetState extends State<_ListingFormSheet> {
 
   /// Price the preview shows: typed price (fixed) or reference
   /// base x (1 + margin) (floating).
+  bool _marginValid(double? m) => m != null && m >= -10 && m <= 10;
+
   double? _effectiveSell(CurrencyRate? rate) => _pricingMode == 'floating'
-      ? (rate == null || _sellMargin == null
+      ? (rate == null || !_marginValid(_sellMargin)
           ? null
           : rate.referenceSellPriceValue * (1 + _sellMargin! / 100))
       : _sellPrice;
   double? _effectiveBuy(CurrencyRate? rate) => _pricingMode == 'floating'
-      ? (rate == null || _buyMargin == null
+      ? (rate == null || !_marginValid(_buyMargin)
           ? null
           : rate.referenceBuyPriceValue * (1 + _buyMargin! / 100))
       : _buyPrice;
@@ -909,8 +911,14 @@ class _ListingFormSheetState extends State<_ListingFormSheet> {
                       fontSize: 12,
                       color: TpColors.muted,
                       height: kMyLineHeight)),
+              const SizedBox(height: 6),
+              Text(l10n('marginHelp'),
+                  style: const TextStyle(
+                      fontSize: 12,
+                      color: TpColors.muted,
+                      height: kMyLineHeight)),
               const SizedBox(height: 16),
-              _label('${l10n('sellMargin')} (${priceUnit(_currency)})'),
+              _label(l10n('sellMargin')),
               TextField(
                 key: const ValueKey('listingSellMarginField'),
                 controller: _sellMarginController,
@@ -924,11 +932,13 @@ class _ListingFormSheetState extends State<_ListingFormSheet> {
                   errorText: _sellMarginError,
                   border: const OutlineInputBorder(),
                 ),
-                onChanged: (_) =>
-                    setState(() => _sellMarginError = null),
+                onChanged: (_) => setState(() => _sellMarginError =
+                    (_sellMargin != null && !_marginValid(_sellMargin))
+                        ? l10n('marginRangeError')
+                        : null),
               ),
               const SizedBox(height: 16),
-              _label('${l10n('buyMargin')} (${priceUnit(_currency)})'),
+              _label(l10n('buyMargin')),
               TextField(
                 key: const ValueKey('listingBuyMarginField'),
                 controller: _buyMarginController,
@@ -942,10 +952,13 @@ class _ListingFormSheetState extends State<_ListingFormSheet> {
                   errorText: _buyMarginError,
                   border: const OutlineInputBorder(),
                 ),
-                onChanged: (_) =>
-                    setState(() => _buyMarginError = null),
+                onChanged: (_) => setState(() => _buyMarginError =
+                    (_buyMargin != null && !_marginValid(_buyMargin))
+                        ? l10n('marginRangeError')
+                        : null),
               ),
               const SizedBox(height: 16),
+              _label(l10n('priceRangeTitle')),
               Row(
                 children: [
                   Expanded(
@@ -1043,6 +1056,7 @@ class _ListingFormSheetState extends State<_ListingFormSheet> {
             const SizedBox(height: 12),
             _livePreview(rate),
             const SizedBox(height: 16),
+            _label(l10n('amountRangeTitle')),
             Row(
               children: [
                 Expanded(
@@ -1088,6 +1102,12 @@ class _ListingFormSheetState extends State<_ListingFormSheet> {
                 ),
               ],
             ),
+            const SizedBox(height: 6),
+            Text('${l10n('amountNote')} ($_currency)',
+                style: const TextStyle(
+                    fontSize: 12,
+                    color: TpColors.muted,
+                    height: kMyLineHeight)),
             if (_amountsError != null) ...[
               const SizedBox(height: 6),
               Text(_amountsError!,
@@ -1160,6 +1180,16 @@ class _ListingFormSheetState extends State<_ListingFormSheet> {
                 color: TpColors.muted,
                 height: kMyLineHeight),
           ),
+          if (_pricingMode == 'floating' &&
+              (!_marginValid(_sellMargin) ||
+                  !_marginValid(_buyMargin))) ...[
+            const SizedBox(height: 6),
+            Text(l10n('marginPreviewInvalid'),
+                style: const TextStyle(
+                    fontSize: 12,
+                    color: TpColors.red,
+                    height: kMyLineHeight)),
+          ],
           const Divider(height: 14),
           _previewRow(
             l10n('buyersPayYou'),
