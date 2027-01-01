@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
 import '../l10n.dart';
+import '../logo_asset.dart';
 import '../language_scope.dart';
 import '../services/auth_service.dart';
 import '../services/fcm_service.dart';
@@ -93,7 +94,7 @@ class SettingsScreen extends StatelessWidget {
               InfoCard(
                 title: 'TrustPay',
                 body: l10n('aboutBody'),
-                icon: Icons.shield_outlined,
+                leading: const TpLogo(size: 32),
               ),
               Padding(
                 padding: const EdgeInsets.fromLTRB(16, 4, 16, 0),

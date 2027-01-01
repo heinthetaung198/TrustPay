@@ -235,11 +235,13 @@ class InfoCard extends StatelessWidget {
   final String title;
   final String body;
   final IconData? icon;
+  final Widget? leading;
   final Color? highlight;
   const InfoCard({
     required this.title,
     required this.body,
     this.icon,
+    this.leading,
     this.highlight,
     super.key,
   });
@@ -265,7 +267,10 @@ class InfoCard extends StatelessWidget {
           children: [
             Row(
               children: [
-                if (icon != null) ...[
+                if (leading != null) ...[
+                  leading!,
+                  const SizedBox(width: 10),
+                ] else if (icon != null) ...[
                   Container(
                     width: 32,
                     height: 32,

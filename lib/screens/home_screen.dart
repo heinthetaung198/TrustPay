@@ -5,6 +5,7 @@ import 'package:provider/provider.dart';
 
 import '../data.dart';
 import '../l10n.dart';
+import '../logo_asset.dart';
 import '../language_scope.dart';
 import '../rates.dart';
 import '../rates_store.dart';
@@ -692,7 +693,7 @@ class _HomeScreenState extends State<HomeScreen> {
       ),
       child: Row(
         children: [
-          const Icon(Icons.shield_outlined, color: TpColors.blue, size: 22),
+          const TpLogo(size: 26),
           const SizedBox(width: 10),
           Expanded(
             child: Column(

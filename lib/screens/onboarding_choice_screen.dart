@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../l10n.dart';
+import '../logo_asset.dart';
 import '../language_scope.dart';
 import '../services/auth_service.dart';
 import '../tp_app_bar.dart';
@@ -71,6 +72,8 @@ class _OnboardingChoiceScreenState extends State<OnboardingChoiceScreen> {
                   mainAxisSize: MainAxisSize.min,
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
+                    const Center(child: TpLogo(size: 64)),
+                    const SizedBox(height: 16),
                     Text(
                       l10n('onboardingQuestion'),
                       key: const ValueKey('onboardingQuestion'),

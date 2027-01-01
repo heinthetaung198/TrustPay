@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
 import 'l10n.dart';
+import 'logo_asset.dart';
 import 'language_scope.dart';
 import 'services/fcm_service.dart';
 import 'widgets.dart';
@@ -50,15 +51,7 @@ class TpAppBar extends StatelessWidget implements PreferredSizeWidget {
       title: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
-          Container(
-            width: 28,
-            height: 28,
-            decoration: BoxDecoration(
-              color: TpColors.blue,
-              borderRadius: BorderRadius.circular(8),
-            ),
-            child: const Icon(Icons.shield, size: 16, color: Colors.white),
-          ),
+          const TpLogo(size: 28),
           const SizedBox(width: 8),
           const Text('TrustPay'),
         ],
