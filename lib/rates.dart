@@ -186,6 +186,16 @@ double mmkPerUnit(String code, double displayValue) {
   return displayValue;
 }
 
+/// Margin % implied by an agent-entered [price] vs [reference]
+/// (floating form: agent types a price, app stores the margin).
+double marginPctForPrice(double price, double reference) =>
+    (price / reference - 1) * 100;
+
+/// Price implied by [marginPct] vs [reference] (inverse of
+/// [marginPctForPrice]; round-trips within rounding).
+double priceForMargin(double marginPct, double reference) =>
+    reference * (1 + marginPct / 100);
+
 /// "1 USD = 5,359 MMK" / "100,000 MMK = ฿646" style text for an
 /// agent's own stored price (display unit).
 String priceRateText(CurrencyRate rate, double displayValue) {

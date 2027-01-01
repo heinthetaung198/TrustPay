@@ -105,11 +105,11 @@ void main() {
       (tester) async {
     await openForm(tester);
     final l10n = const L10n(false);
-    // New listings default to Floating: margin fields present.
+    // New listings default to Floating: price fields present.
     expect(find.byKey(const ValueKey('pricingModeToggle')), findsOneWidget);
-    expect(find.byKey(const ValueKey('listingSellMarginField')),
+    expect(find.byKey(const ValueKey('listingSellPriceField')),
         findsOneWidget);
-    expect(find.byKey(const ValueKey('listingBuyMarginField')),
+    expect(find.byKey(const ValueKey('listingBuyPriceField')),
         findsOneWidget);
     expect(find.byKey(const ValueKey('listingMinAmountField')),
         findsOneWidget);
@@ -118,9 +118,9 @@ void main() {
     expect(find.byKey(const ValueKey('saveListingButton')), findsOneWidget);
     // Currency chips carry their flags (as in the earlier form).
     expect(find.text('🇺🇸'), findsOneWidget);
-    // Margin hints show the reference base each margin applies to.
-    expect(find.text('0% = 4,477'), findsOneWidget);
-    expect(find.text('0% = 4,469'), findsOneWidget);
+    // Price hints show the reference price for each side.
+    expect(find.text('e.g. 4,477'), findsOneWidget);
+    expect(find.text('e.g. 4,469'), findsOneWidget);
     // The live preview box: reference rate + what each side pays.
     expect(find.text(l10n('referenceRate')), findsOneWidget);
     expect(find.text(l10n('buyersPayYou')), findsOneWidget);
@@ -143,32 +143,42 @@ void main() {
     expect(find.text('Buy 4,469 · Sell 4,477'), findsOneWidget);
   });
 
-  testWidgets('invalid margin shows no nonsense preview prices',
-      (tester) async {
+  testWidgets('floating price entry previews typed THB price, '
+      'out-of-band shows allowed range', (tester) async {
     await openForm(tester, myanmar: true);
-    // Gary 2027-01-01: typed the THB price 628 into the margin
-    // field; preview showed ฿4,177 nonsense. Margin is a percent.
-    await tester.enterText(
-        find.byKey(const ValueKey('listingBuyMarginField')), '628');
+    await tester.tap(find.widgetWithText(ChoiceChip, 'THB'));
     await tester.pumpAndSettle();
-    expect(find.textContaining('ဥပမာ 2 = 2%'), findsWidgets);
-    expect(find.textContaining('margin အမှန်'), findsOneWidget);
-    expect(find.textContaining('4,177'), findsNothing);
+    // Gary 2027-01-01: agent types price 600, never a %.
+    await tester.enterText(
+        find.byKey(const ValueKey('listingSellPriceField')), '740');
+    await tester.enterText(
+        find.byKey(const ValueKey('listingBuyPriceField')), '760');
+    await tester.pumpAndSettle();
+    expect(find.text('100,000 MMK = ฿740'), findsOneWidget);
     expect(find.textContaining('Order ပမာဏ'), findsWidgets);
+    await tester.enterText(
+        find.byKey(const ValueKey('listingSellPriceField')), '9999');
+    await tester.pumpAndSettle();
+    expect(find.textContaining('ခွင့်ပြုဈေး'), findsOneWidget);
+    expect(find.textContaining('9,999'), findsNothing);
     expect(tester.takeException(), isNull);
   });
 
   testWidgets('floating form Myanmar 390px (golden)', (tester) async {
     await openForm(tester, myanmar: true);
+    await tester.tap(find.widgetWithText(ChoiceChip, 'THB'));
+    await tester.pumpAndSettle();
     await tester.enterText(
-        find.byKey(const ValueKey('listingBuyMarginField')), '628');
+        find.byKey(const ValueKey('listingSellPriceField')), '740');
+    await tester.enterText(
+        find.byKey(const ValueKey('listingBuyPriceField')), '760');
     await tester.pumpAndSettle();
     await tester.drag(
         find.byType(SingleChildScrollView), const Offset(0, -500));
     await tester.pumpAndSettle();
     await expectLater(
       find.byType(MaterialApp),
-      matchesGoldenFile('goldens/listing_form_invalid_margin_my_390.png'),
+      matchesGoldenFile('goldens/listing_form_floating_price_my_390.png'),
     );
   });
 

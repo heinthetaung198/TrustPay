@@ -114,14 +114,13 @@ const Map<String, (String, String)> _strings = {
       'ဈေးက reference နှုန်းအတိုင်း အလိုအလျောက် လိုက်ပြောင်းမယ် — ခဏခဏ ပြင်စရာ မလိုဘူး။'),
   'sellMargin': ('Sell margin % (e.g. 2 = 2%)', 'ရောင်းဈေး margin % (ဥပမာ 2 = 2%)'),
   'buyMargin': ('Buy margin % (e.g. 2 = 2%)', 'ဝယ်ဈေး margin % (ဥပမာ 2 = 2%)'),
-  'marginHelp': (
-      'Margin is a percent, not a price. 0 = reference price, 2 = 2% above it, -2 = 2% below it.',
-      'Margin က ရာခိုင်နှုန်းပါ၊ ဈေးနှုန်း မဟုတ်ပါ။ 0 = reference ဈေး၊ 2 = 2% ပို၊ -2 = 2% လျော့။'),
-  'marginPreviewInvalid': (
-      'Enter a valid margin (-10% to +10%) to see your prices.',
-      'သင့်ဈေးကို မြင်ရရန် margin အမှန် (-10% မှ +10%) ထည့်ပါ။'),
-  'marginRangeError': ('Margin must be -10% to +10%',
-      'Margin က -10% မှ +10% အတွင်း ဖြစ်ရမယ်'),
+  'floatingPriceHelp': (
+      'Type the price you want. It will move with the reference rate automatically.',
+      'သင်လိုချင်တဲ့ ဈေးနှုန်းကိုပဲ ထည့်ပါ။ Reference နှုန်းပြောင်းရင် သင့်ဈေးလည်း အလိုအလျောက် လိုက်ပြောင်းမယ်။'),
+  'floatingPreviewInvalid': (
+      'Enter a price in the allowed range to see your prices.',
+      'သင့်ဈေးကို မြင်ရရန် ခွင့်ပြုအပိုင်းအခြားအတွင်း ဈေးထည့်ပါ။'),
+  'priceAllowedRange': ('Allowed', 'ခွင့်ပြုဈေး'),
   'minAmount': ('Min order amount', 'Order ပမာဏ အနည်းဆုံး'),
   'maxAmount': ('Max order amount', 'Order ပမာဏ အများဆုံး'),
   'amountRangeTitle': ('Order amount range', 'Order ပမာဏ အပိုင်းအခြား'),

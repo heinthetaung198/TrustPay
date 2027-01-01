@@ -599,8 +599,6 @@ class _ListingFormSheet extends StatefulWidget {
 class _ListingFormSheetState extends State<_ListingFormSheet> {
   late final TextEditingController _sellPriceController;
   late final TextEditingController _buyPriceController;
-  late final TextEditingController _sellMarginController;
-  late final TextEditingController _buyMarginController;
   late final TextEditingController _priceFloorController;
   late final TextEditingController _priceCeilingController;
   late String _pricingMode;
@@ -609,8 +607,7 @@ class _ListingFormSheetState extends State<_ListingFormSheet> {
   late String _currency;
   String? _sellPriceError;
   String? _buyPriceError;
-  String? _sellMarginError;
-  String? _buyMarginError;
+  bool _prefilledFloating = false;
   String? _boundsError;
   String? _amountsError;
 
@@ -629,10 +626,6 @@ class _ListingFormSheetState extends State<_ListingFormSheet> {
     // price follows the reference rate; existing keep their mode
     // (pre-floating listings read back as fixed).
     _pricingMode = e?.pricingMode ?? 'floating';
-    _sellMarginController = TextEditingController(
-        text: formatForeign(e?.sellMarginPct ?? 0));
-    _buyMarginController = TextEditingController(
-        text: formatForeign(e?.buyMarginPct ?? 0));
     _priceFloorController = TextEditingController(
         text: e?.priceFloor == null ? '' : formatForeign(e!.priceFloor!));
     _priceCeilingController = TextEditingController(
@@ -646,11 +639,27 @@ class _ListingFormSheetState extends State<_ListingFormSheet> {
   }
 
   @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    // Existing floating listing: prefill the price fields from
+    // reference + stored margin (agent edits prices, never %).
+    final e = widget.existing;
+    if (!_prefilledFloating && e != null && e.pricingMode == 'floating') {
+      final rate = context.read<RatesStore>().rateFor(_currency);
+      if (rate != null) {
+        _prefilledFloating = true;
+        _sellPriceController.text = formatForeign(
+            priceForMargin(e.sellMarginPct, rate.referenceSellPriceValue));
+        _buyPriceController.text = formatForeign(
+            priceForMargin(e.buyMarginPct, rate.referenceBuyPriceValue));
+      }
+    }
+  }
+
+  @override
   void dispose() {
     _sellPriceController.dispose();
     _buyPriceController.dispose();
-    _sellMarginController.dispose();
-    _buyMarginController.dispose();
     _priceFloorController.dispose();
     _priceCeilingController.dispose();
     _minController.dispose();
@@ -669,29 +678,38 @@ class _ListingFormSheetState extends State<_ListingFormSheet> {
     return null;
   }
 
-  String? _marginError(double? margin) {
-    if (margin == null) return l10n('enterNumber');
-    if (margin < -10 || margin > 10) return l10n('marginRangeError');
+  /// Floating price must imply a margin within ±10% of the
+  /// reference; error shows the allowed price range.
+  String? _floatingPriceError(
+      double? price, CurrencyRate? rate, bool sellSide) {
+    if (price == null) return l10n('enterNumber');
+    if (price <= 0) return l10n('priceMustBePositive');
+    if (rate == null) return null;
+    final ref =
+        sellSide ? rate.referenceSellPriceValue : rate.referenceBuyPriceValue;
+    final margin = marginPctForPrice(price, ref);
+    if (margin < -10 || margin > 10) {
+      return '${l10n('priceAllowedRange')}: '
+          '${rate.formatDisplay(ref * 0.9)} – '
+          '${rate.formatDisplay(ref * 1.1)}';
+    }
     return null;
   }
 
   void _save() {
     final floating = _pricingMode == 'floating';
-    final sellMargin = _parse(_sellMarginController);
-    final buyMargin = _parse(_buyMarginController);
     final rate = context.read<RatesStore>().rateFor(_currency);
-    // Floating: stored prices are the effective snapshot now;
-    // display/order recompute from margins + live reference.
-    final sellPrice = floating
-        ? (rate == null || sellMargin == null
-            ? null
-            : rate.referenceSellPriceValue * (1 + sellMargin / 100))
-        : _parse(_sellPriceController);
-    final buyPrice = floating
-        ? (rate == null || buyMargin == null
-            ? null
-            : rate.referenceBuyPriceValue * (1 + buyMargin / 100))
-        : _parse(_buyPriceController);
+    // Agent types prices in both modes. Floating: margin is
+    // computed from price vs reference and stored; display/order
+    // recompute price from margin + live reference.
+    final sellPrice = _parse(_sellPriceController);
+    final buyPrice = _parse(_buyPriceController);
+    final sellMargin = floating && rate != null && sellPrice != null
+        ? marginPctForPrice(sellPrice, rate.referenceSellPriceValue)
+        : null;
+    final buyMargin = floating && rate != null && buyPrice != null
+        ? marginPctForPrice(buyPrice, rate.referenceBuyPriceValue)
+        : null;
     final min = _parse(_minController);
     final max = _parse(_maxController);
     String? amountsError;
@@ -700,10 +718,12 @@ class _ListingFormSheetState extends State<_ListingFormSheet> {
     } else if (min <= 0 || max <= min) {
       amountsError = l10n('invalidAmounts');
     }
-    final sellPriceError = floating ? null : _priceError(sellPrice);
-    final buyPriceError = floating ? null : _priceError(buyPrice);
-    final sellMarginError = floating ? _marginError(sellMargin) : null;
-    final buyMarginError = floating ? _marginError(buyMargin) : null;
+    final sellPriceError = floating
+        ? _floatingPriceError(sellPrice, rate, true)
+        : _priceError(sellPrice);
+    final buyPriceError = floating
+        ? _floatingPriceError(buyPrice, rate, false)
+        : _priceError(buyPrice);
     // Optional floating bounds: blank = no bound that side.
     final priceFloor = floating && _priceFloorController.text.trim().isNotEmpty
         ? _parse(_priceFloorController)
@@ -726,15 +746,11 @@ class _ListingFormSheetState extends State<_ListingFormSheet> {
     setState(() {
       _sellPriceError = sellPriceError;
       _buyPriceError = buyPriceError;
-      _sellMarginError = sellMarginError;
-      _buyMarginError = buyMarginError;
       _boundsError = boundsError;
       _amountsError = amountsError;
     });
     if (sellPriceError != null ||
         buyPriceError != null ||
-        sellMarginError != null ||
-        buyMarginError != null ||
         boundsError != null ||
         amountsError != null ||
         sellPrice == null ||
@@ -751,9 +767,9 @@ class _ListingFormSheetState extends State<_ListingFormSheet> {
       sellPrice: sellPrice,
       buyPrice: buyPrice,
       pricingMode: _pricingMode,
-      // Margins step 0.1%.
-      sellMarginPct: ((sellMargin ?? 0) * 10).round() / 10,
-      buyMarginPct: ((buyMargin ?? 0) * 10).round() / 10,
+      // Margin stored to 0.0001% so the typed price round-trips.
+      sellMarginPct: ((sellMargin ?? 0) * 10000).round() / 10000,
+      buyMarginPct: ((buyMargin ?? 0) * 10000).round() / 10000,
       priceFloor: priceFloor,
       priceCeiling: priceCeiling,
       minAmount: min!,
@@ -765,23 +781,24 @@ class _ListingFormSheetState extends State<_ListingFormSheet> {
 
   double? get _sellPrice => _parse(_sellPriceController);
   double? get _buyPrice => _parse(_buyPriceController);
-  double? get _sellMargin => _parse(_sellMarginController);
-  double? get _buyMargin => _parse(_buyMarginController);
+  bool _floatingPriceValid(double? price, CurrencyRate? rate, bool sellSide) {
+    if (price == null || price <= 0) return false;
+    if (rate == null) return true;
+    final ref =
+        sellSide ? rate.referenceSellPriceValue : rate.referenceBuyPriceValue;
+    final m = marginPctForPrice(price, ref);
+    return m >= -10 && m <= 10;
+  }
 
-  /// Price the preview shows: typed price (fixed) or reference
-  /// base x (1 + margin) (floating).
-  bool _marginValid(double? m) => m != null && m >= -10 && m <= 10;
-
-  double? _effectiveSell(CurrencyRate? rate) => _pricingMode == 'floating'
-      ? (rate == null || !_marginValid(_sellMargin)
+  double? _effectiveSell(CurrencyRate? rate) =>
+      _pricingMode == 'floating' && !_floatingPriceValid(_sellPrice, rate, true)
           ? null
-          : rate.referenceSellPriceValue * (1 + _sellMargin! / 100))
-      : _sellPrice;
-  double? _effectiveBuy(CurrencyRate? rate) => _pricingMode == 'floating'
-      ? (rate == null || !_marginValid(_buyMargin)
+          : _sellPrice;
+  double? _effectiveBuy(CurrencyRate? rate) =>
+      _pricingMode == 'floating' &&
+              !_floatingPriceValid(_buyPrice, rate, false)
           ? null
-          : rate.referenceBuyPriceValue * (1 + _buyMargin! / 100))
-      : _buyPrice;
+          : _buyPrice;
 
   @override
   Widget build(BuildContext context) {
@@ -865,7 +882,15 @@ class _ListingFormSheetState extends State<_ListingFormSheet> {
                       ],
                     ),
                     selected: selected,
-                    onSelected: (_) => setState(() => _currency = code),
+                    onSelected: (_) => setState(() {
+                      _currency = code;
+                      if (_pricingMode == 'floating') {
+                        _sellPriceController.clear();
+                        _buyPriceController.clear();
+                        _sellPriceError = null;
+                        _buyPriceError = null;
+                      }
+                    }),
                     selectedColor: TpColors.blue,
                     labelStyle: TextStyle(
                         color: selected ? Colors.white : TpColors.text),
@@ -912,49 +937,49 @@ class _ListingFormSheetState extends State<_ListingFormSheet> {
                       color: TpColors.muted,
                       height: kMyLineHeight)),
               const SizedBox(height: 6),
-              Text(l10n('marginHelp'),
+              Text(l10n('floatingPriceHelp'),
                   style: const TextStyle(
                       fontSize: 12,
                       color: TpColors.muted,
                       height: kMyLineHeight)),
               const SizedBox(height: 16),
-              _label(l10n('sellMargin')),
+              _label('${l10n('sellPrice')} (${priceUnit(_currency)})'),
               TextField(
-                key: const ValueKey('listingSellMarginField'),
-                controller: _sellMarginController,
-                keyboardType: const TextInputType.numberWithOptions(
-                    decimal: true, signed: true),
+                key: const ValueKey('listingSellPriceField'),
+                controller: _sellPriceController,
+                keyboardType:
+                    const TextInputType.numberWithOptions(decimal: true),
                 decoration: InputDecoration(
                   hintText: rate == null
                       ? null
-                      : '0% = ${rate.referenceSellPriceHint}',
-                  suffixText: '%',
-                  errorText: _sellMarginError,
+                      : 'e.g. ${rate.referenceSellPriceHint}',
+                  errorText: _sellPriceError,
                   border: const OutlineInputBorder(),
                 ),
-                onChanged: (_) => setState(() => _sellMarginError =
-                    (_sellMargin != null && !_marginValid(_sellMargin))
-                        ? l10n('marginRangeError')
+                onChanged: (_) => setState(() => _sellPriceError =
+                    (_sellPrice != null &&
+                            !_floatingPriceValid(_sellPrice, rate, true))
+                        ? _floatingPriceError(_sellPrice, rate, true)
                         : null),
               ),
               const SizedBox(height: 16),
-              _label(l10n('buyMargin')),
+              _label('${l10n('buyPrice')} (${priceUnit(_currency)})'),
               TextField(
-                key: const ValueKey('listingBuyMarginField'),
-                controller: _buyMarginController,
-                keyboardType: const TextInputType.numberWithOptions(
-                    decimal: true, signed: true),
+                key: const ValueKey('listingBuyPriceField'),
+                controller: _buyPriceController,
+                keyboardType:
+                    const TextInputType.numberWithOptions(decimal: true),
                 decoration: InputDecoration(
                   hintText: rate == null
                       ? null
-                      : '0% = ${rate.referenceBuyPriceHint}',
-                  suffixText: '%',
-                  errorText: _buyMarginError,
+                      : 'e.g. ${rate.referenceBuyPriceHint}',
+                  errorText: _buyPriceError,
                   border: const OutlineInputBorder(),
                 ),
-                onChanged: (_) => setState(() => _buyMarginError =
-                    (_buyMargin != null && !_marginValid(_buyMargin))
-                        ? l10n('marginRangeError')
+                onChanged: (_) => setState(() => _buyPriceError =
+                    (_buyPrice != null &&
+                            !_floatingPriceValid(_buyPrice, rate, false))
+                        ? _floatingPriceError(_buyPrice, rate, false)
                         : null),
               ),
               const SizedBox(height: 16),
@@ -1181,10 +1206,10 @@ class _ListingFormSheetState extends State<_ListingFormSheet> {
                 height: kMyLineHeight),
           ),
           if (_pricingMode == 'floating' &&
-              (!_marginValid(_sellMargin) ||
-                  !_marginValid(_buyMargin))) ...[
+              (!_floatingPriceValid(_sellPrice, rate, true) ||
+                  !_floatingPriceValid(_buyPrice, rate, false))) ...[
             const SizedBox(height: 6),
-            Text(l10n('marginPreviewInvalid'),
+            Text(l10n('floatingPreviewInvalid'),
                 style: const TextStyle(
                     fontSize: 12,
                     color: TpColors.red,

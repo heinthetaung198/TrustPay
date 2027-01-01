@@ -347,6 +347,10 @@ void main() {
     expect(find.byKey(const ValueKey('listingPriceCeilingField')),
         findsOneWidget);
     await tester.enterText(
+        find.byKey(const ValueKey('listingSellPriceField')), '620');
+    await tester.enterText(
+        find.byKey(const ValueKey('listingBuyPriceField')), '650');
+    await tester.enterText(
         find.byKey(const ValueKey('listingPriceFloorField')), '600');
     await tester.enterText(
         find.byKey(const ValueKey('listingPriceCeilingField')), '700');
