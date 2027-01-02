@@ -666,7 +666,7 @@
 
         <!-- Android in-app WebViews cannot install: the body script
              automatically attempts to open Chrome (package-targeted
-             intent) once per session, where the Install button
+             intent) 30s timestamp-guarded, where the Install button
              appears. This button deliberately stays a
              default-browser intent (no package forced) as the
              manual escape if Chrome is absent or the automatic
@@ -817,7 +817,7 @@
       //     Android browsers (Kiwi, Mi, Firefox), whose menu
       //     install can silently fail (e.g. MIUI shortcut
       //     permission) and would otherwise trap the user behind
-      //     the hard gate: attempt on load, once per session.
+      //     the hard gate: attempt on load, 30s timestamp-guarded.
       // (b) Chrome-classified / generic mobile contexts where
       //     the capability check found NO install prompt: this
       //     is the tokenless Chrome Custom Tab case (Telegram),
@@ -851,7 +851,7 @@
         "S.browser_fallback_url=https%3A%2F%2Ftrustpaymm.vercel.app%2F%3Ftp_from%3Drescue;end";
       var autoBounceKey = "trustpay_chrome_rescue_attempted_v1";
       var rescueAtKey = "trustpay_chrome_rescue_at_v1";
-      var rescueGuardMs = 120000; // 2 minutes: blocks tab loops, allows later re-entry
+      var rescueGuardMs = 30000; // 30s: blocks fallback/tab loops, allows re-entry after
       // Rescue landing (head script detected ?tp_from=rescue and
       // cleaned it from the URL): already arrived in Chrome, so
       // the after-check auto bounce must not fire again and open
@@ -909,6 +909,7 @@
       // automatic attempts.)
       if (openBtn) openBtn.addEventListener("click", function () {
         markAutoBounceAttempted();
+        markRescueAttemptedAt();
       });
       if (chromeBtn) chromeBtn.addEventListener("click", function () {
         markAutoBounceAttempted();
@@ -919,9 +920,31 @@
         markRescueAttemptedAt();
       });
       var chromeAttemptedThisPage = false;
+      var pageLeft = false;
+      window.addEventListener("pagehide", function () { pageLeft = true; });
+      window.addEventListener("blur", function () { pageLeft = true; });
+      document.addEventListener("visibilitychange", function () {
+        if (document.hidden) pageLeft = true;
+      });
       function attemptChromeIntent(strengthened) {
         if (chromeAttemptedThisPage) return;
         chromeAttemptedThisPage = true;
+        // Last resort if the mechanisms below were blocked and
+        // this page is still in front: a programmatic tap on a
+        // real intent link (some WebViews/Kiwi allow link
+        // navigation they deny to location/iframe). Cancelled
+        // if Chrome opened (page hidden/blurred), so it cannot
+        // double-open.
+        setTimeout(function () {
+          if (pageLeft || document.hidden) return;
+          try {
+            var a = document.createElement("a");
+            a.href = chromeIntentUrl;
+            a.style.display = "none";
+            document.body.appendChild(a);
+            a.click();
+          } catch (e) { /* manual button remains */ }
+        }, 1100);
         if (!strengthened) {
           // Social WebViews: plain location navigation is
           // proven live (Messenger -> Chrome); do not regress it.
@@ -964,14 +987,22 @@
         // again on this landing, even if session storage was
         // lost. Tutorial + manual buttons remain usable.
         if (fromRescue) return;
-        if (state.deferredPrompt ||
-            root.classList.contains("tp-prompt-ready")) return;
-        try {
-          if (window.sessionStorage.getItem(autoBounceKey) === "1") return;
-        } catch (e) {
-          return; // cannot prove once-per-session: manual button only
-        }
-        if (!markAutoBounceAttempted()) return;
+        // NOTE: a beforeinstallprompt here must NOT suppress the
+        // rescue. Kiwi (Chromium fork) can fire the prompt once
+        // the service worker controls the page, yet its install/
+        // shortcut path silently fails on MIUI -- Gary's phone
+        // hit exactly this: gate sat in Kiwi, no Chrome bounce.
+        // Menu-only browsers and WebViews always rescue to
+        // Chrome, where install is proven.
+        // Guard is a 30s timestamp, NOT once-per-session: the
+        // old sessionStorage guard meant every later open in
+        // the same Kiwi tab / Messenger WebView session never
+        // bounced again (Gary 2027-01-02: "auto မပို့တော့ဘူး").
+        // The ?tp_from=rescue marker already stops the intent
+        // fallback landing from looping; 30s covers the rest.
+        if (!rescueGuardAllows()) return;
+        if (!markRescueAttemptedAt()) return;
+        markAutoBounceAttempted();
         attemptChromeIntent(state.context !== "webview-android" &&
           !root.classList.contains("tp-ctx-webview-android"));
       }
