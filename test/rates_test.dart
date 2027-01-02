@@ -32,31 +32,34 @@ Future<void> _waitUntil(bool Function() condition) async {
 
 void main() {
   group('display spread calibration, all currencies', () {
-    // Gary's agent quote 2026-12-18: buy ฿620 / sell ฿650 per
-    // 100,000 MMK, against raw cross buy 157.59 / sell 159.56.
+    // Street-agent quotes 2027-01-02: A (kyat->baht) 607-610,
+    // B (baht->kyat) 620-635 per 100,000 MMK, median 609/631,
+    // against raw cross buy 163.68 / sell 165.06 (live rates
+    // file 2027-01-02 10:29 UTC). Gary: display must differ
+    // from street by at most 1-2 baht.
     const thb = CurrencyRate(
       code: 'THB',
-      buy: 157.59,
-      sell: 159.56,
+      buy: 163.68,
+      sell: 165.06,
       decimals: 2,
     );
 
-    test('Buy comes from raw sell, Sell from raw buy, spread widened',
+    test('Buy comes from raw sell, Sell from raw buy, street-calibrated',
         () {
-      // 100,000 / 159.56 = 626.7 -> x0.989 = 619.8 -> ฿620.
-      expect(thb.displayBuy, '฿620');
-      // 100,000 / 157.59 = 634.6 -> x1.024 = 649.8 -> ฿650.
-      expect(thb.displaySell, '฿650');
+      // 100,000 / 165.06 = 605.8 -> x1.005 = 608.9 -> ฿609.
+      expect(thb.displayBuy, '฿609');
+      // 100,000 / 163.68 = 610.9 -> x1.033 = 631.1 -> ฿631.
+      expect(thb.displaySell, '฿631');
       expect(thb.displayBuyValue, lessThan(thb.displaySellValue));
-      expect(thb.displayBuyWithUnit, '฿620');
-      expect(thb.displaySellWithUnit, '฿650');
+      expect(thb.displayBuyWithUnit, '฿609');
+      expect(thb.displaySellWithUnit, '฿631');
     });
 
     test('listing-form hints match agent price semantics', () {
       // Agent sellPrice = baht buyer receives per lakh (Buy side).
-      expect(thb.referenceSellPriceHint, '฿620');
+      expect(thb.referenceSellPriceHint, '฿609');
       // Agent buyPrice = baht seller gives per lakh (Sell side).
-      expect(thb.referenceBuyPriceHint, '฿650');
+      expect(thb.referenceBuyPriceHint, '฿631');
     });
 
     test('USD calibrated to Gary market screenshot 5,330/5,430', () {

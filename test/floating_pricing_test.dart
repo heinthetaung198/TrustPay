@@ -25,7 +25,9 @@ import 'agent_ui_test.dart'
 /// price ~฿620 (baht buyer receives per 100,000 MMK), buy price
 /// ~฿650 (baht seller gives).
 
-const _thb = CurrencyRate(code: 'THB', buy: 157.59, sell: 159.56, decimals: 2);
+// Raw cross chosen so the calibrated reference is 620/650
+// (factors 1.005/1.033 since 2027-01-02).
+const _thb = CurrencyRate(code: 'THB', buy: 158.94, sell: 162.10, decimals: 2);
 const _usd = CurrencyRate(code: 'USD', buy: 5367, sell: 5434, decimals: 0);
 
 RatesStore _seededRates() => RatesStore(

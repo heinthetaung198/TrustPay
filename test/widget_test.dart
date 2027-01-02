@@ -530,13 +530,13 @@ void main() {
     expect(tester.takeException(), isNull);
 
     // Demo display in tests (spread calibration, all currencies):
-    // USD 4,469/4,477, THB ฿750/฿773, KRW 3.378/3.431,
+    // USD 4,469/4,477, THB ฿762/฿780, KRW 3.378/3.431,
     // MYR 1,064.3/1,081.0, SGD 3,439.4/3,493.2.
     // Every row shows MMK (THB quotes in baht, MMK in its label).
     expect(find.text('4,469 MMK'), findsOneWidget);
     expect(find.text('4,477 MMK'), findsOneWidget);
-    expect(find.text('฿750'), findsOneWidget);
-    expect(find.text('฿773'), findsOneWidget);
+    expect(find.text('฿762'), findsOneWidget);
+    expect(find.text('฿780'), findsOneWidget);
     expect(find.text('100,000 MMK ='), findsOneWidget);
     expect(find.text('3.378 MMK'), findsOneWidget);
     expect(find.text('3.431 MMK'), findsOneWidget);
@@ -569,8 +569,8 @@ void main() {
     expect(tester.takeException(), isNull);
     expect(find.text('4,469 MMK'), findsOneWidget);
     expect(find.text('4,477 MMK'), findsOneWidget);
-    expect(find.text('฿750'), findsOneWidget);
-    expect(find.text('฿773'), findsOneWidget);
+    expect(find.text('฿762'), findsOneWidget);
+    expect(find.text('฿780'), findsOneWidget);
     expect(find.text('1,064.3 MMK'), findsOneWidget);
     expect(find.text('3,439.4 MMK'), findsOneWidget);
   });
@@ -625,8 +625,8 @@ void main() {
     expect(find.text('ရောင်း'), findsWidgets);
     expect(find.text('4,469 MMK'), findsOneWidget);
     expect(find.text('4,477 MMK'), findsOneWidget);
-    expect(find.text('฿750'), findsOneWidget);
-    expect(find.text('฿773'), findsOneWidget);
+    expect(find.text('฿762'), findsOneWidget);
+    expect(find.text('฿780'), findsOneWidget);
     // The Home CTA (Gary 2026-12-29) pushes categories below
     // the fold; scroll to them for the label regression check,
     // then back to the top for the golden.

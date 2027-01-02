@@ -43,10 +43,17 @@ const Map<String, ({String base, String quote, double factor, bool invert})>
 /// their buy/sell spreads are far narrower than what agents
 /// actually quote. Gary directed widening ALL currencies on
 /// 2026-12-18. Calibration at that day's raw rates:
-///   THB raw buy 157.59 / sell 159.56 -> display ฿620 / ฿650
-///     per 100,000 MMK (Gary's agent quote; lakh figures are
-///     inverted, so Buy derives from raw sell, Sell from raw
-///     buy — see displayBuyValue).
+///   THB raw buy 163.68 / sell 165.06 -> display ฿609 / ฿631
+///     per 100,000 MMK (recalibrated 2027-01-02 against that
+///     day's street-agent quotes A 607-610 / B 620-635, median
+///     609/631; lakh figures are inverted, so Buy derives
+///     from raw sell, Sell from raw buy — see displayBuyValue).
+///     The Dec-18 factors (0.989/1.024) had drifted: the raw
+///     cross mid sits ~12 baht below the THB corridor mid, so
+///     Buy must be lifted (+0.5%), not cut, and Sell widened
+///     +3.3% to reach the street spread. Cross-derived THB
+///     cannot track the corridor to 1-2 baht forever — this
+///     calibration needs rechecking against street quotes.
 ///   USD raw buy 5,367 / sell 5,434 -> display 5,330 / 5,430
 ///     (Gary's market screenshot buy 5,330 / sell 5,430).
 ///   KRW/MYR/SGD: no agent quote known, so indicative factors
@@ -59,7 +66,7 @@ const Map<String, ({String base, String quote, double factor, bool invert})>
 /// same agent-like levels the card shows.
 const Map<String, ({double buy, double sell})> kDisplaySpreadFactors = {
   'USD': (buy: 0.9931, sell: 0.9993),
-  'THB': (buy: 0.989, sell: 1.024),
+  'THB': (buy: 1.005, sell: 1.033),
   'KRW': (buy: 0.99, sell: 1.01),
   'MYR': (buy: 0.99, sell: 1.01),
   'SGD': (buy: 0.99, sell: 1.01),
