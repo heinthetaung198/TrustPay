@@ -150,6 +150,16 @@ void main() {
       expect(_rates(isLive: false).referenceStale, isTrue);
     });
 
+    test('wide display-unit bounds do not pause (Gary 100-1000000)', () {
+      // THB bounds/prices are baht per 100,000 MMK (~620/650),
+      // compared in that unit — not raw MMK-per-baht (~160).
+      expect(_listing(floor: 100, ceiling: 1000000).floatingPauseReason(_thb),
+          isNull);
+      // Amount-like floor never contains the price: paused.
+      expect(_listing(floor: 100000, ceiling: 1000000)
+          .floatingPauseReason(_thb), 'bounds');
+    });
+
     test('bounds round-trip and validation', () {
       final back =
           Listing.fromMap(_listing(floor: 600, ceiling: 700).toMap(),
@@ -370,5 +380,96 @@ void main() {
     expect(store.added, hasLength(1));
     expect(store.added.single.priceFloor, 600);
     expect(store.added.single.priceCeiling, 700);
+  });
+
+  Future<FakeListingsStore> openBoundsForm(WidgetTester tester) async {
+    tester.view.physicalSize = const Size(390, 844);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.resetPhysicalSize);
+    final store = FakeListingsStore();
+    await tester.pumpWidget(
+      MultiProvider(
+        providers: [
+          ChangeNotifierProvider<AuthService>.value(
+              value: FakeAuthService(
+                  signedIn: true, role: 'agent', uidValue: 'agent1')),
+          ChangeNotifierProvider<ListingsStore>.value(value: store),
+          Provider<OrdersService>.value(value: FakeOrdersService()),
+          ChangeNotifierProvider<RatesStore>.value(value: _rates()),
+        ],
+        child: MaterialApp(
+          theme: TpTheme.light(),
+          home: Scaffold(
+            body: AgentDashboardScreen(
+              l10n: const L10n(true),
+              myanmar: true,
+              onLanguageChanged: (_) {},
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('newListingButton')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.widgetWithText(ChoiceChip, 'THB'));
+    await tester.pumpAndSettle();
+    return store;
+  }
+
+  testWidgets('new THB listing gets wide default bounds in lakh unit',
+      (tester) async {
+    final store = await openBoundsForm(tester);
+    final floor = tester.widget<TextField>(
+        find.byKey(const ValueKey('listingPriceFloorField')));
+    final ceiling = tester.widget<TextField>(
+        find.byKey(const ValueKey('listingPriceCeilingField')));
+    final floorValue = double.parse(floor.controller!.text.replaceAll(',', ''));
+    final ceilingValue =
+        double.parse(ceiling.controller!.text.replaceAll(',', ''));
+    // Reference ~620 sell / ~650 buy: defaults contain both, wide.
+    expect(floorValue, lessThan(620));
+    expect(floorValue, greaterThan(400));
+    expect(ceilingValue, greaterThan(650));
+    expect(ceilingValue, lessThan(900));
+    await tester.enterText(
+        find.byKey(const ValueKey('listingSellPriceField')), '600');
+    await tester.enterText(
+        find.byKey(const ValueKey('listingBuyPriceField')), '650');
+    await tester.enterText(
+        find.byKey(const ValueKey('listingMinAmountField')), '100');
+    await tester.enterText(
+        find.byKey(const ValueKey('listingMaxAmountField')), '100000');
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.byKey(const ValueKey('saveListingButton')));
+    await tester.tap(find.byKey(const ValueKey('saveListingButton')));
+    await tester.pumpAndSettle();
+    expect(store.added, hasLength(1));
+    expect(store.added.single.floatingPauseReason(_thb), isNull);
+  });
+
+  testWidgets('bounds excluding own prices are rejected, nothing saved',
+      (tester) async {
+    final store = await openBoundsForm(tester);
+    await tester.enterText(
+        find.byKey(const ValueKey('listingSellPriceField')), '600');
+    await tester.enterText(
+        find.byKey(const ValueKey('listingBuyPriceField')), '650');
+    // Amount-like bounds: price 600/650 below floor 100,000.
+    await tester.enterText(
+        find.byKey(const ValueKey('listingPriceFloorField')), '100000');
+    await tester.enterText(
+        find.byKey(const ValueKey('listingPriceCeilingField')), '1000000');
+    await tester.enterText(
+        find.byKey(const ValueKey('listingMinAmountField')), '100');
+    await tester.enterText(
+        find.byKey(const ValueKey('listingMaxAmountField')), '100000');
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.byKey(const ValueKey('saveListingButton')));
+    await tester.tap(find.byKey(const ValueKey('saveListingButton')));
+    await tester.pumpAndSettle();
+    expect(find.textContaining(const L10n(true)('boundsContainError')),
+        findsOneWidget);
+    expect(store.added, isEmpty);
   });
 }

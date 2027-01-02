@@ -261,10 +261,16 @@ const Map<String, (String, String)> _strings = {
   'priceFloor': ('Lowest price', 'အနိမ့်ဆုံး ဈေး'),
   'priceCeiling': ('Highest price', 'အမြင့်ဆုံး ဈေး'),
   'boundsNote': (
-      'This is a price range, not an order amount. If the floating price moves outside it, the listing pauses until it comes back.',
-      'ဒါက ဈေးနှုန်း အပိုင်းအခြားပါ၊ order ပမာဏ မဟုတ်ပါ။ Floating ဈေး အပြင်ရောက်ရင် Listing ခေတ္တရပ်ပြီး ပြန်ဝင်မှ ပြန်ဖွင့်ပါမယ်။'),
+      'This is a price range, not an order amount. Both your buy and sell prices must be inside it. If the floating price moves outside it, the listing pauses until it comes back. Clear both for no pause range.',
+      'ဒါက ဈေးနှုန်း အပိုင်းအခြားပါ၊ order ပမာဏ မဟုတ်ပါ။ ဝယ်ဈေး၊ ရောင်းဈေး နှစ်ခုလုံး ဒီအတွင်း ရှိရမယ်။ Floating ဈေး အပြင်ရောက်ရင် Listing ခေတ္တရပ်ပြီး ပြန်ဝင်မှ ပြန်ဖွင့်ပါမယ်။ မရပ်စေချင်ရင် နှစ်ခုလုံး ဖျက်ထားပါ။'),
   'boundsError': ('Min price must be below max price, both above 0',
       'အနိမ့်ဆုံး ဈေးက အမြင့်ဆုံးထက် နည်းပြီး နှစ်ခုလုံး 0 ထက် ကြီးရမယ်'),
+  'boundsContainError': (
+      'Your buy and sell prices must both be inside this price range, or the listing pauses at once. Widen the range or clear both.',
+      'ဝယ်ဈေး၊ ရောင်းဈေး နှစ်ခုလုံး ဒီဈေး အပိုင်းအခြားအတွင်း ရှိရမယ်၊ မဟုတ်ရင် Listing တန်းပိတ်သွားမယ်။ အပိုင်းအခြား ချဲ့ပါ၊ ဒါမှမဟုတ် နှစ်ခုလုံး ဖျက်ပါ။'),
+  'boundsResetNote': (
+      'The old price range did not contain your prices, so it kept this listing paused. It has been reset to a wide range — Save to unpause.',
+      'အရင် ဈေး အပိုင်းအခြားက မင်းဈေးတွေ မပါလို့ Listing ပိတ်နေတာပါ။ ကျယ်တဲ့ အပိုင်းအခြား ပြောင်းပေးထားတယ် — သိမ်းလိုက်ရင် ပြန်ဖွင့်မယ်။'),
   'listingPausedBounds': ('Paused — price out of range',
       'ခေတ္တရပ်ထား — ဈေး အပိုင်းအခြားပြင် ရောက်နေ'),
   'listingPausedStale': ('Paused — rate updating',

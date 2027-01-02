@@ -610,6 +610,10 @@ class _ListingFormSheetState extends State<_ListingFormSheet> {
   bool _prefilledFloating = false;
   String? _boundsError;
   String? _amountsError;
+  // Bounds default to a wide reference-based range (below) until
+  // the agent edits them; clearing both = no bounds.
+  bool _boundsTouched = false;
+  bool _boundsReset = false;
 
   L10n get l10n => LanguageScope.l10nOf(context, widget.l10n);
 
@@ -638,14 +642,36 @@ class _ListingFormSheetState extends State<_ListingFormSheet> {
         text: e == null ? '' : formatForeign(e.maxAmount));
   }
 
+  /// Wide default pause bounds in DISPLAY units (THB: baht per
+  /// 100,000 MMK; others MMK per unit): 15% below the lower
+  /// reference side to 15% above the higher side, so both the
+  /// buy and sell price sit well inside. Bounds are compared
+  /// against effective prices in these same display units —
+  /// never against the raw per-unit rate.
+  (double, double)? _defaultBounds(CurrencyRate? rate) {
+    if (rate == null) return null;
+    final sell = rate.referenceSellPriceValue;
+    final buy = rate.referenceBuyPriceValue;
+    final low = sell < buy ? sell : buy;
+    final high = sell < buy ? buy : sell;
+    return (low * 0.85, high * 1.15);
+  }
+
+  void _applyDefaultBounds(CurrencyRate? rate) {
+    final bounds = _defaultBounds(rate);
+    if (bounds == null) return;
+    _priceFloorController.text = formatForeign(bounds.$1);
+    _priceCeilingController.text = formatForeign(bounds.$2);
+  }
+
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
     // Existing floating listing: prefill the price fields from
     // reference + stored margin (agent edits prices, never %).
     final e = widget.existing;
+    final rate = context.read<RatesStore>().rateFor(_currency);
     if (!_prefilledFloating && e != null && e.pricingMode == 'floating') {
-      final rate = context.read<RatesStore>().rateFor(_currency);
       if (rate != null) {
         _prefilledFloating = true;
         _sellPriceController.text = formatForeign(
@@ -654,7 +680,29 @@ class _ListingFormSheetState extends State<_ListingFormSheet> {
             priceForMargin(e.buyMarginPct, rate.referenceBuyPriceValue));
       }
     }
+    if (!_boundsTouched && !_prefilledBounds) {
+      _prefilledBounds = true;
+      if (e == null) {
+        // New listing: sensible wide defaults, agent may clear.
+        _applyDefaultBounds(rate);
+      } else if (e.pricingMode == 'floating' &&
+          ((e.priceFloor != null &&
+                  (e.sellPrice < e.priceFloor! ||
+                      e.buyPrice < e.priceFloor!)) ||
+              (e.priceCeiling != null &&
+                  (e.sellPrice > e.priceCeiling! ||
+                      e.buyPrice > e.priceCeiling!)))) {
+        // Existing listing whose bounds never contained its own
+        // prices (e.g. an order amount typed as a price bound):
+        // it has been paused since creation. Reset to wide
+        // defaults so one Save unpauses it; note shown in form.
+        _boundsReset = true;
+        _applyDefaultBounds(rate);
+      }
+    }
   }
+
+  bool _prefilledBounds = false;
 
   @override
   void dispose() {
@@ -742,6 +790,18 @@ class _ListingFormSheetState extends State<_ListingFormSheet> {
                 priceCeiling != null &&
                 priceFloor >= priceCeiling))) {
       boundsError = l10n('boundsError');
+    } else if (floating &&
+        sellPrice != null &&
+        buyPrice != null &&
+        ((priceFloor != null &&
+                (sellPrice < priceFloor || buyPrice < priceFloor)) ||
+            (priceCeiling != null &&
+                (sellPrice > priceCeiling || buyPrice > priceCeiling)))) {
+      // Bounds are in the same display unit as the prices and
+      // must contain BOTH of them — otherwise the listing is
+      // paused from the moment it is saved (Gary 2027-01-02:
+      // amount-like bounds paused his THB listing).
+      boundsError = l10n('boundsContainError');
     }
     setState(() {
       _sellPriceError = sellPriceError;
@@ -889,6 +949,12 @@ class _ListingFormSheetState extends State<_ListingFormSheet> {
                         _buyPriceController.clear();
                         _sellPriceError = null;
                         _buyPriceError = null;
+                        // Untouched bounds follow the currency's
+                        // display unit (THB lakh vs per-unit).
+                        if (!_boundsTouched) {
+                          _applyDefaultBounds(
+                              context.read<RatesStore>().rateFor(code));
+                        }
                       }
                     }),
                     selectedColor: TpColors.blue,
@@ -1000,8 +1066,10 @@ class _ListingFormSheetState extends State<_ListingFormSheet> {
                           decoration: const InputDecoration(
                             border: OutlineInputBorder(),
                           ),
-                          onChanged: (_) =>
-                              setState(() => _boundsError = null),
+                          onChanged: (_) => setState(() {
+                            _boundsTouched = true;
+                            _boundsError = null;
+                          }),
                         ),
                       ],
                     ),
@@ -1022,8 +1090,10 @@ class _ListingFormSheetState extends State<_ListingFormSheet> {
                           decoration: const InputDecoration(
                             border: OutlineInputBorder(),
                           ),
-                          onChanged: (_) =>
-                              setState(() => _boundsError = null),
+                          onChanged: (_) => setState(() {
+                            _boundsTouched = true;
+                            _boundsError = null;
+                          }),
                         ),
                       ],
                     ),
@@ -1032,7 +1102,10 @@ class _ListingFormSheetState extends State<_ListingFormSheet> {
               ),
               const SizedBox(height: 6),
               Text(
-                _boundsError ?? l10n('boundsNote'),
+                _boundsError ??
+                    (_boundsReset
+                        ? l10n('boundsResetNote')
+                        : l10n('boundsNote')),
                 style: TextStyle(
                     fontSize: 12,
                     color: _boundsError == null
